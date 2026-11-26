@@ -1,4 +1,4 @@
-import { Camera, Globe, Radar } from "lucide-react";
+import { Camera, Github, Globe, Radar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Platform } from "@/lib/mock-data";
 
@@ -23,14 +23,25 @@ export const platformMeta: Record<Platform, { label: string; className: string }
   x: { label: "X", className: "bg-white text-black" },
   linkedin: { label: "LinkedIn", className: "bg-[#0a66c2] text-white" },
   instagram: { label: "Instagram", className: "bg-gradient-to-br from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white" },
+  facebook: { label: "Facebook", className: "bg-[#1877f2] text-white" },
   reddit: { label: "Reddit", className: "bg-[#ff4500] text-white" },
+  hackernews: { label: "Hacker News", className: "bg-[#ff6600] text-white" },
+  bluesky: { label: "Bluesky", className: "bg-[#1185fe] text-white" },
+  github: { label: "GitHub", className: "bg-[#24292f] text-white ring-1 ring-white/15" },
   web: { label: "Web", className: "bg-secondary text-foreground" },
 };
 
+const BlueskyIcon = () => (
+  <svg viewBox="0 0 24 24" className="size-3.5 fill-current" aria-hidden>
+    <path d="M5.2 3.3C7.6 5.1 10.2 8.8 11.2 10.8c1-2 3.6-5.7 6-7.5 1.7-1.3 4.5-2.3 4.5.9 0 .6-.4 5.3-.6 6-.7 2.6-3.4 3.2-5.7 2.8 4.1.7 5.1 3 2.9 5.3-4.3 4.4-6.1-1.1-6.6-2.5l-.1-.3-.1.3c-.5 1.4-2.3 6.9-6.6 2.5-2.2-2.3-1.2-4.6 2.9-5.3-2.3.4-5-.2-5.7-2.8-.2-.7-.6-5.4-.6-6 0-3.2 2.8-2.2 4.5-.9z" />
+  </svg>
+);
+
 export function PlatformIcon({ platform, size = "sm" }: { platform: Platform; size?: "sm" | "lg" }) {
-  const meta = platformMeta[platform];
+  const meta = platformMeta[platform] ?? platformMeta.web;
   return (
     <span
+      title={meta.label}
       className={cn(
         "inline-grid shrink-0 place-items-center rounded-md font-bold",
         size === "sm" ? "size-6 text-[10px]" : "size-11 rounded-xl text-sm",
@@ -40,7 +51,11 @@ export function PlatformIcon({ platform, size = "sm" }: { platform: Platform; si
       {platform === "x" && <XIcon />}
       {platform === "linkedin" && "in"}
       {platform === "instagram" && <Camera className="size-3.5" />}
+      {platform === "facebook" && "f"}
       {platform === "reddit" && "r/"}
+      {platform === "hackernews" && "Y"}
+      {platform === "bluesky" && <BlueskyIcon />}
+      {platform === "github" && <Github className="size-3.5" />}
       {platform === "web" && <Globe className="size-3.5" />}
     </span>
   );
@@ -59,12 +74,12 @@ export function GoogleIcon() {
 
 export function ScoreBadge({ score }: { score: number }) {
   const tone =
-    score >= 85
+    score >= 80
       ? "bg-primary/15 text-primary ring-primary/30"
-      : score >= 70
+      : score >= 60
         ? "bg-amber-400/10 text-amber-300 ring-amber-400/25"
         : "bg-sky-400/10 text-sky-300 ring-sky-400/25";
-  const label = score >= 85 ? "Hot" : score >= 70 ? "Warm" : "Cool";
+  const label = score >= 80 ? "Hot" : score >= 60 ? "Warm" : "Cool";
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1", tone)}>
       <span className="size-1.5 rounded-full bg-current" />

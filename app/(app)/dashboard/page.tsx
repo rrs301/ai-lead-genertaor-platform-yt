@@ -1,10 +1,25 @@
 import { AddBusinessDialog } from "@/components/app/add-business-dialog";
 import { EmptyState, PageHeader, PageShell, Section } from "@/components/app/page-placeholder";
 import { LeadsTableEmpty } from "@/components/app/leads-table-empty";
+import { LeadDashboard } from "@/components/app/lead-dashboard";
+import { getBusinessSwitcherData, getDbUser } from "@/lib/businesses";
+import { getDashboardData } from "@/lib/leads";
 
-const stats = ["Leads found", "Hot leads", "Emails found", "Replies"];
+export const dynamic = "force-dynamic";
 
-export default function DashboardPage() {
+const stats = ["Leads found", "Hot leads", "Emails found", "Contacted"];
+
+export default async function DashboardPage() {
+  const dbUser = await getDbUser();
+  const { businesses, activeId } = dbUser ? await getBusinessSwitcherData(dbUser.id) : { businesses: [], activeId: null };
+  const active = businesses.find((b) => b.id === activeId);
+
+  if (active) {
+    const data = await getDashboardData(active.id);
+    return <LeadDashboard key={active.id} business={{ id: active.id, name: active.name }} initial={data} />;
+  }
+
+  // No business yet: the original placeholder layout with the Add business dialog.
   return (
     <PageShell>
       <PageHeader title="Dashboard" description="Overview of what your agent has found.">

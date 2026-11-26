@@ -1,4 +1,4 @@
-export type Platform = "web" | "x" | "linkedin" | "instagram" | "reddit";
+export type Platform = "web" | "x" | "linkedin" | "instagram" | "facebook" | "reddit" | "hackernews" | "bluesky" | "github";
 
 export type Lead = {
   id: string;

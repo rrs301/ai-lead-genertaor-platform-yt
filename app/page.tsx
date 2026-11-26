@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+import { LandingPage } from "@/components/app/landing-page";
+import { getCurrentUser } from "@/lib/auth";
 
-export default function Home() {
-  redirect("/sign-in");
+export default async function Home() {
+  const user = await getCurrentUser();
+  return <LandingPage signedIn={Boolean(user)} />;
 }
