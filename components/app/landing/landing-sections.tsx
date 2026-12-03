@@ -3,7 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll, useSpring } from "motion/react";
-import { ArrowRight, Check, ChevronDown, Menu, Minus, X } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  Globe,
+  MailCheck,
+  Menu,
+  MessageSquareText,
+  Minus,
+  Radar,
+  SearchCheck,
+  ShieldCheck,
+  Sparkles,
+  Workflow,
+  X,
+} from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Logo, PlatformIcon } from "@/components/app/brand";
 import { ThemeToggle } from "@/components/app/theme-toggle";
@@ -40,7 +56,7 @@ type AuthProps = {
   primaryLabel: string;
 };
 
-/* ---------- 1. Navigation ---------- */
+/* ---------- 1. Navigation (Floating Frosted Pill) ---------- */
 
 export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signedIn" | "primaryHref">) {
   const [scrolled, setScrolled] = useState(false);
@@ -48,7 +64,7 @@ export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signed
   const { scrollY } = useScroll();
 
   useMotionValueEvent(scrollY, "change", (latest) => {
-    const next = latest > 12;
+    const next = latest > 16;
     if (next !== scrolled) setScrolled(next);
   });
 
@@ -62,55 +78,55 @@ export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signed
   }, [mobileOpen]);
 
   return (
-    <header
-      className={cn(
-        "sticky top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-200 backdrop-blur-md",
-        scrolled
-          ? "border-border bg-background/95 shadow-[0_8px_24px_-20px_rgba(20,20,20,0.22)]"
-          : "border-border/70 bg-background/85"
-      )}
-    >
-      <nav aria-label="Main navigation" className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6 lg:px-8">
+      <nav
+        aria-label="Main navigation"
+        className={cn(
+          "mx-auto flex h-13 max-w-6xl items-center justify-between gap-4 rounded-full border px-3.5 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-200 sm:px-4",
+          scrolled
+            ? "glass-panel border-border/90 dark:border-white/14"
+            : "border-border/70 bg-background/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:border-white/10 dark:bg-[#0d0e11]/65 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+        )}
+      >
         <Link
           href="/"
           aria-label="Flowmuse home"
-          className="shrink-0 rounded-md transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="shrink-0 rounded-full pl-1 transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo />
         </Link>
 
-        <div className="hidden items-center gap-7 text-[13px] font-medium md:flex">
+        <div className="hidden items-center gap-1 text-[13px] font-medium md:flex">
           {NAV_LINKS.map(({ href, label }) => (
             <Link
               key={href}
               href={href}
-              className="group relative py-1 text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+              className="rounded-full px-3.5 py-1.5 text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:text-foreground focus-visible:outline-none dark:hover:bg-white/[0.08]"
             >
-              <span>{label}</span>
-              <span
-                aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-px origin-left scale-x-0 bg-primary transition-transform duration-200 ease-out group-hover:scale-x-100"
-              />
+              {label}
             </Link>
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {!signedIn && (
             <MotionButtonWrap className="hidden sm:inline-flex">
               <Link
                 href="/sign-in"
-                className={buttonVariants({ variant: "ghost", size: "sm", className: "h-8 px-3 text-[13px]" })}
+                className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-8 rounded-full px-3.5 text-[13px]")}
               >
                 Sign in
               </Link>
             </MotionButtonWrap>
           )}
-          <ThemeToggle />
+          <ThemeToggle className="rounded-full" />
           <MotionButtonWrap>
             <Link
               href={primaryHref}
-              className={buttonVariants({ size: "sm", className: "h-8 px-3.5 text-[13px] font-medium" })}
+              className={cn(
+                buttonVariants({ size: "sm" }),
+                "h-8 rounded-full px-4 text-[13px] font-semibold shadow-[0_6px_20px_-6px_color-mix(in_srgb,var(--brand)_65%,transparent)]"
+              )}
             >
               {signedIn ? "Dashboard" : "Get started"}
             </Link>
@@ -121,7 +137,7 @@ export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signed
             aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="grid size-8 place-items-center rounded-md border border-border text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground md:hidden"
+            className="grid size-8 place-items-center rounded-full border border-border/80 bg-background/60 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground md:hidden dark:border-white/12 dark:bg-white/[0.04]"
           >
             {mobileOpen ? <X className="size-4" aria-hidden="true" /> : <Menu className="size-4" aria-hidden="true" />}
           </button>
@@ -131,19 +147,19 @@ export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signed
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
+            initial={{ opacity: 0, y: -6, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: "auto" }}
+            exit={{ opacity: 0, y: -6, height: 0 }}
             transition={{ duration: MOTION_DURATION.control, ease: MOTION_EASE }}
-            className="overflow-hidden border-t border-border/70 bg-background/98 md:hidden"
+            className="mx-auto mt-2 max-w-6xl overflow-hidden rounded-2xl border border-border/80 glass-panel md:hidden dark:border-white/12"
           >
-            <div className="mx-auto grid max-w-7xl gap-1 px-4 py-3 sm:px-6">
+            <div className="grid gap-1 p-3">
               {NAV_LINKS.map(({ href, label }) => (
                 <Link
                   key={href}
                   href={href}
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="rounded-xl px-3.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"
                 >
                   {label}
                 </Link>
@@ -152,7 +168,7 @@ export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signed
                 <Link
                   href="/sign-in"
                   onClick={() => setMobileOpen(false)}
-                  className="mt-1 border-t border-border/70 px-3 pt-2.5 pb-1.5 text-sm font-medium text-foreground hover:text-primary"
+                  className="mt-1 border-t border-border/70 px-3.5 pt-2.5 pb-1.5 text-sm font-medium text-foreground hover:text-brand-ink dark:border-white/10"
                 >
                   Sign in
                 </Link>
@@ -169,24 +185,27 @@ export function LandingNavbar({ signedIn, primaryHref }: Pick<AuthProps, "signed
 
 export function HeroSection({ primaryHref, primaryLabel }: AuthProps) {
   return (
-    <section className="relative overflow-hidden border-b border-border/70">
+    <section className="relative -mt-16 overflow-hidden border-b border-border/60 pt-16 dark:border-white/8">
+      {/* Ambient branded wash + masked linear grid */}
+      <div aria-hidden="true" className="brand-aura pointer-events-none absolute inset-0" />
       <div
         aria-hidden="true"
-        className="editorial-grid-bg pointer-events-none absolute inset-0 opacity-35 [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]"
+        className="editorial-grid-bg pointer-events-none absolute inset-0 opacity-35 [mask-image:radial-gradient(ellipse_at_top,black_22%,transparent_74%)]"
       />
-      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pt-12 pb-16 sm:px-6 md:pt-16 md:pb-20 lg:grid-cols-[0.88fr_1.12fr] lg:gap-12 lg:px-8 lg:py-20">
-        <div className="max-w-xl">
-          <p className="content-enter inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-            Buyer-intent intelligence
-          </p>
 
-          <h1 className="mt-6 text-4xl font-semibold leading-[1.06] tracking-[-0.035em] sm:text-5xl lg:text-[3.35rem]">
+      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pt-12 pb-16 sm:px-6 md:pt-16 md:pb-24 lg:grid-cols-[0.88fr_1.12fr] lg:gap-14 lg:px-8 lg:py-24">
+        <div className="max-w-xl">
+          <div className="content-enter inline-flex items-center gap-2 rounded-full border border-border/80 glass-card px-3.5 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground dark:border-white/12">
+            <span className="size-1.5 rounded-full bg-primary shadow-[0_0_8px_var(--brand)]" aria-hidden="true" />
+            Buyer-intent intelligence
+          </div>
+
+          <h1 className="mt-6 text-4xl font-semibold leading-[1.04] tracking-[-0.04em] sm:text-5xl lg:text-[3.5rem]">
             <span className="content-enter content-enter-delay-1 block">
               Find people already
             </span>
             <span className="content-enter content-enter-delay-2 block">
-              <span className="font-display text-[1.12em] font-normal italic text-primary">
+              <span className="font-display text-[1.1em] font-normal italic text-brand-ink">
                 discussing
               </span>{" "}
               the problem you solve.
@@ -201,7 +220,10 @@ export function HeroSection({ primaryHref, primaryLabel }: AuthProps) {
             <MotionButtonWrap>
               <Link
                 href={primaryHref}
-                className={buttonVariants({ className: "h-11 w-full px-6 text-sm font-semibold sm:w-auto" })}
+                className={cn(
+                  buttonVariants(),
+                  "h-11 w-full rounded-full px-6 text-sm font-semibold shadow-[0_10px_28px_-8px_color-mix(in_srgb,var(--brand)_65%,transparent)] sm:w-auto"
+                )}
               >
                 {primaryLabel}
                 <ArrowRight className="size-4" aria-hidden="true" />
@@ -210,19 +232,29 @@ export function HeroSection({ primaryHref, primaryLabel }: AuthProps) {
             <MotionButtonWrap>
               <a
                 href="#how"
-                className={buttonVariants({ variant: "outline", className: "h-11 w-full px-5 text-sm sm:w-auto" })}
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  "glass-card h-11 w-full rounded-full border-border/80 px-5 text-sm hover:border-border-strong sm:w-auto dark:border-white/14 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+                )}
               >
                 See how it works
               </a>
             </MotionButtonWrap>
           </div>
 
-          <div className="content-enter content-enter-delay-5 mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/70 pt-5 text-xs text-muted-foreground">
-            <span>Public conversations only</span>
-            <span aria-hidden="true" className="text-border">·</span>
-            <span>Source-linked intent &amp; fit scores</span>
-            <span aria-hidden="true" className="text-border">·</span>
-            <span>Drafts stay in your control</span>
+          <div className="content-enter content-enter-delay-5 mt-9 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 pt-5 text-xs text-muted-foreground dark:border-white/8">
+            <span className="inline-flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              Public conversations only
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              Source-linked intent &amp; fit scores
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              Drafts stay in your control
+            </span>
           </div>
         </div>
 
@@ -238,17 +270,17 @@ export function SourceStrip() {
   return (
     <section
       aria-label="Supported discovery sources"
-      className="relative overflow-hidden border-y border-border/70 bg-card/35"
+      className="relative overflow-hidden border-b border-border/60 bg-background/40 dark:border-white/8"
     >
-      <div aria-hidden className="brand-glow pointer-events-none absolute inset-x-0 top-0 h-56 opacity-70" />
-      <div className="relative mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-14">
+      <div aria-hidden="true" className="brand-glow pointer-events-none absolute inset-x-0 top-0 h-56 opacity-65" />
+      <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <RevealBlock distance={10} className="max-w-xl">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/90 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <span className="glass-card inline-flex items-center gap-2 rounded-full border border-border/80 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground dark:border-white/12">
               <span className="size-1.5 rounded-full bg-brand-bright" aria-hidden="true" />
               Supported sources · 9 channels
             </span>
-            <h2 className="mt-3 text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">
+            <h2 className="mt-3 text-xl font-semibold tracking-[-0.025em] text-foreground sm:text-2xl">
               Every high-intent conversation,{" "}
               <span className="font-display font-normal italic text-muted-foreground">
                 across the public web.
@@ -257,13 +289,13 @@ export function SourceStrip() {
           </RevealBlock>
 
           <RevealBlock delay={0.08} distance={10} className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="rounded-full border border-border bg-background/70 px-3 py-1 font-medium text-foreground/90">
+            <span className="glass-card rounded-full border border-border/75 px-3 py-1 font-medium text-foreground/90 dark:border-white/10">
               Last 30 days
             </span>
-            <span className="rounded-full border border-border bg-background/70 px-3 py-1 font-medium text-foreground/90">
+            <span className="glass-card rounded-full border border-border/75 px-3 py-1 font-medium text-foreground/90 dark:border-white/10">
               Evergreen SEO threads
             </span>
-            <span className="rounded-full border border-border bg-background/70 px-3 py-1">
+            <span className="glass-card rounded-full border border-border/75 px-3 py-1 dark:border-white/10">
               Zero logins required
             </span>
           </RevealBlock>
@@ -275,7 +307,7 @@ export function SourceStrip() {
               key={source.platform}
               delay={idx * 0.035}
               distance={8}
-              className="group flex items-start gap-3.5 rounded-[14px] border border-border/80 bg-card/85 p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05),0_1px_2px_rgba(0,0,0,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface-raised/55"
+              className="group glass-card flex items-start gap-3.5 rounded-2xl border border-border/75 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 dark:border-white/10 dark:hover:border-primary/35"
             >
               <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
                 <PlatformIcon platform={source.platform} size="md" />
@@ -285,7 +317,7 @@ export function SourceStrip() {
                   <p className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
                     {source.label}
                   </p>
-                  <span className="shrink-0 rounded-full border border-border/70 bg-background/50 px-2 py-0.5 font-mono text-[10px] text-ink-tertiary">
+                  <span className="shrink-0 rounded-full border border-border/70 bg-background/55 px-2.5 py-0.5 font-mono text-[10px] text-ink-tertiary dark:border-white/10 dark:bg-white/[0.04]">
                     {source.channel}
                   </span>
                 </div>
@@ -308,8 +340,8 @@ export function ProblemComparison() {
     <section className="px-4 py-20 sm:px-6 md:py-24 lg:px-8">
       <div className="mx-auto max-w-7xl">
         <RevealBlock className="max-w-2xl">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Why Flowmuse</p>
-          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">Why Flowmuse</p>
+          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
             Stop guessing who might need your product.{" "}
             <span className="font-display font-normal italic text-muted-foreground">
               Meet people already looking.
@@ -318,15 +350,19 @@ export function ProblemComparison() {
         </RevealBlock>
 
         <div className="mt-12 grid gap-6 lg:grid-cols-2 lg:gap-8">
-          <RevealBlock delay={0.06} className="rounded-2xl border border-border/80 bg-muted/30 p-6 transition-colors duration-200 hover:border-border sm:p-8">
-            <div className="flex items-center justify-between border-b border-border/70 pb-4">
+          <RevealBlock delay={0.06} className="glass-card rounded-3xl border border-border/75 p-6 opacity-90 transition-colors duration-200 hover:border-border-strong sm:p-8 dark:border-white/10">
+            <div className="flex items-center justify-between border-b border-border/65 pb-4 dark:border-white/10">
               <h3 className="text-base font-semibold text-muted-foreground">Traditional prospecting</h3>
-              <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Manual</span>
+              <span className="rounded-full border border-border/70 bg-background/50 px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground dark:border-white/10">
+                Manual
+              </span>
             </div>
             <ul className="mt-6 space-y-5">
               {TRADITIONAL_POINTS.map((item) => (
                 <li key={item.title} className="flex items-start gap-3">
-                  <Minus className="mt-1 size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-border/70 bg-background/50 text-muted-foreground/80 dark:border-white/10">
+                    <Minus className="size-3" aria-hidden="true" />
+                  </span>
                   <div>
                     <p className="text-sm font-medium text-foreground/85">{item.title}</p>
                     <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.detail}</p>
@@ -336,17 +372,20 @@ export function ProblemComparison() {
             </ul>
           </RevealBlock>
 
-          <RevealBlock delay={0.14} className="rounded-2xl border border-primary/35 bg-card p-6 shadow-sm transition-all duration-200 hover:border-primary/55 hover:shadow-md sm:p-8">
-            <div className="flex items-center justify-between border-b border-border/80 pb-4">
+          <RevealBlock delay={0.14} className="glass-panel relative overflow-hidden rounded-3xl border border-primary/40 p-6 transition-all duration-200 hover:border-primary/60 sm:p-8">
+            <div aria-hidden="true" className="brand-aura-center pointer-events-none absolute inset-x-0 top-0 h-36 opacity-70" />
+            <div className="relative flex items-center justify-between border-b border-border/70 pb-4 dark:border-white/10">
               <h3 className="text-base font-semibold text-foreground">With Flowmuse</h3>
-              <span className="rounded-full bg-primary/12 px-2.5 py-0.5 font-mono text-[11px] font-medium text-primary">
+              <span className="rounded-full border border-primary/35 bg-primary/15 px-3 py-0.5 font-mono text-[11px] font-medium text-brand-ink">
                 Intent-first
               </span>
             </div>
-            <ul className="mt-6 space-y-5">
+            <ul className="relative mt-6 space-y-5">
               {FLOWMUSE_POINTS.map((item) => (
                 <li key={item.title} className="flex items-start gap-3">
-                  <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/18 text-brand-ink">
+                    <Check className="size-3" aria-hidden="true" />
+                  </span>
                   <div>
                     <p className="text-sm font-medium text-foreground">{item.title}</p>
                     <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.detail}</p>
@@ -379,11 +418,12 @@ export function HowItWorksSection() {
   const scaleY = useSpring(scrollYProgress, { stiffness: 220, damping: 32, restDelta: 0.001 });
 
   return (
-    <section id="how" className="scroll-mt-16 border-y border-border/70 bg-card/35 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
-      <div className="mx-auto max-w-7xl">
+    <section id="how" className="relative scroll-mt-20 overflow-hidden border-y border-border/60 bg-card/25 px-4 py-20 sm:px-6 md:py-24 lg:px-8 dark:border-white/8">
+      <div aria-hidden="true" className="brand-glow pointer-events-none absolute inset-x-0 top-0 h-64 opacity-45" />
+      <div className="relative mx-auto max-w-7xl">
         <RevealBlock className="max-w-2xl">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">How it works</p>
-          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">How it works</p>
+          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
             From your product page to a relevant first conversation.
           </h2>
           <p className="mt-4 text-base leading-7 text-muted-foreground">
@@ -393,10 +433,10 @@ export function HowItWorksSection() {
 
         <div ref={journeyRef} className="relative mt-14">
           {/* Connected vertical progress rail on desktop */}
-          <div aria-hidden="true" className="pointer-events-none absolute top-4 bottom-4 left-1/2 hidden w-px -translate-x-1/2 bg-border/60 lg:block">
+          <div aria-hidden="true" className="pointer-events-none absolute top-4 bottom-4 left-1/2 hidden w-px -translate-x-1/2 bg-border/60 lg:block dark:bg-white/10">
             <motion.div
               style={{ scaleY }}
-              className="h-full w-full origin-top bg-primary/55"
+              className="h-full w-full origin-top bg-gradient-to-b from-primary/35 via-primary to-primary/80"
             />
           </div>
 
@@ -412,7 +452,7 @@ export function HowItWorksSection() {
                   {/* Center node dot on desktop rail */}
                   <span
                     aria-hidden="true"
-                    className="absolute top-1/2 left-1/2 hidden size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary/60 bg-background lg:block"
+                    className="absolute top-1/2 left-1/2 hidden size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary/70 bg-background shadow-[0_0_12px_color-mix(in_srgb,var(--brand)_55%,transparent)] lg:block"
                   />
 
                   <RevealBlock
@@ -420,8 +460,10 @@ export function HowItWorksSection() {
                     className={cn("lg:col-span-5", reversed && "lg:order-2")}
                   >
                     <div className="flex items-center gap-3">
-                      <span className="font-mono text-xs font-semibold text-primary">{stage.number}</span>
-                      <span className="h-px w-8 bg-border" aria-hidden="true" />
+                      <span className="rounded-full border border-primary/30 bg-primary/12 px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-ink">
+                        {stage.number}
+                      </span>
+                      <span className="h-px w-8 bg-border/80" aria-hidden="true" />
                       <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                         {stage.eyebrow.replace(/^Stage \d+ — /, "")}
                       </span>
@@ -432,10 +474,10 @@ export function HowItWorksSection() {
                     <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
                       {stage.body}
                     </p>
-                    <ul className="mt-5 space-y-2 border-t border-border/70 pt-4 text-sm text-foreground/85">
+                    <ul className="mt-5 space-y-2 border-t border-border/65 pt-4 text-sm text-foreground/85 dark:border-white/10">
                       {stage.highlights.map((h) => (
                         <li key={h} className="flex items-center gap-2">
-                          <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                          <Check className="size-3.5 shrink-0 text-brand-ink" aria-hidden="true" />
                           <span>{h}</span>
                         </li>
                       ))}
@@ -463,12 +505,12 @@ export function HowItWorksSection() {
 
 export function ProductShowcaseSection() {
   return (
-    <section id="showcase" className="scroll-mt-16 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
+    <section id="showcase" className="scroll-mt-20 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
       <div className="mx-auto max-w-7xl">
         <RevealBlock className="mb-12 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div className="max-w-xl">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Inside Flowmuse</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">Inside Flowmuse</p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
               Built for inspection, not blind automation.
             </h2>
           </div>
@@ -485,16 +527,28 @@ export function ProductShowcaseSection() {
   );
 }
 
-/* ---------- 7. Capabilities / Features ---------- */
+/* ---------- 7. Capabilities / Asymmetric Bento Grid ---------- */
+
+const CAPABILITY_ICONS = [
+  Radar,
+  Sparkles,
+  Globe,
+  SearchCheck,
+  MailCheck,
+  MessageSquareText,
+  Workflow,
+  CalendarClock,
+] as const;
 
 export function CapabilitiesSection() {
   return (
-    <section id="features" className="scroll-mt-16 border-y border-border/70 bg-card/35 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
-      <div className="mx-auto max-w-7xl">
+    <section id="features" className="relative scroll-mt-20 overflow-hidden border-y border-border/60 bg-card/25 px-4 py-20 sm:px-6 md:py-24 lg:px-8 dark:border-white/8">
+      <div aria-hidden="true" className="brand-glow pointer-events-none absolute inset-x-0 top-0 h-56 opacity-45" />
+      <div className="relative mx-auto max-w-7xl">
         <RevealBlock className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Capabilities</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">Capabilities</p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
               A lead should come with a reason.
             </h2>
           </div>
@@ -503,29 +557,43 @@ export function CapabilitiesSection() {
           </p>
         </RevealBlock>
 
-        <div className="mt-12 grid divide-y divide-border/80 border-y border-border/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
-          {CAPABILITIES.map((cap, idx) => (
-            <RevealBlock
-              key={cap.title}
-              delay={(idx % 4) * 0.05}
-              distance={12}
-              className={cn(
-                "flex flex-col justify-between py-6 transition-colors duration-200 hover:bg-card/70 sm:p-6",
-                idx % 2 === 1 && "sm:border-l sm:border-border/80",
-                idx % 4 !== 0 && "lg:border-l lg:border-border/80",
-                idx >= 2 && "sm:border-t sm:border-border/80",
-                idx < 4 && "lg:border-t-0"
-              )}
-            >
-              <div>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-primary">
-                  {cap.tag}
-                </span>
-                <h3 className="mt-2.5 text-base font-semibold tracking-tight">{cap.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{cap.body}</p>
-              </div>
-            </RevealBlock>
-          ))}
+        <div className="mt-12 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-6">
+          {CAPABILITIES.map((cap, idx) => {
+            const Icon = CAPABILITY_ICONS[idx] ?? Sparkles;
+            const featured = idx < 2;
+            return (
+              <RevealBlock
+                key={cap.title}
+                delay={(idx % 3) * 0.05}
+                distance={12}
+                className={cn(
+                  "group glass-card relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/75 p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 dark:border-white/10 dark:hover:border-primary/35",
+                  featured ? "lg:col-span-3 sm:p-7" : "lg:col-span-2"
+                )}
+              >
+                {featured && (
+                  <div
+                    aria-hidden="true"
+                    className="brand-aura-center pointer-events-none absolute inset-x-0 top-0 h-28 opacity-40 transition-opacity duration-200 group-hover:opacity-75"
+                  />
+                )}
+                <div className="relative">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="grid size-9 place-items-center rounded-xl border border-border/70 bg-background/65 text-brand-ink shadow-xs dark:border-white/12 dark:bg-white/[0.04]">
+                      <Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="rounded-full border border-border/70 bg-background/55 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground dark:border-white/10 dark:bg-white/[0.03]">
+                      {cap.tag}
+                    </span>
+                  </div>
+                  <h3 className={cn("mt-5 font-semibold tracking-tight", featured ? "text-lg" : "text-base")}>
+                    {cap.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{cap.body}</p>
+                </div>
+              </RevealBlock>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -538,19 +606,19 @@ export function PricingSection({ signedIn, primaryHref }: AuthProps) {
   const [cadence, setCadence] = useState<"monthly" | "yearly">("monthly");
 
   return (
-    <section id="pricing" className="scroll-mt-16 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
+    <section id="pricing" className="scroll-mt-20 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
       <div className="mx-auto max-w-7xl">
         <RevealBlock className="mx-auto max-w-2xl text-center">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Pricing</p>
-          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">Pricing</p>
+          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
             Start free. Upgrade when you want daily cadence.
           </h2>
           <p className="mt-4 text-base leading-7 text-muted-foreground">
             Validate Flowmuse on your own business with the Free plan. Move to Pro when you need more daily runs, uncapped leads per search, and scheduled discovery.
           </p>
 
-          {/* Billing cadence switcher */}
-          <div className="mt-7 inline-flex items-center rounded-lg border border-border bg-card p-1 text-xs">
+          {/* Frosted billing cadence switcher */}
+          <div className="glass-card mt-7 inline-flex items-center rounded-full border border-border/80 p-1 text-xs dark:border-white/12">
             {(["monthly", "yearly"] as const).map((option) => {
               const active = cadence === option;
               return (
@@ -560,7 +628,7 @@ export function PricingSection({ signedIn, primaryHref }: AuthProps) {
                   onClick={() => setCadence(option)}
                   aria-pressed={active}
                   className={cn(
-                    "relative z-10 rounded-md px-4 py-1.5 font-medium capitalize transition-colors duration-150",
+                    "relative z-10 rounded-full px-4 py-1.5 font-medium capitalize transition-colors duration-150",
                     active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -568,7 +636,7 @@ export function PricingSection({ signedIn, primaryHref }: AuthProps) {
                     <motion.span
                       layoutId="pricing-cadence-pill"
                       transition={{ duration: MOTION_DURATION.control, ease: MOTION_EASE }}
-                      className="absolute inset-0 -z-10 rounded-md bg-primary"
+                      className="absolute inset-0 -z-10 rounded-full bg-primary"
                     />
                   )}
                   {option}
@@ -594,23 +662,29 @@ export function PricingSection({ signedIn, primaryHref }: AuthProps) {
                 delay={idx * 0.08}
                 distance={16}
                 className={cn(
-                  "flex flex-col rounded-2xl border bg-card p-6 transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-8",
-                  plan.featured ? "border-primary/55 shadow-sm hover:border-primary/80" : "border-border hover:border-border/80"
+                  "relative flex flex-col overflow-hidden rounded-3xl border p-6 transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 sm:p-8",
+                  plan.featured
+                    ? "glass-panel border-primary/50 hover:border-primary/75"
+                    : "glass-card border-border/80 hover:border-border-strong dark:border-white/12"
                 )}
               >
-                <div className="flex items-start justify-between gap-4">
+                {plan.featured && (
+                  <div aria-hidden="true" className="brand-aura-center pointer-events-none absolute inset-x-0 top-0 h-40 opacity-65" />
+                )}
+
+                <div className="relative flex items-start justify-between gap-4">
                   <div>
                     <h3 className="text-xl font-semibold tracking-tight">{plan.name}</h3>
                     <p className="mt-1.5 text-sm text-muted-foreground">{plan.summary}</p>
                   </div>
                   {plan.featured && (
-                    <span className="shrink-0 rounded-full border border-primary/35 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-primary">
+                    <span className="shrink-0 rounded-full border border-primary/35 bg-primary/15 px-3 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-brand-ink">
                       Pro
                     </span>
                   )}
                 </div>
 
-                <div className="mt-6 border-y border-border/70 py-5">
+                <div className="relative mt-6 border-y border-border/65 py-5 dark:border-white/10">
                   {isPro ? (
                     <AnimatePresence mode="wait" initial={false}>
                       <motion.div
@@ -636,7 +710,7 @@ export function PricingSection({ signedIn, primaryHref }: AuthProps) {
                   )}
                 </div>
 
-                <dl className="mt-5 space-y-2.5 text-sm">
+                <dl className="relative mt-5 space-y-2.5 text-sm">
                   {plan.limits.map((limit) => (
                     <div key={limit.label} className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">{limit.label}</dt>
@@ -645,22 +719,26 @@ export function PricingSection({ signedIn, primaryHref }: AuthProps) {
                   ))}
                 </dl>
 
-                <ul className="mt-6 flex-1 space-y-2.5 border-t border-border/70 pt-5 text-sm">
+                <ul className="relative mt-6 flex-1 space-y-2.5 border-t border-border/65 pt-5 text-sm dark:border-white/10">
                   {plan.features.map((feat) => (
                     <li key={feat} className="flex items-start gap-2.5">
-                      <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <Check className="mt-0.5 size-4 shrink-0 text-brand-ink" aria-hidden="true" />
                       <span>{feat}</span>
                     </li>
                   ))}
                 </ul>
 
-                <MotionButtonWrap className="mt-8 w-full">
+                <MotionButtonWrap className="relative mt-8 w-full">
                   <Link
                     href={href}
-                    className={buttonVariants({
-                      variant: plan.featured ? "default" : "outline",
-                      className: "h-10 w-full font-medium",
-                    })}
+                    className={cn(
+                      buttonVariants({ variant: plan.featured ? "default" : "outline" }),
+                      "h-10 w-full rounded-full font-semibold",
+                      plan.featured &&
+                        "shadow-[0_10px_24px_-8px_color-mix(in_srgb,var(--brand)_60%,transparent)]",
+                      !plan.featured &&
+                        "border-border/80 bg-background/60 dark:border-white/14 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+                    )}
                   >
                     {signedIn ? plan.ctaSignedIn : plan.ctaSignedOut}
                   </Link>
@@ -684,11 +762,11 @@ export function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section id="faq" className="scroll-mt-16 border-t border-border/70 bg-card/35 px-4 py-20 sm:px-6 md:py-24 lg:px-8">
+    <section id="faq" className="scroll-mt-20 border-t border-border/60 bg-card/25 px-4 py-20 sm:px-6 md:py-24 lg:px-8 dark:border-white/8">
       <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[0.75fr_1.25fr] lg:gap-16">
         <RevealBlock>
-          <p className="font-mono text-[11px] uppercase tracking-wider text-primary">FAQ</p>
-          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">FAQ</p>
+          <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
             Questions before you start.
           </h2>
           <p className="mt-4 max-w-sm text-sm leading-6 text-muted-foreground">
@@ -696,27 +774,33 @@ export function FaqSection() {
           </p>
         </RevealBlock>
 
-        <div className="divide-y divide-border/80 border-y border-border/80">
+        <div className="space-y-3">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             const panelId = `faq-panel-${idx}`;
             const triggerId = `faq-trigger-${idx}`;
 
             return (
-              <div key={item.q} className="py-1">
+              <div
+                key={item.q}
+                className={cn(
+                  "glass-card rounded-2xl border px-5 transition-colors duration-200",
+                  isOpen ? "border-primary/35" : "border-border/75 dark:border-white/10"
+                )}
+              >
                 <button
                   id={triggerId}
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={panelId}
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
-                  className="flex w-full items-center justify-between gap-4 py-4 text-left text-base font-medium transition-colors duration-150 hover:text-primary focus-visible:text-primary focus-visible:outline-none"
+                  className="flex w-full items-center justify-between gap-4 py-4 text-left text-base font-medium transition-colors duration-150 hover:text-brand-ink focus-visible:text-brand-ink focus-visible:outline-none"
                 >
                   <span>{item.q}</span>
                   <motion.span
                     animate={{ rotate: isOpen ? 180 : 0 }}
                     transition={{ duration: MOTION_DURATION.control, ease: MOTION_EASE }}
-                    className="shrink-0 text-muted-foreground"
+                    className="grid size-7 shrink-0 place-items-center rounded-full border border-border/70 bg-background/60 text-muted-foreground dark:border-white/12 dark:bg-white/[0.04]"
                   >
                     <ChevronDown className="size-4" aria-hidden="true" />
                   </motion.span>
@@ -734,7 +818,7 @@ export function FaqSection() {
                       transition={{ duration: MOTION_DURATION.control, ease: MOTION_EASE }}
                       className="overflow-hidden"
                     >
-                      <p className="max-w-2xl pb-5 pr-6 text-sm leading-6 text-muted-foreground">
+                      <p className="max-w-2xl pb-5 pr-8 text-sm leading-6 text-muted-foreground">
                         {item.a}
                       </p>
                     </motion.div>
@@ -754,28 +838,51 @@ export function FaqSection() {
 export function FinalCtaSection({ primaryHref, primaryLabel }: AuthProps) {
   return (
     <section className="px-4 py-20 sm:px-6 md:py-24 lg:px-8">
-      <RevealBlock className="mx-auto max-w-7xl rounded-2xl border border-border bg-card p-8 sm:p-12 lg:p-14">
-        <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
+      <RevealBlock className="glass-panel relative mx-auto max-w-7xl overflow-hidden rounded-3xl border border-primary/30 p-8 sm:p-12 lg:p-14">
+        <div aria-hidden="true" className="brand-aura-center pointer-events-none absolute inset-x-0 top-0 h-56 opacity-75" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-12 bottom-0 h-40 bg-[radial-gradient(60%_100%_at_50%_100%,color-mix(in_srgb,var(--brand)_18%,transparent),transparent_72%)]"
+        />
+
+        <div className="relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
           <div className="max-w-2xl">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">
+            <p className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/12 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-brand-ink">
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
               Ready when you are
             </p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] sm:text-4xl">
+            <h2 className="mt-4 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
               Find the people already discussing the problems you solve.
             </h2>
             <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground">
               Add your website once. Inspect real public conversations, verify why each lead matched, and send thoughtful outreach on your own terms.
             </p>
+            <p className="mt-5 inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <ShieldCheck className="size-3.5 text-brand-ink" aria-hidden="true" />
+              <span>Public conversations only · No auto-sending · No card required</span>
+            </p>
           </div>
           <div className="flex shrink-0 flex-col gap-3 sm:flex-row lg:flex-col xl:flex-row">
             <MotionButtonWrap>
-              <Link href={primaryHref} className={buttonVariants({ className: "h-11 w-full px-6 text-sm font-semibold sm:w-auto" })}>
+              <Link
+                href={primaryHref}
+                className={cn(
+                  buttonVariants(),
+                  "h-11 w-full rounded-full px-6 text-sm font-semibold shadow-[0_10px_28px_-8px_color-mix(in_srgb,var(--brand)_65%,transparent)] sm:w-auto"
+                )}
+              >
                 {primaryLabel}
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </MotionButtonWrap>
             <MotionButtonWrap>
-              <a href="#pricing" className={buttonVariants({ variant: "outline", className: "h-11 w-full px-5 text-sm sm:w-auto" })}>
+              <a
+                href="#pricing"
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  "glass-card h-11 w-full rounded-full border-border/80 px-5 text-sm sm:w-auto dark:border-white/14 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+                )}
+              >
                 Compare plans
               </a>
             </MotionButtonWrap>
@@ -790,7 +897,7 @@ export function FinalCtaSection({ primaryHref, primaryLabel }: AuthProps) {
 
 export function LandingFooter({ signedIn }: { signedIn: boolean }) {
   return (
-    <footer className="border-t border-border/80 bg-card/30">
+    <footer className="border-t border-border/70 bg-card/20 dark:border-white/8">
       <RevealBlock distance={10} className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
@@ -862,7 +969,7 @@ export function LandingFooter({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-border/70 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center">
+        <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-border/65 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center dark:border-white/8">
           <p>© {new Date().getFullYear()} Flowmuse. All rights reserved.</p>
           <p>Public data. You review and send every message.</p>
         </div>
