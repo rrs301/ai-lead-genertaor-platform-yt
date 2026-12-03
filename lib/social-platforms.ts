@@ -1,6 +1,8 @@
 // Shared by server and client code — no secrets here.
 import type { SocialPlatform } from "@/db/schema";
 
+export type Platform = "web" | "x" | "linkedin" | "instagram" | "facebook" | "reddit" | "hackernews" | "bluesky" | "github";
+
 export const SOCIAL_PLATFORMS = ["x", "linkedin", "instagram", "reddit", "facebook"] as const satisfies readonly SocialPlatform[];
 
 export type SocialPlatformConfig = {
@@ -82,4 +84,4 @@ export function platformOfUrl(url: string): SocialPlatform | null {
 }
 
 export const READ_ONLY_NOTICE =
-  "Scout only reads public posts and profiles. It never posts, DMs, follows or likes from your account.";
+  "Flowmuse only reads public posts and profiles. It never posts, DMs, follows or likes from your account.";

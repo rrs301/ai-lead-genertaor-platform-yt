@@ -1,0 +1,39 @@
+export const SITE_NAME = "Flowmuse";
+export const SITE_LEGAL_NAME = "Flowmuse";
+export const SITE_DESCRIPTION =
+  "Flowmuse is an AI-powered customer discovery platform that helps businesses find potential customers through public conversations, qualify buyer intent, and prepare personalized outreach drafts for review.";
+export const SITE_TAGLINE = "AI-powered buyer-intent lead discovery";
+export const SITE_TWITTER = "@flowmuse";
+export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
+
+const rawSiteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  process.env.NEXT_PUBLIC_APP_URL ||
+  process.env.APP_URL ||
+  process.env.RENDER_EXTERNAL_URL ||
+  "http://localhost:3000";
+
+export const SITE_URL = rawSiteUrl.replace(/\/+$/, "");
+export const SITE_LOCALE = "en_US";
+
+export const PUBLIC_ROUTES = [
+  "/",
+  "/ai-lead-generation",
+  "/buyer-intent-lead-generation",
+  "/reddit-lead-generation",
+  "/social-listening-for-sales",
+  "/customer-discovery",
+  "/ai-prospect-research",
+  "/how-it-works",
+  "/pricing",
+  "/about",
+  "/contact",
+  "/privacy",
+  "/terms",
+  "/blog",
+] as const;
+
+export function absoluteUrl(path = "/") {
+  const normalized = path === "/" ? "" : path.startsWith("/") ? path : `/${path}`;
+  return `${SITE_URL}${normalized}`;
+}

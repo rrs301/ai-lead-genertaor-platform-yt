@@ -33,6 +33,7 @@ import { cleanDomain, createToolContext, findEmail } from "@/lib/ai/tools";
 import { clip, hostOf, limiter } from "@/lib/ai/tools/shared";
 import * as computer from "@/lib/computer/client";
 import { ComputerError, computersConfigured, type PageItem, type PageLink } from "@/lib/computer/client";
+import { createLeadAlert } from "@/lib/notifications";
 import {
   connectedPlatforms,
   isComputerBeingViewed,
@@ -216,8 +217,11 @@ export async function runDeepSearch(
 
   if (userId == null) return skip("Connect a social account for deeper results.");
   if (!computersConfigured()) return skip("Deep search is unavailable: the cloud computer service is not configured.");
-  const platforms = await connectedPlatforms(userId);
-  if (!platforms.length) return skip("Connect a social account for deeper results.");
+  const selectedSocials = business.targetingPreferences.sources.filter((source): source is SocialPlatform =>
+    ["x", "linkedin", "instagram", "reddit", "facebook"].includes(source)
+  );
+  const platforms = (await connectedPlatforms(userId)).filter((platform) => selectedSocials.includes(platform));
+  if (!platforms.length) return skip("Connect one of the social sources selected in your targeting settings to include it in deep search.");
   if (Date.now() > deadline - 60_000) return skip("Not enough time was left for the cloud computer this run.");
 
   await report({ step: "Browsing your connected accounts…", thinking: "Starting your cloud computer…", progress: 31 });
@@ -604,7 +608,7 @@ ${this.brief}`,
         if (this.closed || this.reserved >= this.leadCap) return;
         const result = await this.readWithKimi(
           postPageSchema,
-          `You read ONE social post page — the post AND all of its comments/replies — for a lead-research agent. Read every comment, not just the post.
+          `You read ONE social post page — the post AND all of its comments/replies — for a lead-research agent. Read every comment, not just the post. Apply the user's selected customer type, buyer roles, company sizes, industries, locations, buying signals, and exclusions strictly; do not include an otherwise relevant person who falls outside those preferences when the available evidence shows a mismatch.
 Return up to ${this.leadCap - this.reserved} people on this page who are real potential buyers for the business below:
 - the post AUTHOR (who="author") if their post shows a need, a pain or a request for recommendations;
 - COMMENTERS / repliers (who="commenter") who say they have the same problem, ask which tool to use or what it's called, ask about pricing/features/alternatives, or complain about a competitor or the status quo.
@@ -1083,6 +1087,8 @@ Reply with ONLY JSON: {"blocked":"login"|"captcha"|"verification"|null,"personNa
   ): Promise<boolean> {
     if (this.closed || this.reserved >= this.leadCap) return false;
     if (p.intentScore < MIN_INTENT || !p.reason) return false;
+    const leadEvidence = `${p.excerpt ?? ""} ${p.reason}`.toLocaleLowerCase();
+    if (this.business.targetingPreferences.excludeTerms.some((term) => leadEvidence.includes(term.toLocaleLowerCase()))) return false;
     let postUrl = publicUrl(safeUrl(p.postUrl) ?? safeUrl(p.profileUrl));
     if (!postUrl || /\/search(\/|\?|$)/.test(new URL(postUrl).pathname)) return false;
     if (p.who === "commenter" && threadUrl && normalizeUrl(postUrl) === normalizeUrl(threadUrl)) {
@@ -1159,6 +1165,9 @@ Reply with ONLY JSON: {"blocked":"login"|"captcha"|"verification"|null,"personNa
     this.inserts.add(saved);
     const row = await saved;
     if (!row || this.closed) return !!row;
+    if (this.business.userId) {
+      await createLeadAlert(row.id, this.business.userId).catch((error) => console.error("[notifications] Could not create lead alert:", error));
+    }
     const who = p.personName ?? (p.username ? `@${p.username.replace(/^@/, "")}` : hostOf(postUrl));
     const lead: SavedLead = {
       id: row.id,

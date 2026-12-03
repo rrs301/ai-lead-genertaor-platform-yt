@@ -1,38 +1,151 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { useRouter } from "next/navigation";
+import { AlertCircle, ArrowLeft, ArrowRight, Lock, Mail, User } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { Logo, PlatformIcon, ScoreBadge } from "@/components/app/brand";
-import { signInAction, signUpAction } from "@/app/actions/auth";
-import type { Platform } from "@/lib/mock-data";
-
-const GoogleIcon = () => (
-  <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
-    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.4-1.7 4.1-5.5 4.1-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.6 6.7 2.6 12s4.2 9.5 9.4 9.5c5.4 0 9-3.8 9-9.2 0-.6-.07-1.1-.16-1.6H12z" />
-  </svg>
-);
+import { PasswordInput } from "@/components/app/password-input";
+import { Logo } from "@/components/app/brand";
+import { ThemeToggle } from "@/components/app/theme-toggle";
+import { authClient } from "@/lib/auth-client";
 
 const inputClass = "h-11 pl-10 text-sm";
 
+function getAppOrigin() {
+  if (typeof window === "undefined") return "";
+  try {
+    return new URL(process.env.NEXT_PUBLIC_APP_URL || window.location.origin).origin;
+  } catch {
+    return window.location.origin;
+  }
+}
+
 export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const isSignUp = mode === "sign-up";
-  const [state, formAction, pending] = useActionState(isSignUp ? signUpAction : signInAction, undefined);
-  const [showPassword, setShowPassword] = useState(false);
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [resendPending, setResendPending] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
+
+  // Use one canonical origin for OAuth. Neon Auth trusts localhost in dev, but
+  // 127.0.0.1 is a different origin and can be rejected during the callback.
+  useEffect(() => {
+    const appOrigin = getAppOrigin();
+    if (!appOrigin || window.location.origin === appOrigin) return;
+    const nextUrl = new URL(`${window.location.pathname}${window.location.search}${window.location.hash}`, appOrigin);
+    window.location.replace(nextUrl.toString());
+  }, []);
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const formData = new FormData(e.currentTarget);
+    const name = String(formData.get("name") ?? "").trim();
+    const email = String(formData.get("email") ?? "").trim().toLowerCase();
+    const password = String(formData.get("password") ?? "");
+
+    if (isSignUp && !name) {
+      setError("Please enter your name.");
+      return;
+    }
+    if (!email || !password) {
+      setError("Please enter your email and password.");
+      return;
+    }
+    if (isSignUp && password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+
+    setPending(true);
+    try {
+      const result = isSignUp
+        ? await authClient.signUp.email({ name, email, password, callbackURL: `${getAppOrigin()}/dashboard` })
+        : await authClient.signIn.email({ email, password, callbackURL: `${getAppOrigin()}/dashboard` });
+
+      if (result.error) {
+        setError(result.error.message || (isSignUp ? "Could not create your account." : "Could not sign you in."));
+        return;
+      }
+
+      if (result.data?.user && !result.data.user.emailVerified) {
+        if (!isSignUp) await authClient.signOut().catch(() => {});
+        setVerificationEmail(email);
+        setNotice("Check your inbox for a verification link before continuing.");
+        return;
+      }
+
+      router.replace("/dashboard");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authentication failed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (!verificationEmail) return;
+    setResendPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await authClient.sendVerificationEmail({
+        email: verificationEmail,
+        callbackURL: `${getAppOrigin()}/dashboard`,
+      });
+      if (result.error) throw new Error(result.error.message || "Could not resend the verification email.");
+      setNotice("A new verification link has been sent. Check your inbox.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resend the verification email.");
+    } finally {
+      setResendPending(false);
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    const appOrigin = getAppOrigin();
+    if (appOrigin && window.location.origin !== appOrigin) {
+      window.location.replace(new URL(`${window.location.pathname}${window.location.search}${window.location.hash}`, appOrigin).toString());
+      return;
+    }
+    setError(null);
+    setGooglePending(true);
+    try {
+      const result = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: `${getAppOrigin()}/dashboard`,
+      });
+      if (result?.error) {
+        setError(result.error.message || "Google sign-in failed.");
+        setGooglePending(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google sign-in failed.");
+      setGooglePending(false);
+    }
+  }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
+    <div className="min-h-[100dvh] bg-background">
       {/* Form column */}
-      <div className="relative flex flex-col px-4 py-6 sm:px-10">
+      <div className="relative flex min-h-[100dvh] flex-col px-4 py-6 sm:px-10">
         <div className="flex items-center justify-between">
-          <Link href="/" aria-label="Scout home"><Logo /></Link>
-          <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" /> Home
-          </Link>
+          <Link href="/" aria-label="Flowmuse home"><Logo /></Link>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <Link href="/" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <ArrowLeft className="size-4" /> Home
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-1 items-center justify-center py-12">
@@ -43,22 +156,33 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             <p className="mt-2 text-sm text-muted-foreground">
               {isSignUp
                 ? "Start finding people who already need what you sell. Free plan, no card required."
-                : "Sign in to see what Scout found for you."}
+                : "Sign in to see what Flowmuse found for you."}
             </p>
 
-            {/* Plain <a>: /auth/google is a route handler that redirects to Google, not a client-side page. */}
-            <a
-              href="/auth/google"
-              className={buttonVariants({ variant: "outline", className: "mt-8 h-11 w-full text-sm" })}
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={pending || googlePending}
+              className="group relative mt-8 flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-[#18191c] bg-[#18191c] px-12 text-[15px] font-medium tracking-[-0.01em] text-white shadow-[0_2px_8px_rgba(0,0,0,0.14)] transition-[background-color,border-color,box-shadow,transform] duration-150 select-none hover:border-[#24262b] hover:bg-[#24262b] hover:shadow-[0_4px_14px_rgba(0,0,0,0.2)] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-50 dark:border-white/25 dark:bg-[#1c1d21] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_10px_rgba(0,0,0,0.45)] dark:hover:border-white/40 dark:hover:bg-[#26282e]"
             >
-              <GoogleIcon /> Continue with Google
-            </a>
+              <span
+                aria-hidden="true"
+                className="absolute left-[3px] top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-xs transition-transform duration-150 group-hover:scale-[1.02]"
+              >
+                {googlePending ? (
+                  <Spinner className="size-5 text-[#18191c]" />
+                ) : (
+                  <GoogleMark className="size-5" />
+                )}
+              </span>
+              <span>Sign in with Google</span>
+            </button>
 
             <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wider text-muted-foreground">
               <span className="h-px flex-1 bg-border" /> or with email <span className="h-px flex-1 bg-border" />
             </div>
 
-            <form action={formAction} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
               {isSignUp && (
                 <Field id="name" label="Full name" icon={User}>
                   <Input id="name" name="name" placeholder="Ada Lovelace" autoComplete="name" required className={inputClass} />
@@ -76,34 +200,41 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
                 />
               </Field>
               <Field id="password" label="Password" icon={Lock} hint={isSignUp ? "At least 8 characters" : undefined}>
-                <Input
+                <PasswordInput
                   id="password"
                   name="password"
-                  type={showPassword ? "text" : "password"}
                   placeholder={isSignUp ? "Create a password" : "Your password"}
                   autoComplete={isSignUp ? "new-password" : "current-password"}
                   minLength={isSignUp ? 8 : undefined}
-                  required
-                  className={`${inputClass} pr-10`}
+                  className={inputClass}
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
               </Field>
 
-              {state?.error && (
+              {!isSignUp && (
+                <div className="-mt-1 text-right">
+                  <Link href="/forgot-password" className="text-xs text-primary underline-offset-4 hover:underline">Forgot password?</Link>
+                </div>
+              )}
+
+              {error && (
                 <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
                   <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  {state.error}
+                  {error}
                 </p>
               )}
 
-              <Button type="submit" className="group h-11 w-full text-sm glow-primary" disabled={pending}>
+              {notice && (
+                <div role="status" className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5 text-sm">
+                  <p>{notice}</p>
+                  {verificationEmail && (
+                    <button type="button" onClick={resendVerification} disabled={resendPending} className="font-medium text-primary underline-offset-4 hover:underline disabled:opacity-60">
+                      {resendPending ? "Sending…" : "Resend verification link"}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <Button type="submit" className="group h-11 w-full text-sm" disabled={pending || googlePending}>
                 {pending ? <Spinner /> : null}
                 {isSignUp ? "Create account" : "Sign in"}
                 {!pending && <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />}
@@ -111,7 +242,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             </form>
 
             <p className="mt-8 text-center text-sm text-muted-foreground">
-              {isSignUp ? "Already have an account? " : "New to Scout? "}
+              {isSignUp ? "Already have an account? " : "New to Flowmuse? "}
               <Link
                 href={isSignUp ? "/sign-in" : "/sign-up"}
                 className="font-medium text-primary underline-offset-4 hover:underline"
@@ -123,12 +254,10 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
         </div>
 
         <p className="text-center text-xs text-muted-foreground">
-          Public data only. Scout never posts or messages on your behalf.
+          Public data only. Flowmuse never posts or messages on your behalf.
         </p>
       </div>
 
-      {/* Showcase column */}
-      <Showcase />
     </div>
   );
 }
@@ -160,76 +289,26 @@ function Field({
   );
 }
 
-const LEADS: { platform: Platform; author: string; text: string; score: number }[] = [
-  { platform: "reddit", author: "r/SaaS · u/dana_builds", text: "Any tool that finds people actually asking for a CRM like ours?", score: 92 },
-  { platform: "hackernews", author: "Ask HN · mkessler", text: "How are founders finding their first 50 customers?", score: 78 },
-  { platform: "bluesky", author: "@priya.dev", text: "Looking for a simpler analytics stack, open to recs", score: 64 },
-];
-
-function Showcase() {
+/** Official 4-color Google "G" SVG mark for crisp rendering at any DPI. */
+function GoogleMark({ className }: { className?: string }) {
   return (
-    <aside className="relative hidden overflow-hidden border-l bg-card/40 lg:flex lg:flex-col lg:justify-center lg:px-14 xl:px-20">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-grid [mask-image:radial-gradient(ellipse_at_center,black_20%,transparent_75%)]" />
-      <div aria-hidden className="pointer-events-none absolute -right-32 -top-32 size-[520px] rounded-full bg-primary/10 blur-[120px]" />
-
-      {/* Radar */}
-      <div aria-hidden className="absolute right-12 top-12 size-40">
-        <div className="absolute inset-0 rounded-full border border-primary/20" />
-        <div className="absolute inset-6 rounded-full border border-primary/15" />
-        <div className="absolute inset-12 rounded-full border border-primary/10" />
-        <div className="absolute inset-0 animate-radar rounded-full bg-[conic-gradient(from_0deg,transparent_75%,color-mix(in_oklch,var(--primary)_35%,transparent))]" />
-        <span className="absolute left-[30%] top-[28%] size-1.5 rounded-full bg-primary animate-ping-slow" />
-        <span className="absolute left-[66%] top-[60%] size-1.5 rounded-full bg-primary" />
-      </div>
-
-      <div className="relative max-w-lg">
-        <h2 className="text-4xl font-semibold leading-tight tracking-tight">
-          Your next customers are <span className="text-gradient">already posting.</span>
-        </h2>
-        <p className="mt-4 text-muted-foreground">
-          Scout scans Reddit, Hacker News, Bluesky, GitHub and the web for buying intent, scores every lead
-          and drafts the outreach.
-        </p>
-
-        <div className="mt-10 rounded-2xl border bg-card/80 p-4 shadow-2xl shadow-black/40 backdrop-blur-xl">
-          <div className="flex items-center justify-between border-b pb-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <span className="relative flex size-2">
-                <span className="absolute inset-0 rounded-full bg-primary animate-ping-slow" />
-                <span className="relative size-2 rounded-full bg-primary" />
-              </span>
-              Scout is hunting…
-            </div>
-            <span className="font-mono text-xs text-muted-foreground">23 leads found</span>
-          </div>
-          <ul className="mt-3 space-y-2.5">
-            {LEADS.map((lead, i) => (
-              <li
-                key={lead.author}
-                className="animate-rise rounded-xl border bg-background/60 p-3"
-                style={{ animationDelay: `${200 + i * 150}ms` }}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <PlatformIcon platform={lead.platform} />
-                    <span className="truncate text-xs text-muted-foreground">{lead.author}</span>
-                  </div>
-                  <ScoreBadge score={lead.score} />
-                </div>
-                <p className="mt-2 text-sm leading-snug">{lead.text}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-          {["Intent-scored leads", "Public emails only", "Reply, DM & email drafts"].map((t) => (
-            <span key={t} className="flex items-center gap-2">
-              <span className="size-1.5 rounded-full bg-primary" /> {t}
-            </span>
-          ))}
-        </div>
-      </div>
-    </aside>
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
+    </svg>
   );
 }

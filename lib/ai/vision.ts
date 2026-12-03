@@ -8,12 +8,12 @@ import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
 import { extractJson } from "@/lib/ai/json";
 
 /**
- * Screenshot input for Kimi. If the configured model rejects images (or KIMI_VISION=false), we
+ * Screenshot input for the configured Requesty model. If the model rejects images (or REQUESTY_VISION=false), we
  * switch to text mode for the rest of this process: the agents then observe the page through
  * read_page() text instead of screenshots.
  */
 
-let visionDisabled = process.env.KIMI_VISION === "false";
+let visionDisabled = process.env.REQUESTY_VISION === "false";
 
 export function visionEnabled() {
   return !visionDisabled;
@@ -23,7 +23,7 @@ export function visionEnabled() {
 export function handleVisionError(err: unknown) {
   const e = err as { status?: number; message?: string };
   if (e?.status === 400 && /image|vision|multimodal|image_url|content type|unsupported/i.test(e.message ?? "")) {
-    console.warn("[kimi] model rejected image input — falling back to page text:", e.message);
+    console.warn("[requesty] model rejected image input — falling back to page text:", e.message);
     visionDisabled = true;
     return true;
   }

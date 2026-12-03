@@ -2,17 +2,18 @@ import "server-only";
 import { cookies } from "next/headers";
 import { and, desc, eq } from "drizzle-orm";
 import { businesses, db, users, type Business } from "@/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, syncUser } from "@/lib/auth";
 import type { BusinessDetails } from "@/lib/analyze-business";
 
-export const ACTIVE_BUSINESS_COOKIE = "scout_business";
+export const ACTIVE_BUSINESS_COOKIE = "flowmuse_business";
 
-/** The signed-in user's row in our `users` table (null if signed out). */
+/** The signed-in user's row in our `users` table (auto-provisioned on first Neon Auth session). */
 export async function getDbUser() {
   const authUser = await getCurrentUser();
   if (!authUser) return null;
   const [row] = await db.select().from(users).where(eq(users.authId, authUser.id)).limit(1);
-  return row ?? null;
+  if (row) return row;
+  return syncUser(authUser, "email");
 }
 
 export async function listReadyBusinesses(userId: number) {
@@ -39,6 +40,7 @@ export function toBusinessDetails(row: Business): BusinessDetails {
     name: row.name,
     website: row.website,
     description: row.description ?? "",
+    targetingPreferences: row.targetingPreferences,
     tagline: row.tagline ?? "",
     summary: row.summary ?? "",
     industry: row.industry ?? "",

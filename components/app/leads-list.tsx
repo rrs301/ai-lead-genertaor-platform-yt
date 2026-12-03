@@ -3,22 +3,26 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
-import { Check, Copy, ExternalLink, Mail } from "lucide-react";
+import { Check, Copy, ExternalLink, Mail, RotateCw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { PlatformIcon, ScoreBadge, platformMeta } from "@/components/app/brand";
 import { useLeadRun } from "@/components/app/lead-run-provider";
 import { updateLeadStatusAction } from "@/app/actions/leads";
-import type { Lead } from "@/db/schema";
+import { DRAFT_TONES, gmailComposeUrl, mailtoComposeUrl, type DraftChannel, type DraftTone } from "@/lib/draft-tones";
+import type { Lead, LeadDrafts } from "@/db/schema";
 import { cn } from "@/lib/utils";
 
 const statusTone: Record<Lead["status"], string> = {
-  new: "text-sky-300 bg-sky-400/10",
-  contacted: "text-amber-300 bg-amber-400/10",
+  new: "text-muted-foreground bg-secondary",
+  contacted: "text-chart-2 bg-chart-2/10",
   replied: "text-primary bg-primary/10",
   ignored: "text-muted-foreground bg-secondary",
 };
 const statusLabel: Record<Lead["status"], string> = { new: "New", contacted: "Contacted", replied: "Replied", ignored: "Ignored" };
+const stageLabel: Record<string, string> = { new: "New", drafted: "Drafted", contacted: "Contacted", replied: "Replied", won: "Won", not_a_fit: "Not a fit" };
+const stageTone: Record<string, string> = { new: statusTone.new, drafted: "text-violet-700 bg-violet-500/10 dark:text-violet-300", contacted: statusTone.contacted, replied: statusTone.replied, won: "text-emerald-700 bg-emerald-500/10 dark:text-emerald-300", not_a_fit: statusTone.ignored };
 
 const displayName = (l: Lead) => l.personName || l.username || l.company || "Anonymous";
 
@@ -57,7 +61,16 @@ export function LeadsList({ leads }: { leads: Lead[] }) {
                   <div className="flex items-center gap-3">
                     <PlatformIcon platform={l.platform} />
                     <div className="min-w-0">
-                      <p className="max-w-48 truncate font-medium">{displayName(l)}</p>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpenId(l.id);
+                        }}
+                        className="max-w-48 truncate text-left font-medium hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {displayName(l)}
+                      </button>
                       <p className="max-w-48 truncate text-xs text-muted-foreground">
                         {[l.role, l.company].filter(Boolean).join(" · ") || platformMeta[l.platform]?.label}
                       </p>
@@ -71,9 +84,16 @@ export function LeadsList({ leads }: { leads: Lead[] }) {
                   <ScoreBadge score={l.score} />
                 </td>
                 <td className="px-4 py-3">
-                  <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap", statusTone[l.status])}>
-                    {statusLabel[l.status]}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap", stageTone[l.outreachStatus] ?? statusTone[l.status])}>
+                      {stageLabel[l.outreachStatus] ?? statusLabel[l.status]}
+                    </span>
+                    {l.isEvergreen && (
+                      <span className="rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary">
+                        Evergreen
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="hidden px-4 py-3 xl:table-cell">
                   {l.email ? (
@@ -102,6 +122,10 @@ function LeadDetail({ lead }: { lead: Lead }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState(lead.status);
+  const [drafts, setDrafts] = useState<LeadDrafts | null>(lead.drafts);
+  const [tone, setTone] = useState<DraftTone>("helpful");
+  const [regenChannel, setRegenChannel] = useState<DraftChannel | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   const changeStatus = (next: Lead["status"]) => {
     setStatus(next);
@@ -111,6 +135,27 @@ function LeadDetail({ lead }: { lead: Lead }) {
       router.refresh();
     });
   };
+
+  async function regenerate(channel: DraftChannel) {
+    if (regenChannel) return;
+    setDraftError(null);
+    setRegenChannel(channel);
+    try {
+      const response = await fetch(`/api/leads/${lead.id}/draft`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ channel, tone }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { drafts?: LeadDrafts; error?: string };
+      if (!response.ok || !result.drafts) throw new Error(result.error || "Could not regenerate draft.");
+      setDrafts(result.drafts);
+      router.refresh();
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : "Could not regenerate draft.");
+    } finally {
+      setRegenChannel(null);
+    }
+  }
 
   return (
     <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
@@ -124,7 +169,12 @@ function LeadDetail({ lead }: { lead: Lead }) {
               {lead.postedAt && ` · ${formatDistanceToNow(new Date(lead.postedAt), { addSuffix: true })}`}
             </DialogDescription>
           </div>
-          <span className="ml-auto">
+          <span className="ml-auto flex flex-wrap items-center gap-1.5">
+            {lead.isEvergreen && (
+              <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                Evergreen SEO
+              </span>
+            )}
             <ScoreBadge score={lead.score} />
           </span>
         </div>
@@ -175,42 +225,132 @@ function LeadDetail({ lead }: { lead: Lead }) {
           </p>
         )}
 
-        {lead.drafts ? (
+        {drafts ? (
           <div className="space-y-3">
-            <Draft label="Reply comment" text={lead.drafts.replyComment} />
-            <Draft label="Direct message" text={lead.drafts.directMessage} />
-            {lead.drafts.coldEmail && (
-              <Draft label="Cold email" text={`Subject: ${lead.drafts.coldEmail.subject}\n\n${lead.drafts.coldEmail.body}`} />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+              <span className="text-xs font-medium text-muted-foreground">Draft tone</span>
+              <div className="flex flex-wrap gap-1">
+                {DRAFT_TONES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTone(item.id)}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      tone === item.id ? "bg-primary/15 text-primary ring-1 ring-primary/30" : "text-muted-foreground hover:bg-background hover:text-foreground"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {draftError && <p role="alert" className="text-xs text-destructive">{draftError}</p>}
+            <Draft
+              label="Reply comment"
+              text={drafts.replyComment}
+              regenerating={regenChannel === "replyComment"}
+              onRegenerate={() => regenerate("replyComment")}
+            />
+            <Draft
+              label="Direct message"
+              text={drafts.directMessage}
+              regenerating={regenChannel === "directMessage"}
+              onRegenerate={() => regenerate("directMessage")}
+            />
+            {drafts.coldEmail && (
+              <Draft
+                label="Cold email"
+                text={`Subject: ${drafts.coldEmail.subject}\n\n${drafts.coldEmail.body}`}
+                regenerating={regenChannel === "coldEmail"}
+                onRegenerate={() => regenerate("coldEmail")}
+                emailCompose={lead.email ? { email: lead.email, subject: drafts.coldEmail.subject, body: drafts.coldEmail.body } : undefined}
+              />
             )}
-            <p className="text-xs text-muted-foreground">Scout never posts for you — copy a draft, edit it, and post it yourself.</p>
+            <div className="space-y-1 rounded-md border border-chart-2/25 bg-chart-2/5 p-3 text-xs text-muted-foreground">
+              <p>These are suggestions only. Check the recipient platform’s rules and applicable marketing laws before sending. A public post or profile does not by itself mean the person agreed to receive outreach.</p>
+              {drafts.coldEmail && <p>Before sending commercial email, verify the recipient type and location, use accurate sender details, include any required postal address and opt-out method, and honor prior objections.</p>}
+              <p>Flowmuse never posts or sends messages for you. You decide whether to use each draft.</p>
+            </div>
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">No drafts for this lead yet.</p>
+          <div className="flex items-center justify-between rounded-lg border p-3 text-xs text-muted-foreground">
+            <span>No drafts for this lead yet.</span>
+            <Button type="button" size="xs" variant="outline" disabled={!!regenChannel} onClick={() => regenerate("replyComment")} className="gap-1">
+              <RotateCw className={cn("size-3", regenChannel && "animate-spin")} />
+              Generate reply
+            </Button>
+          </div>
         )}
       </div>
     </DialogContent>
   );
 }
 
-function Draft({ label, text }: { label: string; text: string }) {
+function Draft({
+  label,
+  text,
+  regenerating,
+  onRegenerate,
+  emailCompose,
+}: {
+  label: string;
+  text: string;
+  regenerating?: boolean;
+  onRegenerate?: () => void;
+  emailCompose?: { email: string; subject: string; body: string };
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="rounded-lg border bg-background/40">
-      <div className="flex items-center justify-between border-b px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5">
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard?.writeText(text).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
-          }}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
-        >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {emailCompose && (
+            <>
+              <a
+                href={gmailComposeUrl(emailCompose.email, emailCompose.subject, emailCompose.body)}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "gap-1 text-xs")}
+              >
+                <Mail className="size-3" />
+                Gmail
+              </a>
+              <a
+                href={mailtoComposeUrl(emailCompose.email, emailCompose.subject, emailCompose.body)}
+                className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "gap-1 text-xs")}
+              >
+                <ExternalLink className="size-3" />
+                Mail
+              </a>
+            </>
+          )}
+          {onRegenerate && (
+            <button
+              type="button"
+              disabled={regenerating}
+              onClick={onRegenerate}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+            >
+              <RotateCw className={cn("size-3", regenerating && "animate-spin")} />
+              {regenerating ? "Writing…" : "Regenerate"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(text).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              });
+            }}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
       </div>
       <p className="px-3 py-2 text-sm whitespace-pre-wrap">{text}</p>
     </div>

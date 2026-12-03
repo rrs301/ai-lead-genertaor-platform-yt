@@ -4,7 +4,8 @@ const columns = ["Lead", "Why picked", "Fit", "Status", "Email"];
 
 export function LeadsTableEmpty() {
   return (
-    <Table>
+    <div className="overflow-x-auto">
+      <Table>
       <TableHeader>
         <TableRow>
           {columns.map((c) => (
@@ -20,7 +21,8 @@ export function LeadsTableEmpty() {
             No leads yet.
           </TableCell>
         </TableRow>
-      </TableBody>
-    </Table>
+        </TableBody>
+      </Table>
+    </div>
   );
 }

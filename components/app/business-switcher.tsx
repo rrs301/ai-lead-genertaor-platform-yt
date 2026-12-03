@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, SlidersHorizontal } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -41,9 +42,11 @@ const hostOf = (url: string) => {
 export function BusinessSwitcher({
   businesses,
   activeId,
+  collapsed = false,
 }: {
   businesses: SwitcherBusiness[];
   activeId: string | null;
+  collapsed?: boolean;
 }) {
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
@@ -63,22 +66,25 @@ export function BusinessSwitcher({
       <DropdownMenu>
         <DropdownMenuTrigger
           className={cn(
-            "flex w-full items-center gap-2.5 rounded-md border bg-background/40 px-2 py-1.5 text-left text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring",
+            "flex w-full items-center gap-2.5 rounded-[10px] border border-border bg-card/80 px-2.5 py-2 text-left text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-colors hover:border-border-strong hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring",
+            collapsed && "justify-center border-transparent bg-transparent p-2 shadow-none",
             pending && "opacity-60"
           )}
+          aria-label={collapsed ? "Switch business" : undefined}
+          title={collapsed ? (active?.name ?? "No business yet") : undefined}
         >
           {active ? (
             <>
               <BusinessIcon business={active} />
-              <span className="min-w-0 flex-1">
+              {!collapsed && <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{active.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{hostOf(active.website)}</span>
-              </span>
+              </span>}
             </>
           ) : (
-            <span className="flex-1 truncate px-1 text-muted-foreground">No business yet</span>
+            collapsed ? <span className="grid size-6 place-items-center rounded-md border text-xs font-medium">+</span> : <span className="flex-1 truncate px-1 text-muted-foreground">No business yet</span>
           )}
-          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+          {!collapsed && <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-60">
           {businesses.length > 0 && (
@@ -95,6 +101,14 @@ export function BusinessSwitcher({
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
             </>
+          )}
+          {active && (
+            <DropdownMenuItem render={<Link href="/settings/business" />} className="gap-2">
+              <span className="grid size-6 place-items-center rounded-md border">
+                <SlidersHorizontal className="size-3.5" />
+              </span>
+              Edit targeting &amp; settings
+            </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => setAddOpen(true)} className="gap-2">
             <span className="grid size-6 place-items-center rounded-md border">

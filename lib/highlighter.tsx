@@ -1,29 +1,25 @@
 import * as React from "react"
-import {
-  createHighlighterCore,
-  type GrammarState,
-  type HighlighterCore,
-} from "shiki/core"
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
+import { codeToTokens, type GrammarState, type ThemedToken } from "shiki"
 
-// Add the languages you need. Each one loads the first time it is used.
-const languages = {
-  bash: () => import("shiki/langs/shellscript.mjs"),
-  css: () => import("shiki/langs/css.mjs"),
-  diff: () => import("shiki/langs/diff.mjs"),
-  html: () => import("shiki/langs/html.mjs"),
-  javascript: () => import("shiki/langs/javascript.mjs"),
-  json: () => import("shiki/langs/json.mjs"),
-  jsx: () => import("shiki/langs/jsx.mjs"),
-  markdown: () => import("shiki/langs/markdown.mjs"),
-  python: () => import("shiki/langs/python.mjs"),
-  sql: () => import("shiki/langs/sql.mjs"),
-  tsx: () => import("shiki/langs/tsx.mjs"),
-  typescript: () => import("shiki/langs/typescript.mjs"),
-  yaml: () => import("shiki/langs/yaml.mjs"),
-}
+// Keep a small, explicit language allowlist for the code block UI.
+const languages = new Set([
+  "bash",
+  "css",
+  "diff",
+  "html",
+  "javascript",
+  "json",
+  "jsx",
+  "markdown",
+  "python",
+  "sql",
+  "tsx",
+  "typescript",
+  "yaml",
+  "ansi",
+])
 
-const aliases: Record<string, keyof typeof languages> = {
+const aliases: Record<string, string> = {
   js: "javascript",
   md: "markdown",
   py: "python",
@@ -35,71 +31,48 @@ const aliases: Record<string, keyof typeof languages> = {
   zsh: "bash",
 }
 
-let highlighter: Promise<HighlighterCore> | undefined
-
-function getHighlighter() {
-  highlighter ??= createHighlighterCore({
-    themes: [
-      import("shiki/themes/github-light.mjs"),
-      import("shiki/themes/github-dark.mjs"),
-    ],
-    langs: [],
-    engine: createJavaScriptRegexEngine({ forgiving: true }),
-  })
-
-  return highlighter
-}
-
 function getLanguage(language: string) {
   const name = language.toLowerCase()
+  const resolved = aliases[name] ?? name
+  return languages.has(resolved) ? resolved : null
+}
 
-  if (name === "ansi") {
-    return name
-  }
+type HighlightResult = {
+  lines: React.ReactNode[][]
+  state?: GrammarState
+}
 
-  if (name in languages) {
-    return name as keyof typeof languages
-  }
-
-  return aliases[name] ?? null
+export type CodeHighlighter = {
+  highlight(code: string, state?: GrammarState): Promise<HighlightResult>
 }
 
 // Loads a language and returns a highlighter for it, or null for a language
 // that is not listed.
-export async function loadHighlighter(language: string) {
+export async function loadHighlighter(language: string): Promise<CodeHighlighter | null> {
   const lang = getLanguage(language)
-
-  if (!lang) {
-    return null
-  }
-
-  const shiki = await getHighlighter()
-
-  if (lang !== "ansi" && !shiki.getLoadedLanguages().includes(lang)) {
-    await shiki.loadLanguage(languages[lang])
-  }
+  if (!lang) return null
 
   return {
     // Returns one React node per line, and the grammar state after the last
     // line. Pass that state back to continue where the code left off.
-    highlight(code: string, state?: GrammarState) {
-      const tokenize = (text: string) =>
-        shiki.codeToTokens(text, {
-          lang,
+    async highlight(code: string, state?: GrammarState) {
+      const tokenize = async (text: string) =>
+        (await codeToTokens(text, {
+          lang: lang as Parameters<typeof codeToTokens>[1]["lang"],
           themes: { light: "github-light", dark: "github-dark" },
           defaultColor: false,
           grammarState: state,
-        }).tokens
+        })).tokens;
 
       // ANSI has no grammar state, so each line is tokenized on its own and
       // gets the same colors whether it arrives in one piece or streams.
       const tokens =
         lang === "ansi"
-          ? code.split("\n").flatMap((line) => tokenize(line))
-          : tokenize(code)
+          ? (await Promise.all(code.split("\n").map((line) => tokenize(line)))).flat()
+          : await tokenize(code)
 
       return {
-        lines: tokens.map((line) =>
+        lines: tokens.map((line: ThemedToken[]) =>
           line.map((token, index) => (
             <span
               key={index}
@@ -110,7 +83,7 @@ export async function loadHighlighter(language: string) {
             </span>
           ))
         ),
-        state: shiki.getLastGrammarState(tokens),
+        state: undefined,
       }
     },
   }
@@ -119,6 +92,5 @@ export async function loadHighlighter(language: string) {
 // Returns one React node per line, or null for a language that is not listed.
 export async function highlightCode(code: string, language: string) {
   const highlighter = await loadHighlighter(language)
-
-  return highlighter ? highlighter.highlight(code).lines : null
+  return highlighter ? (await highlighter.highlight(code)).lines : null
 }

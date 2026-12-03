@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { CronExpressionParser } from "cron-parser";
 import { and, count, desc, eq, gte, ne } from "drizzle-orm";
 import { z } from "zod";
-import { businesses, db, leadScheduleDeliveries, leadSchedules, users, type LeadSchedule } from "@/db";
+import { bachsWebhookEvents, businesses, db, leadScheduleDeliveries, leadSchedules, users, type LeadSchedule } from "@/db";
 import { computersConfigured } from "@/lib/computer/client";
 import { connectedPlatforms, getComputerRow } from "@/lib/computer/store";
 import { cloudhikeConfig, startLeadRun } from "@/lib/jobs/runner";
 import { createLeadRun, getActiveRun } from "@/lib/leads";
 import { canUseSchedules, getPlan, lockLeadQuota, PLANS, type Plan, type PlanTransaction } from "@/lib/plans";
 import { scheduleSchema, type ScheduleInput } from "@/lib/schedule-schema";
+import { createScheduleAlert } from "@/lib/notifications";
 
 export class ScheduleError extends Error {}
 
@@ -264,16 +265,74 @@ export async function discardOwnedBusiness(userId: number, businessId: string) {
 }
 
 export async function setUserPlan(userId: number, plan: Plan) {
-  // TODO: Call this from a verified Stripe subscription webhook when payments are wired up.
   return scheduleChange(userId, async (tx, undos) => {
-    if (await ownerPlan(tx, userId) === plan) return;
-    await tx.update(users).set({ plan, planUpdatedAt: new Date() }).where(eq(users.id, userId));
-    if (canUseSchedules(plan)) return;
-    const enabled = await tx.select().from(leadSchedules)
-      .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)));
-    const outcomes = await Promise.allSettled(enabled.map((schedule) => setEnabled(tx, undos, schedule, false)));
-    const failure = outcomes.find((outcome) => outcome.status === "rejected");
-    if (failure) throw failure.reason;
+    await applyPlanInTransaction(tx, undos, userId, plan);
+  });
+}
+
+async function applyPlanInTransaction(tx: PlanTransaction, undos: Undo[], userId: number, plan: Plan) {
+  if (await ownerPlan(tx, userId) === plan) return;
+  await tx.update(users).set({ plan, planUpdatedAt: new Date() }).where(eq(users.id, userId));
+  if (canUseSchedules(plan)) return;
+  const enabled = await tx.select().from(leadSchedules)
+    .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)));
+  const outcomes = await Promise.allSettled(enabled.map((schedule) => setEnabled(tx, undos, schedule, false)));
+  const failure = outcomes.find((outcome) => outcome.status === "rejected");
+  if (failure) throw failure.reason;
+}
+
+export type BachsSubscriptionUpdate = {
+  eventId: string;
+  eventType: string;
+  eventCreatedAt: Date;
+  subscriptionId: string;
+  customerId: string;
+  productId: string;
+  status: string;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+};
+
+/** Apply a verified, deduplicated Bachs event under the same account lock as plan changes. */
+export async function applyBachsSubscriptionUpdate(userId: number, update: BachsSubscriptionUpdate) {
+  return scheduleChange(userId, async (tx, undos) => {
+    const [inserted] = await tx.insert(bachsWebhookEvents).values({
+      id: update.eventId,
+      type: update.eventType,
+      eventCreatedAt: update.eventCreatedAt,
+    }).onConflictDoNothing().returning({ id: bachsWebhookEvents.id });
+    if (!inserted) return { duplicate: true, stale: false };
+
+    const [user] = await tx.select({
+      updatedAt: users.bachsSubscriptionUpdatedAt,
+      subscriptionId: users.bachsSubscriptionId,
+    }).from(users).where(eq(users.id, userId));
+    if (!user) return { duplicate: false, stale: false };
+    if (user.updatedAt && user.updatedAt.getTime() > update.eventCreatedAt.getTime()) {
+      return { duplicate: false, stale: true };
+    }
+    const configuredProducts = [process.env.BACHS_PRO_MONTHLY_PRODUCT_ID, process.env.BACHS_PRO_YEARLY_PRODUCT_ID];
+    if (!configuredProducts.includes(update.productId)) {
+      console.error("[billing] Ignoring a subscription for an unconfigured Bachs product", update.eventId);
+      return { duplicate: false, stale: true };
+    }
+    if (user.subscriptionId && user.subscriptionId !== update.subscriptionId && !update.eventType.endsWith(".created")) {
+      return { duplicate: false, stale: true };
+    }
+
+    await tx.update(users).set({
+      bachsCustomerId: update.customerId,
+      bachsSubscriptionId: update.subscriptionId,
+      bachsProductId: update.productId,
+      bachsSubscriptionStatus: update.status,
+      bachsCurrentPeriodEnd: update.currentPeriodEnd,
+      bachsCancelAtPeriodEnd: update.cancelAtPeriodEnd,
+      bachsSubscriptionUpdatedAt: update.eventCreatedAt,
+    }).where(eq(users.id, userId));
+
+    const plan: Plan = ["trialing", "active", "past_due"].includes(update.status) ? "pro" : "free";
+    await applyPlanInTransaction(tx, undos, userId, plan);
+    return { duplicate: false, stale: false };
   });
 }
 
@@ -363,8 +422,12 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
       const message = "The lead agent could not start.";
       await db.update(leadSchedules).set({ lastStatus: "failed", lastMessage: message })
         .where(and(eq(leadSchedules.id, id), eq(leadSchedules.lastRunId, outcome.runId), eq(leadSchedules.lastStatus, "started")));
+      await createScheduleAlert(userId, id, message).catch((e) => console.error("[notifications] Could not create schedule alert:", e));
       return { ...outcome, status: "failed" as const, message };
     }
+  }
+  if (outcome.status !== "started" && outcome.status !== "ignored" && outcome.message) {
+    await createScheduleAlert(userId, id, outcome.message).catch((e) => console.error("[notifications] Could not create schedule alert:", e));
   }
   return outcome;
 }

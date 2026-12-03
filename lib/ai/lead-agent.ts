@@ -24,6 +24,7 @@ import {
   createToolContext,
   fetchPageTool,
   findEmail,
+  hnUserProfile,
   runSearchTool,
   type SourceResult,
   type ToolArgs,
@@ -35,6 +36,7 @@ import {
   MIN_INTENT,
   RUN_BUDGET_MS,
   recencyRule,
+  today,
   businessBrief,
   createReporter,
   normalizeUrl,
@@ -44,7 +46,10 @@ import {
   type Reporter,
 } from "@/lib/ai/lead-common";
 import { releaseComputer, runDeepSearch } from "@/lib/ai/computer-agent";
+import { platformOfUrl } from "@/lib/social-platforms";
+import type { TargetSource } from "@/lib/targeting";
 import { freeCapNotice, PRO_MAX_LEADS_PER_RUN } from "@/lib/plans";
+import { createLeadAlert, createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
 
 /* ---------- Limits ---------- */
 
@@ -60,22 +65,39 @@ type Budget = typeof BUDGET;
 
 const PLATFORM_PRIORITY: Record<LeadPlatform, number> = {
   reddit: 0,
-  hackernews: 1,
-  bluesky: 2,
-  github: 3,
-  x: 4,
-  linkedin: 4,
-  instagram: 4,
-  facebook: 4,
-  web: 5,
+  x: 1,
+  linkedin: 2,
+  hackernews: 3,
+  bluesky: 4,
+  github: 5,
+  instagram: 6,
+  facebook: 7,
+  web: 8,
 };
 
 const PLATFORM_LABEL: Record<string, string> = {
   reddit_search: "Reddit",
   hn_search: "Hacker News",
+  hn_thread: "Hacker News",
   bluesky_search: "Bluesky",
   github_search: "GitHub",
   web_search: "the web",
+  x_search: "X",
+  linkedin_search: "LinkedIn",
+  instagram_search: "Instagram",
+  facebook_search: "Facebook",
+};
+const QUICK_SOURCE_BY_TOOL: Record<string, LeadQuery["platform"]> = {
+  reddit_search: "reddit",
+  hn_search: "hackernews",
+  hn_thread: "hackernews",
+  bluesky_search: "bluesky",
+  github_search: "github",
+  web_search: "web",
+  x_search: "x",
+  linkedin_search: "linkedin",
+  instagram_search: "instagram",
+  facebook_search: "facebook",
 };
 
 /* ---------- Schemas (model output) ---------- */
@@ -86,12 +108,15 @@ const optStr = z
   .optional()
   .transform((v) => (typeof v === "string" && v.trim() && !/^(null|unknown|n\/a)$/i.test(v.trim()) ? v.trim() : null));
 
+const QUICK_PLATFORMS = ["reddit", "hackernews", "bluesky", "github", "web", "x", "linkedin", "instagram", "facebook"] as const;
+type QuickPlatform = (typeof QUICK_PLATFORMS)[number];
+
 const planSchema = z.object({
   queries: z
     .array(
       z.object({
         query: z.string().trim().min(2).max(200),
-        platform: z.enum(["reddit", "hackernews", "bluesky", "github", "web"]).catch("web"),
+        platform: z.enum(QUICK_PLATFORMS).catch("web"),
         site: optStr,
       })
     )
@@ -131,6 +156,24 @@ const draftBatchSchema = z.object({ drafts: z.array(z.unknown()) });
 
 type Candidate = SourceResult & { key: string };
 
+function sourceForUrl(url: string): TargetSource | null {
+  const social = platformOfUrl(url);
+  if (social) return social;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "news.ycombinator.com" || host.endsWith(".ycombinator.com")) return "hackernews";
+    if (host === "bsky.app" || host.endsWith(".bsky.app")) return "bluesky";
+    if (host === "github.com" || host.endsWith(".github.com")) return "github";
+  } catch {}
+  return null;
+}
+
+function isSelectedSite(site: string | null | undefined, selectedSources: readonly TargetSource[]) {
+  if (!site) return true;
+  const source = sourceForUrl(/^https?:\/\//i.test(site) ? site : `https://${site}`);
+  return !source || selectedSources.includes(source);
+}
+
 type SavedLead = {
   id: string;
   candidate: Candidate;
@@ -153,14 +196,16 @@ function parseDate(v?: string | null) {
 /** Deterministic plan used when the model's plan is unavailable. */
 function fallbackPlan(b: Business): LeadQuery[] {
   const pains = b.idealCustomerProfile?.painPoints ?? [];
-  const out: LeadQuery[] = [];
-  b.keywords.slice(0, 4).forEach((k) => out.push({ query: k, platform: "reddit" }));
-  pains.slice(0, 2).forEach((p) => out.push({ query: p, platform: "reddit" }));
-  b.keywords.slice(0, 2).forEach((k) => out.push({ query: k, platform: "hackernews" }));
-  b.competitors.slice(0, 2).forEach((c) => out.push({ query: `alternative to ${c}`, platform: "web" }));
-  b.keywords.slice(0, 2).forEach((k) => out.push({ query: k, platform: "bluesky" }));
-  if (!out.length) out.push({ query: `recommend a tool for ${b.industry || b.name}`, platform: "reddit" });
-  return out.slice(0, 12);
+  const enabled = b.targetingPreferences.sources.filter((s): s is QuickPlatform => QUICK_PLATFORMS.includes(s as QuickPlatform));
+  const seeds = [...new Set([
+    ...b.keywords.slice(0, 6),
+    ...pains.slice(0, 4),
+    ...b.competitors.slice(0, 3).map((c) => `alternative to ${c}`),
+    ...b.targetingPreferences.buyerRoles.slice(0, 2).map((r) => `${r} looking for ${b.industry || b.name}`),
+    `recommend a ${b.industry || b.name} tool`,
+  ].map((s) => s.trim()).filter((s) => s.length >= 2))];
+  if (!enabled.length) return [];
+  return seeds.slice(0, 16).map((query, index) => ({ query, platform: enabled[index % enabled.length] }));
 }
 
 const PLAN_TOOL: Record<LeadQuery["platform"], string> = {
@@ -169,6 +214,10 @@ const PLAN_TOOL: Record<LeadQuery["platform"], string> = {
   bluesky: "bluesky_search",
   github: "github_search",
   web: "web_search",
+  x: "x_search",
+  linkedin: "linkedin_search",
+  instagram: "instagram_search",
+  facebook: "facebook_search",
 };
 
 function friendlyError(err: unknown) {
@@ -176,7 +225,7 @@ function friendlyError(err: unknown) {
   if (e?.status === 401) return "The AI provider rejected the API key.";
   if (e?.status === 429) return "The AI provider is rate-limiting requests. Please try again in a minute.";
   if (typeof e?.status === "number" && e.status >= 500) return "The AI provider is having issues. Please try again.";
-  if (/KIMI_API_KEY/.test(e?.message ?? "")) return "The AI agent is not configured (KIMI_API_KEY missing).";
+  if (/REQUESTY_API_KEY/.test(e?.message ?? "")) return "The AI agent is not configured (REQUESTY_API_KEY missing).";
   return clip(e?.message || "Lead generation failed unexpectedly.", 300);
 }
 
@@ -264,6 +313,10 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
         finishedAt: new Date(),
       })
       .where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "running")));
+    if (claimed.userId) {
+      await createRunAlert(runId, "succeeded").catch((error) => console.error("[notifications] Could not create run alert:", error));
+      await deliverImmediateNotifications(claimed.userId).catch((error) => console.error("[notifications] Could not send immediate alerts:", error));
+    }
     return { status: "succeeded", leadsFound: state.leadsFound };
   } catch (err) {
     console.error("[lead-agent] run failed:", err);
@@ -284,6 +337,10 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
       })
       .where(eq(leadRuns.id, runId))
       .catch((e) => console.error("[lead-agent] could not mark run failed:", e));
+    if (claimed.userId) {
+      await createRunAlert(runId, "failed", error).catch((e) => console.error("[notifications] Could not create failed run alert:", e));
+      await deliverImmediateNotifications(claimed.userId).catch((e) => console.error("[notifications] Could not send immediate alerts:", e));
+    }
     return { status: "failed", leadsFound: state.leadsFound, error };
   } finally {
     // Stop the computer to save credits (unless the user is watching it on the Connect page).
@@ -303,13 +360,33 @@ async function agentPipeline(run: LeadRun, business: Business, { report, state, 
   const started = Date.now();
   const elapsed = () => Date.now() - started;
   const before = (phase: keyof Budget) => elapsed() < budget[phase] && !signal.aborted;
-  const tools = createToolContext(signal, 12);
+  const evergreen = run.evergreen === true;
+  const tools = createToolContext(signal, 36, evergreen);
   const brief = businessBrief(business);
+  const enabledSources = business.targetingPreferences.sources.filter((s): s is QuickPlatform =>
+    QUICK_PLATFORMS.includes(s as QuickPlatform)
+  );
+  const searchTools = SEARCH_TOOLS.filter((tool) => {
+    const name = tool.function.name;
+    const source = QUICK_SOURCE_BY_TOOL[name];
+    return !source || enabledSources.includes(source);
+  });
   const candidateTarget = Math.max(30, leadCap * 3);
   const ownHost = hostOf(business.website);
   const competitorSlugs = business.competitors
     .map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, ""))
     .filter((s) => s.length >= 4);
+  const excludedTerms = business.targetingPreferences.excludeTerms.map((term) => term.toLocaleLowerCase());
+
+  function isRelevantQuickResult(r: SourceResult) {
+    const source = sourceForUrl(r.url);
+    if (source && !business.targetingPreferences.sources.includes(source)) return false;
+    if (r.platform === "web" && !business.targetingPreferences.sources.includes("web")) {
+      // Social discovery in quick mode uses web search + site filters; allow selected social hosts.
+      if (!source || !["x", "linkedin", "instagram", "facebook"].includes(source)) return false;
+    }
+    return true;
+  }
 
   // Leads we already have for this business (earlier runs) — never re-qualify them.
   const existing = await db
@@ -325,38 +402,59 @@ async function agentPipeline(run: LeadRun, business: Business, { report, state, 
   let plan: LeadQuery[] = [];
   let kimiError: unknown = null;
   try {
-    const result = await kimiJson(
-      planSchema,
-      `You plan lead searches for a business. Write 8-12 short search queries that real potential buyers would type or post, covering:
+    const plannerPrompt = evergreen
+      ? `You plan Evergreen SEO lead searches for a business. Write 8-12 short search queries designed to surface high-ranking Reddit, Hacker News, Quora, and public forum threads that appear in Google search results when buyers compare tools or ask for recommendations ("best <category> tool", "<competitor> alternative", "recommended <category> reddit"). Use ONLY these allowed sources: ${enabledSources.join(", ")}.
+Focus on durable comparison and buying-intent questions people keep finding via search engines.
+Queries must be 2-8 words, no quotes or boolean operators, no hashtags.
+Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernews"|"bluesky"|"github"|"web"|"x"|"linkedin"|"instagram"|"facebook","site":string|null}]}`
+      : `You plan lead searches for a business. Write 8-12 short search queries that real potential buyers would type or post, following the user-selected targeting in the business brief. Use ONLY these allowed sources: ${enabledSources.join(", ")}. Cover the selected buying signals and relevant buyer roles:
 - pain-point complaints in first person ("our cold emails keep bouncing")
 - "alternative to <competitor>" / "<competitor> too expensive"
 - recommendation requests ("recommend a tool for …", "what do you use for …")
 - hiring signals that imply the need (e.g. "hiring SDR" for a sales tool)
-Platforms in priority order: reddit (most queries), hackernews, bluesky, then web. Use github only for developer tools. For web queries you may set "site" to one of: x.com, linkedin.com/posts, quora.com, indiehackers.com, producthunt.com, g2.com, capterra.com.
+Prioritize only the selected sources listed in the business brief. Use github only for developer tools.
+For social/web discovery, queries can target public posts and profiles on selected platforms. Use platform "x", "linkedin", "instagram", or "facebook" when that source is selected; these are searched via web search with a site filter. For "web", use site for relevant public domains (reddit.com, indiehackers.com, producthunt.com, g2.com, etc.) only when useful.
 Queries must be 2-8 words, no quotes or boolean operators, no hashtags.
-Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernews"|"bluesky"|"github"|"web","site":string|null}]}`,
+Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernews"|"bluesky"|"github"|"web"|"x"|"linkedin"|"instagram"|"facebook","site":string|null}]}`;
+    const result = await kimiJson(
+      planSchema,
+      plannerPrompt,
       brief,
       { signal, maxTokens: 4_000 }
     );
-    if (result) plan = result.queries.slice(0, 12).map((q) => ({ query: q.query, platform: q.platform, site: q.site }));
+    if (result) plan = result.queries
+      .map((q) => {
+        const site = q.site?.trim().toLowerCase() ?? "";
+        if (q.platform === "web" && /(?:^|\.)ycombinator\.com$/.test(site)) {
+          return { query: q.query, platform: "hackernews" as const, site: null };
+        }
+        return { query: q.query, platform: q.platform, site: q.site };
+      })
+      .filter((q) => enabledSources.includes(q.platform) && isSelectedSite(q.site, business.targetingPreferences.sources))
+      .slice(0, 12);
   } catch (err) {
     if (signal.aborted) throw err;
     kimiError = err;
     console.warn("[lead-agent] planning failed, using fallback plan:", (err as Error).message);
   }
   if (plan.length < 3) plan = fallbackPlan(business);
+  if (!plan.length) throw new Error("Choose at least one public source for lead search in your targeting settings.");
   plan.sort((a, b) => PLATFORM_PRIORITY[a.platform] - PLATFORM_PRIORITY[b.platform]);
 
+  const sourceLabel = (p: LeadQuery["platform"]) => ({ hackernews: "Hacker News", web: "the web", github: "GitHub", bluesky: "Bluesky", reddit: "Reddit", x: "X", linkedin: "LinkedIn", instagram: "Instagram", facebook: "Facebook" }[p]);
+  const plannedSourceLabels = [...new Set(plan.map((q) => sourceLabel(q.platform)))];
   const sources = new Set<string>();
-  await report({ queries: plan, progress: 8, thinking: `Planned ${plan.length} searches, starting with Reddit` });
+  await report({ queries: plan, progress: 8, thinking: `Planned ${plan.length} searches across ${plannedSourceLabels.join(", ")}` });
 
   /* 2. Search (tool-calling loop) ----------------------------------------------------------- */
   const pool = new Map<string, Candidate>();
   const executed = new Set<string>();
+  const executedPlatforms = new Set<QuickPlatform>();
 
   const addResults = (results: SourceResult[]) => {
     let added = 0;
     for (const r of results) {
+      if (!isRelevantQuickResult(r)) continue;
       const key = normalizeUrl(r.url);
       if (!key || pool.has(key)) continue;
       pool.set(key, { ...r, key });
@@ -366,8 +464,18 @@ Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernew
   };
 
   const runTool = async (name: string, args: ToolArgs) => {
-    if (PLATFORM_LABEL[name]) sources.add(PLATFORM_LABEL[name] === "the web" ? "web" : PLATFORM_LABEL[name]);
-    executed.add(`${name}:${String(args.query ?? "").toLowerCase().trim()}`);
+    const source = QUICK_SOURCE_BY_TOOL[name];
+    if (source && !enabledSources.includes(source)) return [];
+    if (source) executedPlatforms.add(source);
+    if (name === "fetch_page" && args.url) {
+      const pageSource = sourceForUrl(args.url);
+      if ((pageSource && !business.targetingPreferences.sources.includes(pageSource)) || (!pageSource && !business.targetingPreferences.sources.includes("web"))) return [];
+    }
+    const label = PLATFORM_LABEL[name];
+    if (label) sources.add(label === "the web" ? "web" : label);
+    const query = String(args.query ?? "").trim();
+    const site = String(args.site ?? "").trim();
+    executed.add(`${name}:${query.toLowerCase()}:${site.toLowerCase()}`);
     const results = await runSearchTool(tools, name, args);
     if (name === "fetch_page") {
       const page = results[0];
@@ -386,11 +494,13 @@ Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernew
   const describe = (name: string, args: ToolArgs) =>
     name === "fetch_page"
       ? `Reading ${hostOf(String(args.url))} thread…`
-      : name === "reddit_search" && args.subreddit
-        ? `Searching r/${args.subreddit} for "${args.query}"…`
-        : `Searching ${PLATFORM_LABEL[name] ?? "the web"} for "${args.query}"…`;
+      : name === "hn_thread"
+        ? `Reading HN thread #${args.itemId}…`
+        : name === "reddit_search" && args.subreddit
+          ? `Searching r/${args.subreddit} for "${args.query}"…`
+          : `Searching ${PLATFORM_LABEL[name] ?? "the web"} for "${args.query}"${args.site ? ` on ${args.site}` : ""}…`;
 
-  await report({ step: "Searching Reddit, Hacker News, Bluesky and the web", progress: 10 });
+  await report({ step: `Searching ${plannedSourceLabels.join(", ")}`, progress: 10 });
 
   let searchCompleted = false;
   try {
@@ -407,16 +517,18 @@ Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernew
     const messages: ChatCompletionMessageParam[] = [
       {
         role: "system",
-        content: `You are Scout, a lead-search agent. Your job right now is ONLY to gather candidate posts where a real person may need the business below. Do not qualify or reply.
+        content: `You are Flowmuse, a lead-search agent. Your job right now is ONLY to gather candidate posts where a real person may need the business below. Do not qualify or reply.
 Rules:
 - Run the planned queries with the search tools. Call several tools in parallel per turn.
-- Priority: reddit_search → hn_search → bluesky_search → web_search (web search budget is small: ~12 per run).
-- Only posts from the last ${MAX_LEAD_AGE_DAYS} days matter: use timeframe "month" (or "week") on reddit_search, and add words like "${new Date().getFullYear()}" to web queries when it helps find fresh posts.
-- If a query returns nothing useful, try a shorter or rephrased version, or a relevant subreddit.
-- Use fetch_page only for a few promising threads whose snippet is too short to judge (never linkedin/instagram/x).
+- Available search sources: ${enabledSources.join(", ")}. Use only the tools provided for these sources. Web search has a small budget (~12 per run).
+- Social platforms X, LinkedIn, Instagram, and Facebook are searched via web search tools that apply a site filter. Prefer these tools when the plan targets those platforms; they can surface public posts, profiles, company pages, discussions, and indexed content.
+- ${evergreen ? "Evergreen SEO mode: older high-intent Reddit, Hacker News, and forum comparison threads that rank in search engines are valuable — do NOT restrict searches to the last 30 days." : `Only posts from the last ${MAX_LEAD_AGE_DAYS} days matter: use timeframe "month" (or "week") on reddit_search, and add words like "${new Date().getFullYear()}" to web/social queries when it helps find fresh posts.`}
+- If a query returns nothing useful, try a shorter or rephrased version within a selected source.
+- For Hacker News: ALWAYS use hn_search and hn_thread (never web_search with site:news.ycombinator.com). When hn_search returns a promising story with comments, use hn_thread with its item ID to read the full comment thread — commenters often reveal buying intent, pain points and tool needs.
+- Use fetch_page only for a few promising selected-source results whose snippet is too short to judge. Do not fetch login-walled pages that cannot be read publicly.
 - Before each set of tool calls, write ONE short present-tense sentence (max 15 words) saying what you are doing, e.g. "Checking r/SaaS for founders tired of manual prospecting".
 - Call finish_search when you have about ${candidateTarget} candidates or have covered the plan.
-Public data only: never log in anywhere and never post anything.`,
+Search ONLY the selected sources listed in the business brief. If a selected source has no useful results, do not substitute another source. Public data only: never log in anywhere and never post anything.`,
       },
       {
         role: "user",
@@ -428,7 +540,7 @@ Public data only: never log in anywhere and never post anything.`,
       const params: ChatCompletionCreateParamsNonStreaming = {
         model,
         messages,
-        tools: SEARCH_TOOLS,
+        tools: searchTools,
         tool_choice: "auto",
         max_tokens: 4_000,
       };
@@ -478,14 +590,23 @@ Public data only: never log in anywhere and never post anything.`,
     }
   }
 
-  // Deterministic fallback: run planned queries the model skipped, if the pool is thin.
-  if (pool.size < Math.min(30, candidateTarget) && before("search")) {
-    const pending = plan.filter((q) => !executed.has(`${PLAN_TOOL[q.platform]}:${q.query.toLowerCase().trim()}`));
+  // Deterministic fallback: ensure every selected platform runs at least once, plus backfill if pool is thin.
+  if (before("search")) {
+    const missingPlatformQueries = plan.filter((q) => !executedPlatforms.has(q.platform));
+    const backfillQueries =
+      pool.size < Math.min(30, candidateTarget)
+        ? plan.filter(
+            (q) =>
+              executedPlatforms.has(q.platform) &&
+              !executed.has(`${PLAN_TOOL[q.platform]}:${q.query.toLowerCase().trim()}:${(q.site ?? "").toLowerCase().trim()}`)
+          )
+        : [];
+    const pending = [...missingPlatformQueries, ...backfillQueries];
     await Promise.all(
       pending.map(async (q) => {
         if (!before("search")) return;
         const name = PLAN_TOOL[q.platform];
-        await report({ thinking: describe(name, { query: q.query }), sources: [...sources] });
+        await report({ thinking: describe(name, { query: q.query, site: q.site ?? undefined }), sources: [...sources] });
         await runTool(name, { query: q.query, site: q.site ?? undefined });
       })
     );
@@ -493,25 +614,42 @@ Public data only: never log in anywhere and never post anything.`,
   await report({ sources: [...sources], progress: 42, thinking: `Found ${pool.size} posts — filtering out noise` });
 
   /* 3. Pre-filter + enrich ------------------------------------------------------------------ */
-  // Leads must be from the last month.
+  // Leads must be from the last month (unless Evergreen SEO mode is active).
   const windowStart = Date.now() - MAX_LEAD_AGE_DAYS * DAY_MS;
   const recent = Date.now() - 7 * DAY_MS;
-  const candidates = [...pool.values()]
+  const filteredCandidates = [...pool.values()]
     .filter((c) => {
       if (seenPosts.has(c.key)) return false;
       const host = hostOf(c.url);
       if (ownHost && (host === ownHost || host.endsWith(`.${ownHost}`))) return false; // own posts
       if (competitorSlugs.some((s) => host.replace(/[^a-z0-9]/g, "").includes(s))) return false; // competitor marketing
+      if (excludedTerms.some((term) => `${c.title} ${c.text}`.toLocaleLowerCase().includes(term))) return false;
       const posted = parseDate(c.postedAt);
-      if (posted && posted.getTime() < windowStart) return false;
+      if (!evergreen && posted && posted.getTime() < windowStart) return false;
       return (c.title + c.text).trim().length > 20;
     })
     .sort((a, b) => {
       const ra = (parseDate(a.postedAt)?.getTime() ?? 0) >= recent ? 0 : 1;
       const rb = (parseDate(b.postedAt)?.getTime() ?? 0) >= recent ? 0 : 1;
       return ra - rb || PLATFORM_PRIORITY[a.platform] - PLATFORM_PRIORITY[b.platform];
-    })
-    .slice(0, candidateTarget);
+    });
+
+  // Interleave round-robin across platforms so high-volume sources (e.g. Reddit/HN) don't crowd out X, LinkedIn, Bluesky, GitHub, etc.
+  const bucketsByPlatform = new Map<LeadPlatform, Candidate[]>();
+  for (const c of filteredCandidates) {
+    const list = bucketsByPlatform.get(c.platform) ?? [];
+    list.push(c);
+    bucketsByPlatform.set(c.platform, list);
+  }
+  const candidates: Candidate[] = [];
+  const queues = [...bucketsByPlatform.values()];
+  while (candidates.length < candidateTarget && queues.some((q) => q.length > 0)) {
+    for (const q of queues) {
+      const next = q.shift();
+      if (next) candidates.push(next);
+      if (candidates.length >= candidateTarget) break;
+    }
+  }
 
   /* 4. Qualify (batches) + save immediately ------------------------------------------------- */
   await report({ step: "Qualifying leads", progress: 46, thinking: `Checking ${candidates.length} posts for real buying intent` });
@@ -524,10 +662,9 @@ Public data only: never log in anywhere and never post anything.`,
   let extraPages = 0;
   const fetchLimit = limiter(MAX_PARALLEL_FETCHES);
 
-  const qualifySystem = `You qualify sales leads for the business below from public posts. For EACH post decide if its author is a real potential buyer.
-Reject (isLead=false): posts by the business itself, competitor or vendor marketing, spam/self-promotion, link roundups, job seekers or people offering services, posts older than ${MAX_LEAD_AGE_DAYS} days, and posts with no clear need.
-${recencyRule()}
-Prefer the most recent posts where the author clearly needs a solution like this.
+const qualifySystem = `You qualify sales leads for the business below from public posts. For EACH post decide if its author is a real potential buyer${evergreen ? " or if this is a high-intent Google-ranking comparison/recommendation thread worth engaging in" : ""}.
+Reject (isLead=false): posts by the business itself, competitor or vendor marketing, spam/self-promotion, link roundups, job seekers or people offering services, ${evergreen ? "" : `posts older than ${MAX_LEAD_AGE_DAYS} days, `}posts that conflict with the user's selected customer type, buyer roles, company sizes, industries, or locations, posts containing an excluded term, and posts with no clear need. Treat selected targeting preferences as strict filters when evidence is available; do not broaden them just to fill the lead quota.
+${evergreen ? `Today is ${today()}. Evergreen SEO mode is active: older threads that capture ongoing search intent (asking "best X", "alternative to Y", or workflow comparisons) ARE valid leads. Convert any visible date into ISO format in "postedAt", or null.` : `${recencyRule()}\nPrefer the most recent posts where the author clearly needs a solution like this.`}
 intentScore (0-100, e.g. 85 — NOT 0-10): how clearly the author is looking for / about to buy a solution. fitScore (0-100): how well they match the target audience and buyer roles.
 reason: ONE sentence on why they are (or aren't) a lead, quoting their need.
 Only fill personName, role, company, companyDomain, location when stated in the post or author name — never guess. companyDomain is a bare domain like "acme.com".
@@ -538,7 +675,7 @@ ${brief}`;
 
   async function qualify(batch: Candidate[]) {
     await Promise.all(batch.map((candidate) => fetchLimit(async () => {
-      if (!before("enrich") || extraPages >= 10 || candidate.platform !== "web"
+      if (!before("enrich") || extraPages >= 12 || (candidate.platform !== "web" && candidate.platform !== "reddit")
         || candidate.text.length >= 400 || isLoginWalled(candidate.url)) return;
       extraPages++;
       const [page] = await fetchPageTool(tools, candidate.url);
@@ -586,7 +723,7 @@ ${brief}`;
       if (!c || !q.isLead || q.intentScore < MIN_INTENT) continue;
 
       const postedAt = parseDate(c.postedAt) ?? parseDate(q.postedAt);
-      if (postedAt && postedAt.getTime() < windowStart) continue;
+      if (!evergreen && postedAt && postedAt.getTime() < windowStart) continue;
       const profileUrl = safeUrl(c.authorUrl) ?? safeUrl(q.profileUrl);
       const profileKey = profileUrl ? normalizeUrl(profileUrl) : null;
       if (seenPosts.has(c.key) || (profileKey && seenProfiles.has(profileKey))) continue;
@@ -617,12 +754,16 @@ ${brief}`;
           score: total,
           reason: q.reason,
           source: "web",
+          isEvergreen: evergreen,
         })
         .onConflictDoNothing()
         .returning({ id: leads.id });
       if (!row) {
         reserved--;
         continue;
+      }
+      if (business.userId) {
+        await createLeadAlert(row.id, business.userId).catch((error) => console.error("[notifications] Could not create lead alert:", error));
       }
 
       saved.push({
@@ -669,10 +810,28 @@ ${brief}`;
         if (!before("email")) return;
         await report({ thinking: `Looking for a public email for ${lead.personName ?? lead.username ?? lead.company ?? "this lead"}…` });
         try {
+          // For HN leads: fetch the user's profile — it often contains email,
+          // website (→ companyDomain for the email finder), and real name.
+          let extraPublicText = "";
+          if (lead.candidate.platform === "hackernews" && lead.username) {
+            const hnProfile = await hnUserProfile(tools, lead.username);
+            if (hnProfile) {
+              extraPublicText = `\n\nHN profile: ${hnProfile.text}`;
+              // Try to extract a website from the bio for companyDomain fallback
+              if (!lead.companyDomain) {
+                const urlMatch = hnProfile.text.match(/https?:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+/i);
+                if (urlMatch) {
+                  const bioHost = cleanDomain(urlMatch[0]);
+                  if (bioHost) lead.companyDomain = bioHost;
+                }
+              }
+            }
+          }
+
           const hit = await findEmail(tools, {
             personName: lead.personName,
             companyDomain: lead.companyDomain,
-            publicText: `${lead.candidate.title}\n${lead.candidate.text}`,
+            publicText: `${lead.candidate.title}\n${lead.candidate.text}${extraPublicText}`,
           });
           if (hit) {
             lead.email = hit.email;

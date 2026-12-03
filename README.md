@@ -1,6 +1,6 @@
-# Scout — AI Lead Generator Agent
+# Flowmuse — AI Lead Generator Agent
 
-Next.js 16 · Drizzle + Postgres · Kimi K3.1 Pro.
+Next.js 16 · Drizzle + Postgres · Requesty AI gateway (Moonshot Kimi K3.1 Pro by default).
 
 ## Setup
 
@@ -8,7 +8,7 @@ Next.js 16 · Drizzle + Postgres · Kimi K3.1 Pro.
 
 ```bash
 npm install
-cp .env.example .env.local   # fill in DATABASE_URL, AUTH_*, KIMI_*
+cp .env.example .env.local   # fill in DATABASE_URL, NEON_AUTH_*, REQUESTY_*
 npm run db:migrate           # applies migrations, including the lead-run ownership backfill
 npm run dev
 ```
@@ -24,8 +24,23 @@ After a business is added, **Generate leads** on the dashboard starts a backgrou
 4. looks for a **public** email (post/bio → company /contact, /about, /team → Hunter.io if configured; never guessed),
 5. drafts a reply comment, a DM and (only when an email exists) a cold email.
 
-Public data only: no social logins and no auto-posting. You copy a draft and post it yourself.
+Quick search uses public sources without social logins. Optional Deep Search uses a browser signed in by the user to read posts and profiles on connected platforms. Flowmuse never posts or sends messages; you review and send any draft yourself.
 Progress shows in a floating card (bottom-right) that survives navigation.
+
+### Notifications and outreach inbox
+
+The app includes a persistent notification center for new high-fit leads, completed/failed searches,
+scheduled-search exceptions, and due follow-ups. Users can choose in-app alerts, Resend email alerts,
+an immediate grouped email or a daily digest, and a minimum lead score. Daily digest schedules use
+the user's IANA time zone and require CloudHike Jobs plus a public `APP_URL` in production. In local
+development, a daily digest can be sent from Notification preferences.
+
+The **Outreach inbox** provides lead search and filters, a human-reviewed draft workshop, pipeline
+stages, private notes, follow-up reminders, and an activity timeline. Drafts are never sent or posted
+by Scout. Resend is used only for product notifications, not prospect outreach. Configure
+`RESEND_API_KEY` and `RESEND_FROM_EMAIL` to enable email alerts.
+
+Account email verification and password resets are handled by Neon Auth. For production, configure Resend as Neon's custom SMTP provider using the steps in [SETUP.md](SETUP.md#step-3-neon-auth-and-resend-email-delivery-required-for-production). Lead cold-email drafts remain copy-and-send: Resend prohibits unsolicited outreach and emails to scraped contacts.
 
 ### Background runner
 
@@ -57,7 +72,9 @@ The sidebar shows remaining searches and the reset countdown.
 
 In **Plans**, switch between Free and Pro when running in development. For a test deployment,
 `ALLOW_PLAN_TOGGLE=true` enables the same controls. Leave this unset on public production
-deployments. Payments are not integrated.
+deployments. Paid Pro checkout uses Bachs subscriptions when its sandbox/live API key, monthly
+and yearly product IDs, webhook secret, and database migration are configured. Pro access follows
+verified subscription webhooks; configure Bachs as described in [SETUP.md](SETUP.md#step-12-bachs-subscriptions-optional-until-charging-for-pro).
 
 Pro users can choose daily, weekdays, or weekly searches in **Schedules**. The editor defaults
 to the browser's time zone. CloudHike runs each schedule in its IANA time zone, including daylight

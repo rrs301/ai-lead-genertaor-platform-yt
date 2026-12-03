@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db, leadRuns } from "@/db";
 import { runLeadAgent } from "@/lib/ai/lead-agent";
+import { createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
 
 /**
  * Background runner for lead generation.
@@ -12,16 +13,17 @@ import { runLeadAgent } from "@/lib/ai/lead-agent";
  */
 
 export function cloudhikeConfig() {
-  const { JOBS_API_URL, JOBS_API_KEY, APP_URL } = process.env;
-  if (!JOBS_API_URL || !JOBS_API_KEY || !APP_URL) return null;
+  const { JOBS_API_URL, JOBS_API_KEY } = process.env;
+  const appUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!JOBS_API_URL || !JOBS_API_KEY || !appUrl) return null;
   try {
-    const { protocol, hostname: host } = new URL(APP_URL);
+    const { protocol, hostname: host } = new URL(appUrl);
     if ((protocol !== "http:" && protocol !== "https:") || !host) return null;
     if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "0.0.0.0") return null;
   } catch {
     return null;
   }
-  return { apiUrl: JOBS_API_URL.replace(/\/+$/, ""), apiKey: JOBS_API_KEY, appUrl: APP_URL.replace(/\/+$/, "") };
+  return { apiUrl: JOBS_API_URL.replace(/\/+$/, ""), apiKey: JOBS_API_KEY, appUrl: appUrl.replace(/\/+$/, "") };
 }
 
 export async function startLeadRun(runId: string): Promise<"local" | "cloudhike"> {
@@ -77,6 +79,11 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
         status: "failed", currentStep: "Failed", error: "The lead agent stopped unexpectedly.",
         thinking: null, needsHuman: false, finishedAt: new Date(),
       }).where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "running")));
+      const [run] = await db.select({ userId: leadRuns.userId }).from(leadRuns).where(eq(leadRuns.id, runId)).limit(1);
+      if (run?.userId) {
+        await createRunAlert(runId, "failed", "The lead agent stopped unexpectedly.").catch((e) => console.error("[notifications] Could not create runner failure alert:", e));
+        await deliverImmediateNotifications(run.userId).catch((e) => console.error("[notifications] Could not send runner failure alert:", e));
+      }
     }
   });
   return "local";

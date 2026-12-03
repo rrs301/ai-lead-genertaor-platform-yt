@@ -42,7 +42,11 @@ export function redditSearch(
   subreddit?: string | null
 ): Promise<SourceResult[]> {
   const sub = subreddit?.replace(/^\/?r\//i, "").replace(/[^A-Za-z0-9_]/g, "") || null;
-  const t = (["hour", "day", "week", "month", "year", "all"] as const).includes(timeframe) ? timeframe : "month";
+  const t = ctx.evergreen
+    ? "all"
+    : (["hour", "day", "week", "month", "year", "all"] as const).includes(timeframe)
+      ? timeframe
+      : "month";
 
   return cached(ctx, `reddit_search:${sub ?? ""}:${t}:${query.toLowerCase()}`, [], async () => {
     const params = new URLSearchParams({ q: query, sort: "relevance", t, limit: "25", raw_json: "1" });
@@ -78,7 +82,7 @@ export function redditSearch(
     // 3. Last resort: a site:reddit.com web search (snippets only, counts toward the web budget).
     if (!data) {
       const results = await webSearch(ctx, query, sub ? `reddit.com/r/${sub}` : "reddit.com");
-      return results.filter((r) => r.platform === "reddit" && /\/comments\//.test(r.url));
+      return results.filter((r) => r.platform === "reddit" && (/\/comments\//.test(r.url) || /\/r\/[^/]+\//.test(r.url)) && !/\/user\//.test(r.url));
     }
 
     return (data.data?.children ?? [])
@@ -120,43 +124,203 @@ async function redditAppToken(signal?: AbortSignal) {
 
 /* ---------- hn_search (Algolia, last 30 days) ---------- */
 
-type HnHits = {
-  hits?: {
-    objectID: string;
-    title?: string | null;
-    story_title?: string | null;
-    story_text?: string | null;
-    comment_text?: string | null;
-    author: string;
-    created_at: string;
-  }[];
+type HnHit = {
+  objectID: string;
+  title?: string | null;
+  url?: string | null;
+  story_title?: string | null;
+  story_text?: string | null;
+  story_url?: string | null;
+  comment_text?: string | null;
+  author: string;
+  created_at: string;
+  created_at_i: number;
+  num_comments?: number;
+  points?: number | null;
+  parent_id?: number | null;
+  story_id?: number | null;
+  _tags?: string[];
 };
+type HnHits = { hits?: HnHit[] };
 
 export function hnSearch(ctx: ToolContext, query: string): Promise<SourceResult[]> {
-  return cached(ctx, `hn_search:${query.toLowerCase()}`, [], async () => {
+  const evergreen = !!ctx.evergreen;
+  return cached(ctx, `hn_search:${evergreen ? "all" : "month"}:${query.toLowerCase()}`, [], async () => {
     await throttle("hn.algolia.com", 500, ctx.signal);
     const since = Math.floor(Date.now() / 1000) - 30 * DAY;
     const params = new URLSearchParams({
       query,
-      tags: "(story,comment)",
-      numericFilters: `created_at_i>${since}`,
+      tags: evergreen ? "story" : "(story,comment)",
       hitsPerPage: "25",
+      ...(evergreen ? {} : { numericFilters: `created_at_i>${since}` }),
     });
-    const data = await getJson<HnHits>(`https://hn.algolia.com/api/v1/search_by_date?${params}`, {
+    const endpoint = evergreen ? "search" : "search_by_date";
+    const data = await getJson<HnHits>(`https://hn.algolia.com/api/v1/${endpoint}?${params}`, {
       signal: ctx.signal,
     });
     return (data.hits ?? []).map((h) => {
       const body = stripHtml(h.comment_text ?? h.story_text ?? "");
+      const isComment = !!h.comment_text || h._tags?.includes("comment");
+      const isStory = !isComment;
+      // For stories with an external URL, include that for context
+      const storyLink = h.url ?? h.story_url;
+      const context = storyLink && isStory ? `\n\nLinked article: ${storyLink}` : "";
+      const pointsInfo = isStory && h.points ? ` (${h.points} points, ${h.num_comments ?? 0} comments)` : "";
       return {
         platform: "hackernews" as const,
         url: `https://news.ycombinator.com/item?id=${h.objectID}`,
-        title: h.title ?? (h.story_title ? `Comment on: ${h.story_title}` : "Hacker News comment"),
-        text: clip(body || h.title || "", 2000),
+        title: isComment
+          ? (h.story_title ? `Comment on: ${h.story_title}` : "Hacker News comment")
+          : (h.title ?? "Hacker News story") + pointsInfo,
+        text: clip((body || h.title || "") + context, 2000),
         author: h.author,
         authorUrl: `https://news.ycombinator.com/user?id=${encodeURIComponent(h.author)}`,
         postedAt: h.created_at,
       };
     });
+  });
+}
+
+/* ---------- hn_item (fetch a single HN item + children via API) ---------- */
+
+type HnItem = {
+  id: number;
+  type?: string;
+  by?: string;
+  text?: string;
+  title?: string;
+  url?: string;
+  time?: number;
+  kids?: number[];
+  score?: number;
+  descendants?: number;
+};
+
+/** Fetch a single HN item by id from the official Firebase API. */
+async function hnItem(id: number, signal?: AbortSignal): Promise<HnItem | null> {
+  await throttle("hacker-news.firebaseio.com", 200, signal);
+  try {
+    return await getJson<HnItem>(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal });
+  } catch (err) {
+    log("hn_thread", `failed to fetch item ${id}`, err);
+    return null;
+  }
+}
+
+/**
+ * hn_thread(itemId): fetches the item and up to `maxComments` of its top-level
+ * + 2nd-level comments. Returns the story/comment author plus commenting authors
+ * as separate SourceResults, so the qualify step can evaluate each person.
+ */
+export function hnThread(ctx: ToolContext, itemId: string): Promise<SourceResult[]> {
+  const id = parseInt(itemId, 10);
+  if (!Number.isFinite(id) || id <= 0) return Promise.resolve([]);
+
+  return cached(ctx, `hn_thread:${id}`, [], async () => {
+    const root = await hnItem(id, ctx.signal);
+    if (!root) return [];
+
+    const results: SourceResult[] = [];
+    const rootBody = stripHtml(root.text ?? "");
+    const rootTitle = root.title ?? (root.type === "comment" ? "HN comment" : "HN story");
+    const rootContext = root.url ? `\n\nLinked article: ${root.url}` : "";
+
+    // Add the root item itself as a result
+    results.push({
+      platform: "hackernews" as const,
+      url: `https://news.ycombinator.com/item?id=${root.id}`,
+      title: rootTitle + (root.score ? ` (${root.score} points)` : ""),
+      text: clip((rootBody || rootTitle) + rootContext, 2000),
+      author: root.by ?? "unknown",
+      authorUrl: root.by ? `https://news.ycombinator.com/user?id=${encodeURIComponent(root.by)}` : undefined,
+      postedAt: root.time ? new Date(root.time * 1000).toISOString() : undefined,
+    });
+
+    // Fetch top-level children, up to 15
+    const kidIds = (root.kids ?? []).slice(0, 15);
+    const kids = await Promise.all(kidIds.map((kid) => hnItem(kid, ctx.signal)));
+
+    for (const child of kids) {
+      if (!child || !child.by || child.by === "[deleted]") continue;
+      const childBody = stripHtml(child.text ?? "");
+      if (!childBody || childBody.length < 20) continue;
+
+      results.push({
+        platform: "hackernews" as const,
+        url: `https://news.ycombinator.com/item?id=${child.id}`,
+        title: `Comment on: ${rootTitle}`,
+        text: clip(childBody, 2000),
+        author: child.by,
+        authorUrl: `https://news.ycombinator.com/user?id=${encodeURIComponent(child.by)}`,
+        postedAt: child.time ? new Date(child.time * 1000).toISOString() : undefined,
+      });
+
+      // Also fetch 2nd-level replies (up to 5 per top comment), where people
+      // often share their own needs and what tools they use
+      const grandkidIds = (child.kids ?? []).slice(0, 5);
+      if (grandkidIds.length && !ctx.signal?.aborted) {
+        const grandkids = await Promise.all(grandkidIds.map((gk) => hnItem(gk, ctx.signal)));
+        for (const gk of grandkids) {
+          if (!gk || !gk.by || gk.by === "[deleted]") continue;
+          const gkBody = stripHtml(gk.text ?? "");
+          if (!gkBody || gkBody.length < 20) continue;
+          results.push({
+            platform: "hackernews" as const,
+            url: `https://news.ycombinator.com/item?id=${gk.id}`,
+            title: `Reply in: ${rootTitle}`,
+            text: clip(gkBody, 2000),
+            author: gk.by,
+            authorUrl: `https://news.ycombinator.com/user?id=${encodeURIComponent(gk.by)}`,
+            postedAt: gk.time ? new Date(gk.time * 1000).toISOString() : undefined,
+          });
+        }
+      }
+    }
+    return results;
+  });
+}
+
+/* ---------- hn_user (fetch HN user profile for enrichment) ---------- */
+
+type HnUser = {
+  id: string;
+  about?: string;
+  created: number;
+  karma: number;
+};
+
+/**
+ * Fetches a Hacker News user profile. The `about` field often contains:
+ * - Real name, company, role
+ * - Email address (some users put it right in their bio)
+ * - Personal website or company URL (great for email discovery)
+ * Returns a SourceResult with the bio text and profile URL.
+ */
+export function hnUserProfile(ctx: ToolContext, username: string): Promise<SourceResult | null> {
+  if (!username || username === "[deleted]") return Promise.resolve(null);
+
+  return cached(ctx, `hn_user:${username.toLowerCase()}`, null, async () => {
+    await throttle("hacker-news.firebaseio.com", 200, ctx.signal);
+    const user = await getJson<HnUser>(
+      `https://hacker-news.firebaseio.com/v0/user/${encodeURIComponent(username)}.json`,
+      { signal: ctx.signal }
+    ).catch((err) => {
+      log("hn_user", `failed for ${username}`, err);
+      return null;
+    });
+    if (!user || !user.about) return null;
+
+    const bio = stripHtml(user.about);
+    if (bio.length < 5) return null;
+
+    return {
+      platform: "hackernews" as const,
+      url: `https://news.ycombinator.com/user?id=${encodeURIComponent(user.id)}`,
+      title: `${user.id}'s HN profile (${user.karma.toLocaleString()} karma)`,
+      text: clip(bio, 2000),
+      author: user.id,
+      authorUrl: `https://news.ycombinator.com/user?id=${encodeURIComponent(user.id)}`,
+    };
   });
 }
 
@@ -172,12 +336,13 @@ type BskyPosts = {
 };
 
 export function blueskySearch(ctx: ToolContext, query: string): Promise<SourceResult[]> {
-  return cached(ctx, `bluesky_search:${query.toLowerCase()}`, [], async () => {
+  const evergreen = !!ctx.evergreen;
+  return cached(ctx, `bluesky_search:${evergreen ? "all" : "month"}:${query.toLowerCase()}`, [], async () => {
     const params = new URLSearchParams({
       q: query,
       limit: "25",
-      sort: "latest",
-      since: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+      sort: evergreen ? "top" : "latest",
+      ...(evergreen ? {} : { since: new Date(Date.now() - 30 * 86_400_000).toISOString() }),
     });
     // public.api.bsky.app is often 403 for search; api.bsky.app serves the same public AppView.
     let data: BskyPosts | null = null;
@@ -229,14 +394,15 @@ type GhIssues = {
 };
 
 export function githubSearch(ctx: ToolContext, query: string): Promise<SourceResult[]> {
-  return cached(ctx, `github_search:${query.toLowerCase()}`, [], async () => {
+  const evergreen = !!ctx.evergreen;
+  return cached(ctx, `github_search:${evergreen ? "all" : "month"}:${query.toLowerCase()}`, [], async () => {
     const token = process.env.GITHUB_TOKEN;
     // Unauthenticated search allows 10 requests/minute.
     await throttle("api.github.com", token ? 2_000 : 6_000, ctx.signal);
     const since = new Date(Date.now() - 30 * DAY * 1000).toISOString().slice(0, 10);
     const params = new URLSearchParams({
-      q: `${query} is:issue created:>${since}`,
-      sort: "created",
+      q: evergreen ? `${query} is:issue` : `${query} is:issue created:>${since}`,
+      sort: evergreen ? "comments" : "created",
       order: "desc",
       per_page: "20",
     });

@@ -21,8 +21,9 @@ import {
 export function webSearch(ctx: ToolContext, query: string, site?: string | null): Promise<SourceResult[]> {
   const cleanSite = site?.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "") || null;
   const q = cleanSite ? `${query} site:${cleanSite}` : query;
+  const evergreen = !!ctx.evergreen;
 
-  return cached(ctx, `web_search:${q.toLowerCase()}`, [], async () => {
+  return cached(ctx, `web_search:${evergreen ? "all" : "month"}:${q.toLowerCase()}`, [], async () => {
     if (ctx.webSearches >= ctx.maxWebSearches) {
       log("web_search", `budget of ${ctx.maxWebSearches} searches reached, skipping "${q}"`);
       return [];
@@ -30,9 +31,9 @@ export function webSearch(ctx: ToolContext, query: string, site?: string | null)
     ctx.webSearches++;
 
     const providers: [string, () => Promise<SourceResult[]>][] = [];
-    if (process.env.TAVILY_API_KEY) providers.push(["tavily", () => tavily(q, ctx.signal)]);
-    providers.push(["duckduckgo", () => duckduckgo(q, ctx.signal)]);
-    if (process.env.SEARXNG_URL) providers.push(["searxng", () => searxng(q, ctx.signal)]);
+    if (process.env.TAVILY_API_KEY) providers.push(["tavily", () => tavily(q, evergreen, ctx.signal)]);
+    providers.push(["duckduckgo", () => duckduckgo(q, evergreen, ctx.signal)]);
+    if (process.env.SEARXNG_URL) providers.push(["searxng", () => searxng(q, evergreen, ctx.signal)]);
 
     for (const [name, run] of providers) {
       try {
@@ -57,24 +58,29 @@ function toResult(url: string, title: string, text: string, postedAt?: string | 
   };
 }
 
-async function tavily(query: string, signal?: AbortSignal): Promise<SourceResult[]> {
+async function tavily(query: string, evergreen: boolean, signal?: AbortSignal): Promise<SourceResult[]> {
   const data = await getJson<{ results?: { url: string; title: string; content: string; published_date?: string }[] }>(
     "https://api.tavily.com/search",
     {
       method: "POST",
       signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${process.env.TAVILY_API_KEY}` },
-      body: JSON.stringify({ query, max_results: 10, search_depth: "basic", time_range: "month" }),
+      body: JSON.stringify({
+        query,
+        max_results: 10,
+        search_depth: "basic",
+        ...(evergreen ? {} : { time_range: "month" }),
+      }),
     }
   );
   return (data.results ?? []).map((r) => toResult(r.url, r.title, r.content, r.published_date));
 }
 
-async function duckduckgo(query: string, signal?: AbortSignal): Promise<SourceResult[]> {
+async function duckduckgo(query: string, evergreen: boolean, signal?: AbortSignal): Promise<SourceResult[]> {
   await throttle("html.duckduckgo.com", 2_000, signal);
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  // df=m: results from the past month.
-  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&df=m`, {
+  const df = evergreen ? "" : "&df=m";
+  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}${df}`, {
     cache: "no-store",
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: {
@@ -109,10 +115,11 @@ async function duckduckgo(query: string, signal?: AbortSignal): Promise<SourceRe
   return results.slice(0, 15);
 }
 
-async function searxng(query: string, signal?: AbortSignal): Promise<SourceResult[]> {
+async function searxng(query: string, evergreen: boolean, signal?: AbortSignal): Promise<SourceResult[]> {
   const base = process.env.SEARXNG_URL!.replace(/\/+$/, "");
+  const range = evergreen ? "" : "&time_range=month";
   const data = await getJson<{ results?: { url: string; title: string; content?: string; publishedDate?: string }[] }>(
-    `${base}/search?q=${encodeURIComponent(query)}&format=json&time_range=month`,
+    `${base}/search?q=${encodeURIComponent(query)}&format=json${range}`,
     { signal, headers: { "user-agent": BROWSER_UA, accept: "application/json" } }
   );
   return (data.results ?? []).slice(0, 15).map((r) => toResult(r.url, r.title, r.content ?? "", r.publishedDate));

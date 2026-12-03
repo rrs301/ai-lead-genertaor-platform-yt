@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { NotificationBell } from "@/components/app/notification-bell";
 
 /** Page title row with optional actions on the right. */
 export function PageHeader({
@@ -13,10 +14,13 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
+        {description && <p className="mt-1.5 max-w-2xl text-[14.5px] leading-6 text-muted-foreground">{description}</p>}
       </div>
-      {children && <div className="flex gap-2">{children}</div>}
+      <div className="flex items-center gap-2">
+        <NotificationBell />
+        {children}
+      </div>
     </div>
   );
 }
@@ -49,5 +53,9 @@ export function EmptyState({ message, className }: { message: string; className?
 }
 
 export function PageShell({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto max-w-6xl space-y-6 p-6 lg:p-8">{children}</div>;
+  return (
+    <div className="content-enter mx-auto w-full max-w-[1380px] space-y-6 px-5 py-6 sm:px-7 lg:space-y-7 lg:px-10 lg:py-8">
+      {children}
+    </div>
+  );
 }

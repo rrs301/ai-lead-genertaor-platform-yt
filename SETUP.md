@@ -6,8 +6,8 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 | # | Service | Env vars | Required? | What breaks without it |
 |---|---------|----------|-----------|------------------------|
 | 1 | PostgreSQL | `DATABASE_URL`, `DIRECT_URL` | **Yes** | The app can't store users, businesses or leads |
-| 2 | CloudHike Auth | `AUTH_URL`, `AUTH_PUBLISHABLE_KEY`, `AUTH_SECRET_KEY` | **Yes** | Nobody can sign up or sign in |
-| 3 | Kimi (Moonshot AI) | `KIMI_API_KEY` (+ `KIMI_*` options) | **Yes** | Business analysis and lead generation fail |
+| 2 | Neon Auth + Resend SMTP | `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`; SMTP configured in Neon Console | Auth **Yes**; Resend recommended for production | No sign-in, verification or reset email delivery |
+| 3 | Requesty AI | `REQUESTY_API_KEY` (+ optional `REQUESTY_*` settings) | **Yes** | Business analysis and lead generation fail |
 | 4 | Tavily | `TAVILY_API_KEY` | Optional | Web search falls back to DuckDuckGo |
 | 5 | SearXNG | `SEARXNG_URL` | Optional | No last-resort search fallback |
 | 6 | Hunter.io | `HUNTER_API_KEY` | Optional | Fewer emails found for leads |
@@ -15,6 +15,7 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 | 8 | GitHub token | `GITHUB_TOKEN` | Optional | GitHub issue search hits rate limits sooner |
 | 9 | CloudHike Cloud Computer | `COMPUTERS_API_URL`, `COMPUTERS_API_KEY` | Optional | **Deep search** only runs the public-web phase |
 | 10 | CloudHike Jobs | `JOBS_API_URL`, `JOBS_API_KEY`, `APP_URL` | Production only | Schedules don't run on their own; runs stay in-process |
+| 11 | Bachs subscriptions | `BACHS_API_KEY`, `BACHS_PRO_MONTHLY_PRODUCT_ID`, `BACHS_PRO_YEARLY_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging for Pro | Checkout and subscription access are unavailable |
 
 > **Security:** every key below is server-only. Put them in `.env.local` (already git-ignored).
 > Never prefix them with `NEXT_PUBLIC_`, never commit them, never paste them into client code.
@@ -23,10 +24,10 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 
 ## Step 0: Prerequisites
 
-- **Node.js 20+** (`node -v`)
+- **Node.js 22+** (`node -v`; the Bachs SDK requires Node 22 or newer)
 - **npm** (ships with Node)
 - **Git**
-- A **CloudHike.dev** account (free): <https://cloudhike.dev>. It provides auth, and can also host your database, cloud computer and jobs.
+- A **Neon** account for Postgres and Managed Auth. CloudHike is optional for cloud-computer search and production jobs.
 
 ## Step 1: Install and create your env file
 
@@ -60,12 +61,12 @@ The app uses Drizzle ORM with Postgres. Pick **one** option.
 ### Option B: Local Postgres
 
 1. Install Postgres (`brew install postgresql@16 && brew services start postgresql@16` on macOS, or use Docker:
-   `docker run -d --name scout-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16`).
-2. Create a database: `createdb scout` (or `docker exec -it scout-db createdb -U postgres scout`).
+   `docker run -d --name flowmuse-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16`).
+2. Create a database: `createdb flowmuse` (or `docker exec -it flowmuse-db createdb -U postgres flowmuse`).
 3. In `.env.local`:
    ```env
-   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/scout
-   DIRECT_URL=postgresql://postgres:postgres@localhost:5432/scout
+   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/flowmuse
+   DIRECT_URL=postgresql://postgres:postgres@localhost:5432/flowmuse
    ```
 
 ### Apply the schema
@@ -78,47 +79,45 @@ This applies every migration in [drizzle/](drizzle/). To browse your data: `npm 
 
 ---
 
-## Step 3: CloudHike Auth (required)
+## Step 3: Neon Auth and Resend email delivery (required for production)
 
-Handles email/password and Google sign-in. See [lib/auth.ts](lib/auth.ts).
+The app uses Neon Managed Auth for email/password and Google sign-in. Neon owns the verification and password-reset flow; Resend is configured as Neon Auth's SMTP provider. Do not put the Resend SMTP password in client code or `.env.local`.
 
-1. In your CloudHike project, deploy the **Auth** service.
-2. Copy its values from the project's environment page:
-   ```env
-   AUTH_URL=https://...              # the Auth service base URL
-   AUTH_PUBLISHABLE_KEY=...
-   AUTH_SECRET_KEY=...
-   ```
-3. **Google sign-in (optional):** turn on the Google provider in the Auth service settings.
-   The app sends users back to `<your-origin>/auth/callback`. If CloudHike asks for allowed redirect URLs, add:
-   - `http://localhost:3000/auth/callback` (local)
-   - `https://your-domain.com/auth/callback` (production)
+1. Copy the Auth URL for your Neon project/branch into `.env.local` as `NEON_AUTH_BASE_URL` and set `NEON_AUTH_COOKIE_SECRET` to a random secret of at least 32 characters.
+2. In Neon Console, open **Settings → Better Auth**. Enable **Sign-in with Email**, **Verify at Sign-up**, and make verification required. The application now waits for verification and offers a resend link. Set the application name to **Flowmuse**.
+3. In Resend, add a sending domain and publish the SPF and DKIM records Resend gives you. Wait for the domain to show verified. Create a restricted **Sending access** API key for that domain.
+4. In Neon Console under **Settings → Better Auth → Custom SMTP provider**, configure:
+   - Host: `smtp.resend.com`
+   - Port: `465` (SSL)
+   - Username: `resend`
+   - Password: your Resend API key
+   - Sender email: a mailbox on your verified domain, such as `auth@yourdomain.com`
+   - Sender name: `Flowmuse`
+5. Add your production app origin under Neon Auth's trusted domains. Keep localhost allowed only on development branches.
 
-Also set:
-```env
-NEXT_PUBLIC_APP_URL=http://localhost:3000
-```
+This provider delivers sign-up verification and password reset emails. Neon continues to use its own default templates unless you separately configure email webhooks and custom templates. Resend's policy prohibits unsolicited cold outreach and messages sent to scraped contact data, so Flowmuse must keep lead emails as user-reviewed drafts; do not send those drafts through this Resend integration.
+
+Scout's in-app alert emails use Resend's HTTP API separately from Neon Auth SMTP. Add the same restricted Sending API key as `RESEND_API_KEY` and a verified sender such as `Scout <alerts@yourdomain.com>` as `RESEND_FROM_EMAIL` in the app's server environment. Users can then enable immediate or daily product alerts in **Notifications → Preferences**. Daily digests in production also require `JOBS_API_URL`, `JOBS_API_KEY`, and a public `APP_URL`; Scout creates a signed CloudHike recurring schedule for each user who enables daily delivery. No lead draft is sent through Resend.
+
+For local development, Neon’s shared email provider can be used for testing. The Resend SMTP setup is for production deliverability. See [Neon’s production checklist](https://neon.com/docs/auth/production-checklist), [Neon email verification guide](https://neon.com/docs/auth/guides/email-verification), and [Resend SMTP settings](https://resend.com/changelog/smtp-service).
 
 ---
 
-## Step 4: Kimi / Moonshot AI (required)
+## Step 4: Requesty AI (required)
 
-Kimi plans searches, qualifies leads, drafts messages and analyzes businesses. See [lib/ai/kimi.ts](lib/ai/kimi.ts).
+Requesty routes the app's OpenAI-compatible chat requests to the selected model. The default is Moonshot Kimi K3.1 Pro. See [Requesty's quickstart](https://docs.requesty.ai/) and [lib/ai/kimi.ts](lib/ai/kimi.ts).
 
-1. Go to <https://platform.moonshot.ai> and sign up.
-2. Add credit under **Billing**. The API won't answer without a balance.
-3. Open **API Keys** → **Create API Key**, then copy it (it's shown only once).
-4. In `.env.local`:
+1. Sign up at <https://app.requesty.ai> and create an API key.
+2. In `.env.local`:
    ```env
-   KIMI_API_KEY=sk-...
-   KIMI_BASE_URL=https://api.moonshot.ai/v1
-   KIMI_MODEL=kimi-k3.1-pro
-   KIMI_REASONING_EFFORT=low        # low | high | max  (low is fastest and cheapest)
-   KIMI_OFFICIAL_TOOLS=fetch        # add ",web-search" for competitor research (billed per call)
-   KIMI_VISION=true                 # set false if your model rejects image input
+   REQUESTY_API_KEY=...
+   REQUESTY_BASE_URL=https://router.requesty.ai/v1
+   REQUESTY_MODEL=moonshot/kimi-k3.1-pro
+   REQUESTY_REASONING_EFFORT=low    # low | high | max
+   REQUESTY_VISION=true             # set false if your model rejects image input
    ```
 
-> If your account is on the China platform (<https://platform.moonshot.cn>), set `KIMI_BASE_URL=https://api.moonshot.cn/v1`.
+The app's own safe page-reading tools remain enabled. Moonshot's provider-specific Formula tools are not called through Requesty.
 
 **Checkpoint:** you can now run the app.
 
@@ -167,7 +166,7 @@ Needed only if Reddit blocks the public JSON search from your server's IP (commo
 1. Sign in to Reddit and open <https://www.reddit.com/prefs/apps>.
 2. Click **create another app…**
 3. Fill in:
-   - **name:** anything, e.g. `scout-lead-finder`
+   - **name:** anything, e.g. `flowmuse-lead-finder`
    - **type:** select **script**
    - **redirect uri:** `http://localhost:3000` (required by the form, not used)
 4. Click **create app**.
@@ -225,10 +224,30 @@ Docs: <https://cloudhike.dev/docs/md/jobs>
 
 ---
 
+## Step 12: Bachs subscriptions (optional until charging for Pro)
+
+Bachs handles checkout and recurring billing. Flowmuse grants Pro only after a signed subscription webhook arrives; the checkout return page alone never changes a plan.
+
+1. In the Bachs developer portal, create a **sandbox** API key and keep it server-side in `BACHS_API_KEY`.
+2. Create two active recurring products in the sandbox: Pro monthly and Pro yearly. Put their product IDs in `BACHS_PRO_MONTHLY_PRODUCT_ID` and `BACHS_PRO_YEARLY_PRODUCT_ID`. Set the actual prices in Bachs; checkout displays them before payment.
+3. Run `npm run db:migrate` after configuring `DIRECT_URL` (or `DATABASE_URL`). This adds subscription state and webhook deduplication storage.
+4. Install the Bachs CLI, then forward the three subscription events to the local app:
+
+   ```bash
+   bachs listen --forward-to localhost:3000/api/webhooks/bachs \
+     --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted
+   ```
+
+   Copy the CLI's `whsec_...` secret to `BACHS_WEBHOOK_SECRET` and restart the app.
+5. In **Plans**, choose Monthly or Yearly and complete the sandbox checkout. The webhook should activate Pro. **Manage billing** opens a newly created Bachs customer portal session.
+6. For a deployed app, configure those three webhook events at `https://your-domain/api/webhooks/bachs`, use that endpoint's signing secret, and switch to a live Bachs API key and live product IDs only after sandbox checkout and cancellation work. Set optional checkout return URLs to public HTTPS pages; leave them blank for local development.
+
+Before enabling live charges, confirm Flowmuse's public-source lead discovery and contact enrichment use case with Bachs and describe it accurately during merchant onboarding. Do not market or sell a database of lead contact information.
+
 ## Other settings
 
 ```env
-MOCK_LEADS=true               # shows sample leads when none are found; set false for real use
+MOCK_LEADS=false              # optional local-only fictional examples; ignored in production
 PRO_MAX_LEADS_PER_RUN=100     # upper limit on leads per Pro search
 ALLOW_PLAN_TOGGLE=false       # true lets you switch Free/Pro on a test deployment (always on in dev)
 DEBUG_DEEP=                   # set to 1 to log Deep search decisions to the server console
@@ -241,16 +260,15 @@ DEBUG_DEEP=                   # set to 1 to log Deep search decisions to the ser
 ```env
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/scout
-DIRECT_URL=postgresql://postgres:postgres@localhost:5432/scout
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/flowmuse
+DIRECT_URL=postgresql://postgres:postgres@localhost:5432/flowmuse
 
-AUTH_URL=https://...
-AUTH_PUBLISHABLE_KEY=...
-AUTH_SECRET_KEY=...
+NEON_AUTH_BASE_URL=https://...
+NEON_AUTH_COOKIE_SECRET=<random secret, at least 32 characters>
 
-KIMI_API_KEY=sk-...
-KIMI_BASE_URL=https://api.moonshot.ai/v1
-KIMI_MODEL=kimi-k3.1-pro
+REQUESTY_API_KEY=...
+REQUESTY_BASE_URL=https://router.requesty.ai/v1
+REQUESTY_MODEL=moonshot/kimi-k3.1-pro
 ```
 
 ---
@@ -259,15 +277,36 @@ KIMI_MODEL=kimi-k3.1-pro
 
 | Error / symptom | Fix |
 |-----------------|-----|
-| `AUTH_URL is not set` | Fill in Step 3, then restart `npm run dev` |
-| `KIMI_API_KEY is not set` | Fill in Step 4, then restart the dev server |
-| Kimi returns 401 | Wrong key, or a `.ai` key used against `.cn` (or the reverse). Check `KIMI_BASE_URL` |
-| Kimi returns 429 or "insufficient balance" | Add credit on the Moonshot platform |
-| Kimi image/vision error | Set `KIMI_VISION=false` |
+| `NEON_AUTH_BASE_URL is not set` | Fill in Step 3, then restart `npm run dev` |
+| `REQUESTY_API_KEY is not set` | Fill in Step 4, then restart the dev server |
+| Requesty returns 401 | Check the Requesty API key and gateway URL |
+| Requesty returns 429 or insufficient balance | Check your Requesty limits and account balance |
+| Model image/vision error | Set `REQUESTY_VISION=false` |
 | `db:migrate` fails to connect | Check that Postgres is running and `DIRECT_URL` is correct. Special characters in the password must be URL-encoded |
-| Google sign-in returns an error | Enable Google in CloudHike Auth and allow the `/auth/callback` redirect URL |
+| Google sign-in returns an error | Enable Google in Neon Auth and add the app origin to Neon Auth's trusted domains |
 | Deep search only returns web results | `COMPUTERS_*` missing, no social connected, or computer credits used up |
 | "The cloud computer service rejected the API key" | Check `COMPUTERS_API_KEY` |
 | Schedules never fire on their own | Expected on localhost. Use **Run now**, or set up Step 11 in production |
 | Reddit returns nothing on a server | Add the Reddit app from Step 8 |
 | Changed `.env.local` but nothing changed | Restart `npm run dev`. Env vars load only at startup |
+
+---
+
+## Deploying the Web App on Render
+
+The repository includes [`render.yaml`](./render.yaml) and [`.node-version`](./.node-version) (`22`) for hosting the Next.js web application on Render without provisioning a Render database or separate backend worker services.
+
+> **Service type note:** Because Flowmuse uses Next.js App Router SSR, Server Actions, cookie/session middleware, and `/api/*` BFF routes, deploy it on Render as a **Node Web Service** (`runtime: node`), not a static site. Your managed data and external APIs (Neon Postgres, Neon Auth, Requesty AI, Tavily, Hunter, Resend, Bachs, UserJot, and optional CloudHike Jobs) remain external.
+
+1. In the Render dashboard, choose **New + -> Blueprint** (or connect the Git repository as a Web Service with `runtime: node`).
+2. Confirm the root/build/start settings from `render.yaml`:
+   - **Build Command:** `npm ci && npm run build`
+   - **Start Command:** `npm run start`
+   - **Health Check Path:** `/api/health`
+3. Set the required secret environment variables marked `sync: false` in `render.yaml` (`DATABASE_URL`, `DIRECT_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, `REQUESTY_API_KEY`, plus any optional keys you use such as `TAVILY_API_KEY`, `HUNTER_API_KEY`, `RESEND_API_KEY`, `BACHS_*`, `NEXT_PUBLIC_USERJOT_*`, `USERJOT_PROJECT_SECRET`).
+4. Run `npm run db:migrate` against your production `DIRECT_URL` (for example from CI or locally with production credentials) before or right after the first deploy so all Drizzle migrations including `0008` are applied.
+5. Once Render assigns your live HTTPS URL (or custom domain):
+   - Set `NEXT_PUBLIC_APP_URL`, `APP_URL`, and `NEXT_PUBLIC_SITE_URL` to your `https://...` URL (without them, Flowmuse automatically falls back to Render's built-in `RENDER_EXTERNAL_URL`).
+   - Add your live origin to **Neon Auth -> Trusted Domains**.
+   - If using Bachs subscriptions, point your live webhook to `https://your-domain/api/webhooks/bachs` and update optional checkout return URLs.
+

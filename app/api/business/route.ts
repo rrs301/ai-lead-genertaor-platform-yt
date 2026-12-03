@@ -1,9 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { businesses, db } from "@/db";
 import { businessInputSchema } from "@/lib/business-schema";
 import { runBusinessAgent } from "@/lib/ai/business-agent";
 import { kimiConfig } from "@/lib/ai/kimi";
 import { getDbUser, toBusinessDetails } from "@/lib/businesses";
+import { getPlan, PLANS } from "@/lib/plans";
 import type { AnalyzeEvent } from "@/lib/analyze-business";
 
 export const runtime = "nodejs";
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   try {
     kimiConfig();
   } catch {
-    return json(500, "The AI agent is not configured (KIMI_API_KEY missing).");
+    return json(500, "The AI agent is not configured (REQUESTY_API_KEY missing).");
   }
 
   const body = await request.json().catch(() => null);
@@ -27,30 +28,54 @@ export async function POST(request: Request) {
   if (!parsed.success) return json(400, parsed.error.issues[0]?.message ?? "Invalid input");
   const input = parsed.data;
 
-  const [existing] = await db
-    .select({ id: businesses.id, status: businesses.status })
-    .from(businesses)
-    .where(and(eq(businesses.userId, user.id), eq(businesses.website, input.website)))
-    .limit(1);
-  if (existing?.status === "ready") return json(409, "You've already added this website.");
+  // The database must be reachable and migrated (db:migrate) before the stream opens —
+  // otherwise the browser only gets an opaque 500 instead of an explanation.
+  let row: { id: string } | null = null;
+  try {
+    const [existing] = await db
+      .select({ id: businesses.id, status: businesses.status })
+      .from(businesses)
+      .where(and(eq(businesses.userId, user.id), eq(businesses.website, input.website)))
+      .limit(1);
+    if (existing?.status === "ready") return json(409, "You've already added this website.");
 
-  // Create (or reset a previously failed row) as "scanning".
-  const [row] = existing
-    ? await db
-        .update(businesses)
-        .set({ name: input.name, description: input.description || null, status: "scanning", error: null })
-        .where(eq(businesses.id, existing.id))
-        .returning({ id: businesses.id })
-    : await db
-        .insert(businesses)
-        .values({
-          userId: user.id,
-          name: input.name,
-          website: input.website,
-          description: input.description || null,
-          status: "scanning",
-        })
-        .returning({ id: businesses.id });
+    if (!existing) {
+      const plan = getPlan(user);
+      const limit = PLANS[plan].businessesLimit;
+      const [totals] = await db
+        .select({ n: count() })
+        .from(businesses)
+        .where(and(eq(businesses.userId, user.id), eq(businesses.status, "ready")));
+      if ((totals?.n ?? 0) >= limit) {
+        const upgrade = plan === "free" ? " Upgrade to Pro for up to 10 businesses." : "";
+        return json(429, `You have reached the ${PLANS[plan].name} plan limit of ${limit} businesses.${upgrade}`);
+      }
+    }
+
+    // Create (or reset a previously failed row) as "scanning".
+    [row] = existing
+      ? await db
+          .update(businesses)
+          .set({ name: input.name, description: input.description || null, targetingPreferences: input.targetingPreferences, status: "scanning", error: null })
+          .where(eq(businesses.id, existing.id))
+          .returning({ id: businesses.id })
+      : await db
+          .insert(businesses)
+          .values({
+            userId: user.id,
+            name: input.name,
+            website: input.website,
+            description: input.description || null,
+            targetingPreferences: input.targetingPreferences,
+            status: "scanning",
+          })
+          .returning({ id: businesses.id });
+  } catch (err) {
+    console.error("[api/business] could not start the analysis:", err);
+    return json(500, "We couldn't start the analysis just now. Please try again in a moment.");
+  }
+  if (!row) return json(500, "We couldn't start the analysis just now. Please try again in a moment.");
+  const businessId = row.id;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -76,7 +101,7 @@ export async function POST(request: Request) {
 
       try {
         const result = await runBusinessAgent(
-          { name: input.name, website: input.website, description: input.description },
+          { name: input.name, website: input.website, description: input.description, targetingPreferences: input.targetingPreferences },
           {
             signal: request.signal,
             onProgress: (p) =>
@@ -109,7 +134,7 @@ export async function POST(request: Request) {
             logoUrl: profile.logoUrl,
             rawPages: result.pages,
           })
-          .where(eq(businesses.id, row.id))
+          .where(eq(businesses.id, businessId))
           .returning();
 
         send({
@@ -125,9 +150,9 @@ export async function POST(request: Request) {
         await db
           .update(businesses)
           .set({ status: "failed", error: message })
-          .where(eq(businesses.id, row.id))
+          .where(eq(businesses.id, businessId))
           .catch(() => {});
-        send({ event: "error", data: { message, businessId: row.id } });
+        send({ event: "error", data: { message, businessId } });
       } finally {
         clearInterval(ping);
         closed = true;

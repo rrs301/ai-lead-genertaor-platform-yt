@@ -19,6 +19,7 @@ const DONE_VISIBLE_MS = 4_000;
 const isActive = (run: RunStatus | null) => run?.status === "queued" || run?.status === "running";
 
 export type RunMode = "quick" | "deep";
+export type RunOptions = { evergreen?: boolean };
 
 type LeadRunContext = {
   businessId: string | null;
@@ -31,7 +32,7 @@ type LeadRunContext = {
   observeRun: (runId: string) => Promise<void>;
   resetCountdown: string | null;
   /** "quick" = free public web; "deep" = web + the user's cloud computer (connected accounts). */
-  startRun: (mode?: RunMode) => Promise<void>;
+  startRun: (mode?: RunMode, options?: RunOptions) => Promise<void>;
   /** Bumps whenever lead data changed (new leads saved, run finished) so views can refetch. */
   dataVersion: number;
 };
@@ -214,7 +215,7 @@ export function LeadRunProvider({
     await Promise.all([poll(`/api/leads/runs/${runId}`), refreshUsage()]);
   }, [poll, refreshUsage]);
 
-  const startRun = useCallback(async (mode: RunMode = "quick") => {
+  const startRun = useCallback(async (mode: RunMode = "quick", options?: RunOptions) => {
     if (!businessId || starting) return;
     setStarting(true);
     setStartError(null);
@@ -222,7 +223,7 @@ export function LeadRunProvider({
       const res = await fetch("/api/leads/generate", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ businessId, mode }),
+        body: JSON.stringify({ businessId, mode, evergreen: !!options?.evergreen }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         runId?: string; error?: string; code?: string; usage?: Usage;
@@ -581,11 +582,11 @@ function RunDoneDialog({ run, onClose, onView }: { run: RunStatus | null; onClos
               <p className="flex-1">
                 {run.notice}{" "}
                 <Link
-                  href={run.leadCap !== null && run.leadsFound >= run.leadCap ? "/billing" : "/connect"}
+                  href={run.leadCap !== null && run.leadsFound >= run.leadCap ? "/billing" : "/settings/business"}
                   onClick={onClose}
                   className="font-medium text-foreground underline underline-offset-2"
                 >
-                  {run.leadCap !== null && run.leadsFound >= run.leadCap ? "View plans" : "Connect socials"}
+                  {run.leadCap !== null && run.leadsFound >= run.leadCap ? "View plans" : "Edit sources"}
                 </Link>
               </p>
             </div>

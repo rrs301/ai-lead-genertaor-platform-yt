@@ -19,15 +19,16 @@ export type ToolContext = {
   cache: Map<string, Promise<unknown>>;
   webSearches: number;
   maxWebSearches: number;
+  evergreen?: boolean;
 };
 
-export function createToolContext(signal?: AbortSignal, maxWebSearches = 12): ToolContext {
-  return { signal, cache: new Map(), webSearches: 0, maxWebSearches };
+export function createToolContext(signal?: AbortSignal, maxWebSearches = 12, evergreen = false): ToolContext {
+  return { signal, cache: new Map(), webSearches: 0, maxWebSearches, evergreen };
 }
 
 export const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
-export const BOT_UA = "ScoutLeadAgent/0.1";
+export const BOT_UA = "FlowmuseLeadAgent/0.1";
 export const REQUEST_TIMEOUT_MS = 10_000;
 
 export function log(tool: string, message: string, err?: unknown) {
@@ -126,13 +127,15 @@ export function isLoginWalled(url: string) {
 
 export function platformForUrl(url: string): LeadPlatform {
   try {
-    const host = new URL(url).hostname.replace(/^www\./, "");
-    if (/^(x|twitter)\.com$/.test(host)) return "x";
+    const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    if (/(^|\.)(x|twitter)\.com$/.test(host)) return "x";
     if (/(^|\.)linkedin\.com$/.test(host)) return "linkedin";
     if (/(^|\.)reddit\.com$/.test(host)) return "reddit";
-    if (host === "news.ycombinator.com") return "hackernews";
-    if (host === "bsky.app") return "bluesky";
-    if (host === "github.com") return "github";
+    if (host === "news.ycombinator.com" || host.endsWith(".ycombinator.com")) return "hackernews";
+    if (host === "bsky.app" || host.endsWith(".bsky.app")) return "bluesky";
+    if (host === "github.com" || host.endsWith(".github.com")) return "github";
+    if (/(^|\.)instagram\.com$/.test(host)) return "instagram";
+    if (/(^|\.)facebook\.com$/.test(host)) return "facebook";
   } catch {}
   return "web";
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, Globe, MonitorSmartphone, Sparkles } from "lucide-react";
-import { useLeadRun, type RunMode } from "@/components/app/lead-run-provider";
+import { ChevronDown, Globe, Sparkles, TrendingUp } from "lucide-react";
+import { useLeadRun, type RunMode, type RunOptions } from "@/components/app/lead-run-provider";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -23,17 +23,17 @@ export function LeadsPageGenerate() {
   );
 }
 
-/** "Generate leads" button with a Quick / Deep choice. */
+/** "Generate leads" button with Quick / Evergreen SEO / Deep choices. */
 export function GenerateLeadsMenu({
   onStart,
   disabled,
-  size,
+  size = "lg",
   className,
   children,
 }: {
-  onStart: (mode: RunMode) => void;
+  onStart: (mode: RunMode, options?: RunOptions) => void;
   disabled: boolean;
-  size?: "lg";
+  size?: "default" | "lg";
   className?: string;
   children: React.ReactNode;
 }) {
@@ -45,7 +45,13 @@ export function GenerateLeadsMenu({
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger render={<span tabIndex={0} aria-label={reset} />}>
-              <Button size={size} disabled className="pointer-events-none gap-2">{children}</Button>
+              <Button
+                size={size}
+                disabled
+                className="pointer-events-none h-10 gap-2 rounded-[10px] px-4"
+              >
+                {children}
+              </Button>
             </TooltipTrigger>
             <TooltipContent>{reset}</TooltipContent>
           </Tooltip>
@@ -59,7 +65,18 @@ export function GenerateLeadsMenu({
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size={size} disabled={disabled} className={cn("gap-2", className)} />}>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            size={size}
+            disabled={disabled}
+            className={cn(
+              "h-10 gap-2 rounded-[10px] bg-primary px-4 text-[13.5px] font-medium text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.3),0_8px_24px_-10px_color-mix(in_srgb,var(--brand)_45%,transparent)] hover:bg-primary/90",
+              className
+            )}
+          />
+        }
+      >
         {children}
         <ChevronDown className="size-4 opacity-70" />
       </DropdownMenuTrigger>
@@ -68,14 +85,14 @@ export function GenerateLeadsMenu({
           <Globe className="mt-0.5 size-4 text-muted-foreground" />
           <span className="min-w-0">
             <span className="block font-medium">Quick search</span>
-            <span className="block text-xs text-muted-foreground">Public web (Reddit, Hacker News, Bluesky, web)</span>
+            <span className="block text-xs text-muted-foreground">Fresh buyer-intent posts from the last 30 days across your selected sources</span>
           </span>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onStart("deep")} className="items-start gap-3 p-2.5">
-          <MonitorSmartphone className="mt-0.5 size-4 text-primary" />
+        <DropdownMenuItem onClick={() => onStart("quick", { evergreen: true })} className="items-start gap-3 p-2.5">
+          <TrendingUp className="mt-0.5 size-4 text-brand-bright" />
           <span className="min-w-0">
-            <span className="block font-medium">Deep search</span>
-            <span className="block text-xs text-muted-foreground">Web + cloud computer · uses your connected accounts (~5 min)</span>
+            <span className="block font-medium">Evergreen SEO threads</span>
+            <span className="block text-xs text-muted-foreground">Google-ranking Reddit, HN &amp; forum comparison threads that drive ongoing traffic</span>
           </span>
         </DropdownMenuItem>
       </DropdownMenuContent>

@@ -3,8 +3,13 @@ import { and, count, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { db, leadRuns, users, type User } from "@/db";
 
 export const PLANS = {
-  free: { name: "Free", runsPerDay: 2, leadsPerRun: 5, activeSchedules: 0 },
-  pro: { name: "Pro", runsPerDay: 10, leadsPerRun: null, activeSchedules: 5 },
+  free: { name: "Free", runsPerDay: 2, leadsPerRun: 5, activeSchedules: 0, businessesLimit: 2 },
+  pro: { name: "Pro", runsPerDay: 10, leadsPerRun: null, activeSchedules: 5, businessesLimit: 10 },
+} as const;
+
+export const PRO_PRICING = {
+  monthly: process.env.NEXT_PUBLIC_PRO_PRICE_MONTHLY?.trim() || "$29",
+  yearly: process.env.NEXT_PUBLIC_PRO_PRICE_YEARLY?.trim() || "$24",
 } as const;
 
 export type Plan = keyof typeof PLANS;

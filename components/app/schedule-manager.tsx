@@ -218,9 +218,8 @@ function ScheduleEditor({
               </select>
             </label>
             <label className="space-y-1 text-sm">Search mode
-              <select name="mode" className={selectClass} defaultValue={schedule?.mode ?? "quick"}>
-                <option value="quick">Quick search</option>
-                <option value="deep">Deep search</option>
+              <select name="mode" className={selectClass} defaultValue="quick">
+                <option value="quick">Quick search (all selected sources)</option>
               </select>
             </label>
             <label className="space-y-1 text-sm">Frequency

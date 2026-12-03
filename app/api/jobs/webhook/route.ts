@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, leadRuns } from "@/db";
 import { verifyCloudhikeSignature } from "@/lib/jobs/runner";
+import { createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
   if (!jobRunId || !job.status || job.status === "queued" || job.status === "running") return Response.json({ ok: true });
 
   const succeeded = job.status === "succeeded";
-  await db
+  const [run] = await db
     .update(leadRuns)
     .set(
       succeeded
@@ -45,7 +46,12 @@ export async function POST(request: Request) {
             finishedAt: new Date(),
           }
     )
-    .where(and(eq(leadRuns.jobRunId, jobRunId), inArray(leadRuns.status, ["queued", "running"])));
+    .where(and(eq(leadRuns.jobRunId, jobRunId), inArray(leadRuns.status, ["queued", "running"])))
+    .returning({ id: leadRuns.id, userId: leadRuns.userId });
+  if (run?.userId) {
+    await createRunAlert(run.id, succeeded ? "succeeded" : "failed", job.error).catch((error) => console.error("[notifications] Could not create CloudHike result alert:", error));
+    await deliverImmediateNotifications(run.userId).catch((error) => console.error("[notifications] Could not deliver CloudHike result alert:", error));
+  }
 
   return Response.json({ ok: true });
 }

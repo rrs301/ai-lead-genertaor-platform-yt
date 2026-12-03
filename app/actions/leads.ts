@@ -2,12 +2,72 @@
 
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
-import { businesses, db, leads } from "@/db";
+import { z } from "zod";
+import { businesses, db, leads, outreachActivities } from "@/db";
 import { getDbUser } from "@/lib/businesses";
 import { uuidRe } from "@/lib/leads";
 
 const STATUSES = ["new", "contacted", "replied", "ignored"] as const;
 type Status = (typeof STATUSES)[number];
+
+const outreachSchema = z.object({
+  status: z.enum(["new", "drafted", "contacted", "replied", "won", "not_a_fit"]),
+  notes: z.string().max(5_000),
+  followUpAt: z.iso.datetime().nullable(),
+  drafts: z.object({
+    replyComment: z.string().max(8_000),
+    directMessage: z.string().max(8_000),
+    coldEmail: z.object({ subject: z.string().max(500), body: z.string().max(8_000) }).nullable(),
+  }).nullable(),
+});
+
+/** Save the human-reviewed outreach workspace. This never sends or posts a message. */
+export async function saveLeadOutreachAction(id: string, payload: unknown) {
+  const user = await getDbUser();
+  const parsed = outreachSchema.safeParse(payload);
+  if (!user || !uuidRe.test(id) || !parsed.success) return { error: "Check the lead details and try again." };
+  const value = parsed.data;
+  const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, user.id));
+  const [previous] = await db.select({
+    status: leads.outreachStatus,
+    notes: leads.outreachNotes,
+    followUpAt: leads.followUpAt,
+    followUpNotifiedAt: leads.followUpNotifiedAt,
+    drafts: leads.drafts,
+  }).from(leads).where(and(eq(leads.id, id), inArray(leads.businessId, owned))).limit(1);
+  if (!previous) return { error: "Lead not found." };
+
+  const legacyStatus = value.status === "contacted" ? "contacted"
+    : value.status === "replied" ? "replied"
+    : value.status === "not_a_fit" ? "ignored" : "new";
+  const lastOutreachAt = previous.status !== value.status && (value.status === "contacted" || value.status === "replied" || value.status === "won")
+    ? new Date() : undefined;
+  const followUpChanged = (previous.followUpAt?.toISOString() ?? null) !== value.followUpAt;
+  await db.transaction(async (tx) => {
+    await tx.update(leads).set({
+      outreachStatus: value.status,
+      outreachNotes: value.notes,
+      followUpAt: value.followUpAt ? new Date(value.followUpAt) : null,
+      ...(followUpChanged ? { followUpNotifiedAt: null } : {}),
+      drafts: value.drafts,
+      status: legacyStatus,
+      ...(lastOutreachAt ? { lastOutreachAt } : {}),
+    }).where(and(eq(leads.id, id), inArray(leads.businessId, owned)));
+
+    const activityRows: { userId: number; leadId: string; kind: string; detail: string }[] = [];
+    if (previous.status !== value.status) activityRows.push({ userId: user.id, leadId: id, kind: "status", detail: `Moved from ${previous.status} to ${value.status}.` });
+    if (previous.notes !== value.notes && value.notes.trim()) activityRows.push({ userId: user.id, leadId: id, kind: "note", detail: value.notes.trim().slice(0, 1_000) });
+    if (JSON.stringify(previous.drafts) !== JSON.stringify(value.drafts)) activityRows.push({ userId: user.id, leadId: id, kind: "drafts", detail: "Outreach drafts updated." });
+    const beforeDate = previous.followUpAt?.toISOString() ?? null;
+    if (beforeDate !== value.followUpAt) activityRows.push({ userId: user.id, leadId: id, kind: "follow_up", detail: value.followUpAt ? `Follow-up set for ${value.followUpAt}.` : "Follow-up reminder cleared." });
+    if (activityRows.length) await tx.insert(outreachActivities).values(activityRows);
+  });
+
+  revalidatePath("/inbox");
+  revalidatePath("/leads");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
 
 /** Mark a lead as contacted / replied / ignored (the user posts manually — we only track it). */
 export async function updateLeadStatusAction(id: string, status: Status) {
@@ -17,7 +77,7 @@ export async function updateLeadStatusAction(id: string, status: Status) {
   const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, user.id));
   const [row] = await db
     .update(leads)
-    .set({ status })
+    .set({ status, outreachStatus: status === "ignored" ? "not_a_fit" : status })
     .where(and(eq(leads.id, id), inArray(leads.businessId, owned)))
     .returning({ id: leads.id });
   if (!row) return { error: "Lead not found" };

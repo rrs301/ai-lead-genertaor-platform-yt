@@ -10,11 +10,11 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 90;
 
 const schema = z.object({
-  loggedIn: z.unknown().optional().transform((v) => v === true || v === "true"),
+  loggedIn: z.unknown().optional().transform((v: unknown) => v === true || v === "true"),
   handle: z
   .unknown()
   .optional()
-    .transform((v) => (typeof v === "string" && v.trim() && !/^(null|unknown|n\/a)$/i.test(v.trim()) ? v.trim().slice(0, 80) : null)),
+    .transform((v: unknown) => (typeof v === "string" && v.trim() && !/^(null|unknown|n\/a)$/i.test(v.trim()) ? v.trim().slice(0, 80) : null)),
 });
 
 /** POST { platform } → looks at the screen and asks Kimi whether the user is signed in. */

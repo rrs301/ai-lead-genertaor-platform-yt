@@ -1,0 +1,85 @@
+services:
+  - type: web
+    name: flowmuse
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: ENABLE_CLOUD_COMPUTER
+        value: "false"
+      - key: ALLOW_PLAN_TOGGLE
+        value: "false"
+      - key: PRO_MAX_LEADS_PER_RUN
+        value: "100"
+      - key: REQUESTY_BASE_URL
+        value: https://router.requesty.ai/v1
+      - key: REQUESTY_MODEL
+        value: moonshot/kimi-k3.1-pro
+      - key: REQUESTY_REASONING_EFFORT
+        value: low
+      - key: NEXT_PUBLIC_PRO_PRICE_MONTHLY
+        value: "$29"
+      - key: NEXT_PUBLIC_PRO_PRICE_YEARLY
+        value: "$24"
+      # Connect external managed services (Neon DB/Auth, Requesty, Tavily, Resend, Bachs, UserJot) in Render Dashboard:
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: NEON_AUTH_BASE_URL
+        sync: false
+      - key: NEON_AUTH_COOKIE_SECRET
+        sync: false
+      - key: REQUESTY_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: HUNTER_API_KEY
+        sync: false
+      - key: REDDIT_CLIENT_ID
+        sync: false
+      - key: REDDIT_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: NEXT_PUBLIC_CONTACT_EMAIL
+        sync: false
+      - key: BACHS_API_KEY
+        sync: false
+      - key: BACHS_PRO_MONTHLY_PRODUCT_ID
+        sync: false
+      - key: BACHS_PRO_YEARLY_PRODUCT_ID
+        sync: false
+      - key: BACHS_WEBHOOK_SECRET
+        sync: false
+      - key: BACHS_CHECKOUT_SUCCESS_URL
+        sync: false
+      - key: BACHS_CHECKOUT_CANCEL_URL
+        sync: false
+      - key: NEXT_PUBLIC_USERJOT_PROJECT_ID
+        sync: false
+      - key: USERJOT_PROJECT_SECRET
+        sync: false
+      - key: NEXT_PUBLIC_USERJOT_BOARD_URL
+        sync: false
+      - key: JOBS_API_URL
+        sync: false
+      - key: JOBS_API_KEY
+        sync: false

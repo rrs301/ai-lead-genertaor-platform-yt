@@ -1,5 +1,5 @@
 import "server-only";
-import { lookup } from "node:dns/promises";
+import { promises as dns } from "node:dns";
 import { isIP } from "node:net";
 import { normalizeWebsite } from "@/lib/business-schema";
 
@@ -41,7 +41,9 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   if (!normalized) throw new CrawlError(`Not a public http(s) URL: ${raw}`);
   const url = new URL(normalized);
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
+  const addrs = isIP(host)
+    ? [{ address: host }]
+    : await dns.lookup(host, { all: true }).catch(() => [] as Array<{ address: string }>);
   if (!addrs.length) throw new CrawlError(`Could not resolve ${url.hostname}`);
   if (addrs.some((a) => isPrivateIp(a.address))) throw new CrawlError(`Refusing to fetch private address ${url.hostname}`);
   return url;
@@ -62,7 +64,7 @@ export async function fetchHtml(rawUrl: string, signal?: AbortSignal) {
         cache: "no-store",
         headers: {
           "user-agent":
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 ScoutBot/1.0",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 FlowmuseBot/1.0",
           accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
           "accept-language": "en-US,en;q=0.9",
         },
