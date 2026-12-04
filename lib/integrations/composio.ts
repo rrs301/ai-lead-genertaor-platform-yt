@@ -90,6 +90,21 @@ export async function createConnectLink(userId: number, provider: IntegrationPro
   const authConfigId = authConfigIdFor(provider);
   const extUserId = composioUserId(userId);
 
+  // Remove stale incomplete connection requests so repeated connect attempts don't accumulate.
+  try {
+    const existingList = await composio.connectedAccounts.list({
+      userIds: [extUserId],
+      toolkitSlugs: [TOOLKIT_SLUG[provider]],
+    });
+    for (const item of existingList.items ?? []) {
+      if (item.status === "INITIATED" || item.status === "INITIALIZING") {
+        await composio.connectedAccounts.delete(item.id).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn(`[integrations] Could not clean stale pending accounts for ${provider}:`, err);
+  }
+
   const request = authConfigId
     ? await composio.connectedAccounts.link(extUserId, authConfigId, { callbackUrl })
     : await (async () => {
@@ -134,6 +149,15 @@ function mapComposioStatus(status: string): IntegrationConnectionStatus {
   return "disconnected";
 }
 
+function pickBestAccount<T extends { status: string }>(matches: T[]): T | undefined {
+  return (
+    matches.find((m) => m.status === "ACTIVE") ??
+    matches.find((m) => m.status === "EXPIRED") ??
+    matches.find((m) => m.status === "FAILED") ??
+    matches[0]
+  );
+}
+
 /** Reconciles Composio's live connected accounts for a user into `user_integrations`. */
 export async function reconcileUserConnections(userId: number, onlyProvider?: IntegrationProvider) {
   if (!isComposioConfigured()) return;
@@ -149,29 +173,56 @@ export async function reconcileUserConnections(userId: number, onlyProvider?: In
 
   for (const provider of providers) {
     const matches = items.filter((item) => item.toolkit?.slug?.toLowerCase() === TOOLKIT_SLUG[provider]);
-    const active = matches.find((m) => m.status === "ACTIVE") ?? matches[0];
-    if (!active) continue;
+    const best = pickBestAccount(matches);
+    if (!best) {
+      await db
+        .update(userIntegrations)
+        .set({
+          connectedAccountId: null,
+          status: "disconnected",
+          autoSync: false,
+          lastError: null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(userIntegrations.userId, userId), eq(userIntegrations.provider, provider)));
+      continue;
+    }
 
-    const nextStatus = mapComposioStatus(active.status);
+    const nextStatus = mapComposioStatus(best.status);
     await db
       .insert(userIntegrations)
       .values({
         userId,
         provider,
-        connectedAccountId: active.id,
+        connectedAccountId: best.id,
         status: nextStatus,
-        lastError: nextStatus === "connected" ? null : `Connection status: ${active.status}`,
+        lastError: nextStatus === "connected" ? null : `Connection status: ${best.status}`,
       })
       .onConflictDoUpdate({
         target: [userIntegrations.userId, userIntegrations.provider],
         set: {
-          connectedAccountId: active.id,
+          connectedAccountId: best.id,
           status: nextStatus,
           ...(nextStatus === "connected" ? { lastError: null } : {}),
           updatedAt: new Date(),
         },
       });
   }
+}
+
+/** Waits briefly for a just-redirected OAuth connection to finalize, then reconciles DB state. */
+export async function completePendingConnection(userId: number, provider: IntegrationProvider) {
+  const existing = await getUserIntegration(userId, provider);
+  if (existing?.connectedAccountId && isComposioConfigured()) {
+    try {
+      const composio = getComposioClient();
+      await composio.connectedAccounts.waitForConnection(existing.connectedAccountId, 4_000);
+    } catch {
+      // Fall through to reconcileUserConnections, which reads the authoritative state.
+    }
+  }
+  await reconcileUserConnections(userId, provider);
+  return getUserIntegration(userId, provider);
 }
 
 export async function listUserIntegrations(userId: number): Promise<UserIntegration[]> {
@@ -227,12 +278,29 @@ export async function updateIntegrationSettings(
 
 export async function disconnectUserIntegration(userId: number, provider: IntegrationProvider) {
   const existing = await getUserIntegration(userId, provider);
-  if (existing?.connectedAccountId && isComposioConfigured()) {
+  if (isComposioConfigured()) {
+    const composio = getComposioClient();
+    const idsToDelete = new Set<string>();
+    if (existing?.connectedAccountId) idsToDelete.add(existing.connectedAccountId);
+
     try {
-      const composio = getComposioClient();
-      await composio.connectedAccounts.delete(existing.connectedAccountId);
+      const response = await composio.connectedAccounts.list({
+        userIds: [composioUserId(userId)],
+        toolkitSlugs: [TOOLKIT_SLUG[provider]],
+      });
+      for (const item of response.items ?? []) {
+        if (item.id) idsToDelete.add(item.id);
+      }
     } catch (err) {
-      console.warn(`[integrations] Could not delete remote Composio account ${existing.connectedAccountId}:`, err);
+      console.warn(`[integrations] Could not list remote Composio accounts for ${provider}:`, err);
+    }
+
+    for (const id of idsToDelete) {
+      try {
+        await composio.connectedAccounts.delete(id);
+      } catch (err) {
+        console.warn(`[integrations] Could not delete remote Composio account ${id}:`, err);
+      }
     }
   }
 
@@ -242,6 +310,7 @@ export async function disconnectUserIntegration(userId: number, provider: Integr
       connectedAccountId: null,
       status: "disconnected",
       autoSync: false,
+      config: {},
       lastError: null,
       updatedAt: new Date(),
     })

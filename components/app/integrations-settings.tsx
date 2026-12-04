@@ -433,10 +433,29 @@ function IntegrationCard({
         ) : (
           <>
             <span className="text-[11px] text-muted-foreground">Powered by Composio Managed OAuth</span>
-            <Button type="button" size="sm" onClick={startOAuth} disabled={connecting || !configured}>
-              {connecting ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
-              {connecting ? "Redirecting…" : `Connect ${meta.name}`}
-            </Button>
+            <div className="flex items-center gap-2">
+              {(row?.status === "pending" || row?.status === "expired" || row?.status === "error") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-destructive"
+                  onClick={disconnect}
+                  disabled={pending || connecting}
+                >
+                  <Unplug className="size-3.5" />
+                  {row.status === "pending" ? "Cancel" : "Disconnect"}
+                </Button>
+              )}
+              <Button type="button" size="sm" onClick={startOAuth} disabled={connecting || !configured}>
+                {connecting ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
+                {connecting
+                  ? "Redirecting…"
+                  : row?.status === "expired" || row?.status === "error"
+                    ? `Reconnect ${meta.name}`
+                    : `Connect ${meta.name}`}
+              </Button>
+            </div>
           </>
         )}
       </footer>
@@ -510,14 +529,17 @@ export function IntegrationsSettings({
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        {INTEGRATION_PROVIDERS.map((meta) => (
-          <IntegrationCard
-            key={meta.id}
-            meta={meta}
-            row={integrations.find((item) => item.provider === meta.id) ?? null}
-            configured={readiness[meta.id]}
-          />
-        ))}
+        {INTEGRATION_PROVIDERS.map((meta) => {
+          const row = integrations.find((item) => item.provider === meta.id) ?? null;
+          return (
+            <IntegrationCard
+              key={`${meta.id}:${row?.status ?? "disconnected"}:${row?.connectedAccountId ?? "none"}`}
+              meta={meta}
+              row={row}
+              configured={readiness[meta.id]}
+            />
+          );
+        })}
       </div>
     </div>
   );

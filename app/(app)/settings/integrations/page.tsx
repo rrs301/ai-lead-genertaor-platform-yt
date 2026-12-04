@@ -3,7 +3,7 @@ import { Plug } from "lucide-react";
 import { IntegrationsSettings } from "@/components/app/integrations-settings";
 import { PageHeader } from "@/components/app/page-placeholder";
 import { getDbUser } from "@/lib/businesses";
-import { getProviderReadiness, listUserIntegrations } from "@/lib/integrations/composio";
+import { getProviderReadiness, listUserIntegrations, reconcileUserConnections } from "@/lib/integrations/composio";
 import { INTEGRATION_PROVIDER_MAP, isIntegrationProvider } from "@/lib/integrations/providers";
 import { getPlan } from "@/lib/plans";
 
@@ -16,6 +16,9 @@ export default async function IntegrationsSettingsPage({ searchParams }: { searc
   if (!user) redirect("/sign-in");
 
   const params = await searchParams;
+  await reconcileUserConnections(user.id).catch((err) => {
+    console.warn("[integrations] Reconcile on page load failed:", err);
+  });
   const [integrations, readiness] = await Promise.all([
     listUserIntegrations(user.id),
     Promise.resolve(getProviderReadiness()),

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbUser } from "@/lib/businesses";
-import { reconcileUserConnections } from "@/lib/integrations/composio";
-import { isIntegrationProvider } from "@/lib/integrations/providers";
+import { completePendingConnection, reconcileUserConnections } from "@/lib/integrations/composio";
+import { INTEGRATION_PROVIDER_MAP, isIntegrationProvider } from "@/lib/integrations/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,14 +18,28 @@ export async function GET(request: Request) {
   }
 
   const provider = isIntegrationProvider(providerParam) ? providerParam : undefined;
+  const providerName = provider ? INTEGRATION_PROVIDER_MAP[provider].name : "Integration";
+
   if (statusParam === "failed" || url.searchParams.get("error")) {
-    settingsUrl.searchParams.set("error", provider ? `Could not finish connecting ${provider}.` : "Connection cancelled.");
+    if (provider) await reconcileUserConnections(user.id, provider).catch(() => {});
+    settingsUrl.searchParams.set("error", `Could not finish connecting ${providerName}.`);
     return NextResponse.redirect(settingsUrl);
   }
 
   try {
-    await reconcileUserConnections(user.id, provider);
-    if (provider) settingsUrl.searchParams.set("connected", provider);
+    if (provider) {
+      const row = await completePendingConnection(user.id, provider);
+      if (row?.status === "connected") {
+        settingsUrl.searchParams.set("connected", provider);
+      } else {
+        settingsUrl.searchParams.set(
+          "error",
+          row?.lastError || `${providerName} authorization did not complete. Click Connect ${providerName} to try again.`,
+        );
+      }
+    } else {
+      await reconcileUserConnections(user.id);
+    }
   } catch (err) {
     console.error("[integrations/callback] reconciliation failed:", err);
     settingsUrl.searchParams.set(
