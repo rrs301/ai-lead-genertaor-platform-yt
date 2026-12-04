@@ -16,6 +16,7 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 | 9 | CloudHike Cloud Computer | `COMPUTERS_API_URL`, `COMPUTERS_API_KEY` | Optional | **Deep search** only runs the public-web phase |
 | 10 | CloudHike Jobs | `JOBS_API_URL`, `JOBS_API_KEY`, `APP_URL` | Production only | Schedules don't run on their own; runs stay in-process |
 | 11 | Bachs subscriptions | `BACHS_API_KEY`, `BACHS_PRO_MONTHLY_PRODUCT_ID`, `BACHS_PRO_YEARLY_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging for Pro | Checkout and subscription access are unavailable |
+| 12 | Composio | `COMPOSIO_API_KEY` (+ optional `COMPOSIO_WEBHOOK_SECRET`, `COMPOSIO_AUTH_CONFIG_*`) | Optional | Settings → Integrations (HubSpot, Google Sheets, Notion, Slack, Gmail drafts) is unavailable |
 
 > **Security:** every key below is server-only. Put them in `.env.local` (already git-ignored).
 > Never prefix them with `NEXT_PUBLIC_`, never commit them, never paste them into client code.
@@ -243,6 +244,21 @@ Bachs handles checkout and recurring billing. Flowmuse grants Pro only after a s
 6. For a deployed app, configure those three webhook events at `https://your-domain/api/webhooks/bachs`, use that endpoint's signing secret, and switch to a live Bachs API key and live product IDs only after sandbox checkout and cancellation work. Set optional checkout return URLs to public HTTPS pages; leave them blank for local development.
 
 Before enabling live charges, confirm Flowmuse's public-source lead discovery and contact enrichment use case with Bachs and describe it accurately during merchant onboarding. Do not market or sell a database of lead contact information.
+
+---
+
+## Step 13: Composio integrations (optional)
+
+Composio powers **Settings → Integrations** (HubSpot, Google Sheets, Notion, Slack alerts, and saving cold-email drafts directly to Gmail) using Managed OAuth.
+
+1. Create a project at <https://app.composio.dev> and copy your API key into `.env.local`:
+   ```env
+   COMPOSIO_API_KEY=...
+   ```
+2. By default, Flowmuse uses Composio's default Managed OAuth (`session.authorize`) automatically—you do **not** need to configure per-app OAuth credentials for development.
+3. Optional overrides:
+   - Set `COMPOSIO_AUTH_CONFIG_HUBSPOT`, `COMPOSIO_AUTH_CONFIG_GOOGLESHEETS`, `COMPOSIO_AUTH_CONFIG_NOTION`, `COMPOSIO_AUTH_CONFIG_SLACK`, or `COMPOSIO_AUTH_CONFIG_GMAIL` if you want to pin custom Auth Config IDs (for custom OAuth consent branding).
+   - Set `COMPOSIO_WEBHOOK_SECRET` and point a Composio webhook subscription at `https://your-domain/api/webhooks/composio` to receive connection-expiration events and mark leads as **Replied** automatically when a Gmail reply arrives.
 
 ## Other settings
 

@@ -3,7 +3,13 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, Inbox as InboxIcon, Search } from "lucide-react";
 import { getDbUser } from "@/lib/businesses";
 import { Button } from "@/components/ui/button";
-import { getOutreachLead, listInboxBusinesses, listOutreachLeads, OUTREACH_STAGES } from "@/lib/outreach";
+import {
+  getOutreachLead,
+  listConnectedIntegrationProviders,
+  listInboxBusinesses,
+  listOutreachLeads,
+  OUTREACH_STAGES,
+} from "@/lib/outreach";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -19,10 +25,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Search
   const params = await searchParams;
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const filters = { status: params.status === "all" ? undefined : params.status, businessId: params.business === "all" ? undefined : params.business, query: params.q, page };
-  const [{ rows, total }, businesses, selected] = await Promise.all([
+  const [{ rows, total }, businesses, selected, connectedProviders] = await Promise.all([
     listOutreachLeads(user.id, filters),
     listInboxBusinesses(user.id),
     params.lead ? getOutreachLead(user.id, params.lead) : Promise.resolve(null),
+    listConnectedIntegrationProviders(user.id),
   ]);
   const maxPage = Math.max(1, Math.ceil(total / 30));
   const listHref = (next: Record<string, string | undefined>) => {
@@ -68,7 +75,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Search
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{total.toLocaleString()} {total === 1 ? "lead" : "leads"} in your workspace</span><span>Sorted by next follow-up and recent activity</span></div>
 
-      {rows.length ? <OutreachInbox rows={rows} selected={selectedLead} businesses={businesses} baseQuery={baseQuery.toString()} /> : selectedLead ? <OutreachInbox rows={rows} selected={selectedLead} businesses={businesses} baseQuery={baseQuery.toString()} /> : <div className="grid min-h-72 place-items-center rounded-2xl border bg-card px-6 py-12 text-center">
+      {rows.length ? <OutreachInbox rows={rows} selected={selectedLead} businesses={businesses} baseQuery={baseQuery.toString()} connectedProviders={connectedProviders} /> : selectedLead ? <OutreachInbox rows={rows} selected={selectedLead} businesses={businesses} baseQuery={baseQuery.toString()} connectedProviders={connectedProviders} /> : <div className="grid min-h-72 place-items-center rounded-2xl border bg-card px-6 py-12 text-center">
         <div><span className="mx-auto grid size-12 place-items-center rounded-2xl border bg-background text-muted-foreground"><InboxIcon className="size-5" /></span><p className="mt-4 font-medium">No leads match this view</p><p className="mt-1 text-sm text-muted-foreground">Try clearing a filter, or run a search to find new buyer signals.</p><Link href="/leads" className={cn(buttonVariants({ variant: "outline" }), "mt-4")}>View leads</Link></div>
       </div>}
 

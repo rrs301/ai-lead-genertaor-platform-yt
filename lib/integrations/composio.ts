@@ -1,0 +1,249 @@
+import "server-only";
+
+import { Composio } from "@composio/core";
+import { and, eq } from "drizzle-orm";
+import { db, userIntegrations, type IntegrationConnectionStatus, type IntegrationTargetConfig, type UserIntegration } from "@/db";
+import { INTEGRATION_PROVIDERS, type IntegrationProvider } from "@/lib/integrations/providers";
+
+let client: Composio | null = null;
+
+const AUTH_CONFIG_ENV: Record<IntegrationProvider, string> = {
+  hubspot: "COMPOSIO_AUTH_CONFIG_HUBSPOT",
+  googlesheets: "COMPOSIO_AUTH_CONFIG_GOOGLESHEETS",
+  notion: "COMPOSIO_AUTH_CONFIG_NOTION",
+  slack: "COMPOSIO_AUTH_CONFIG_SLACK",
+  gmail: "COMPOSIO_AUTH_CONFIG_GMAIL",
+};
+
+const TOOLKIT_SLUG: Record<IntegrationProvider, string> = {
+  hubspot: "hubspot",
+  googlesheets: "googlesheets",
+  notion: "notion",
+  slack: "slack",
+  gmail: "gmail",
+};
+
+export function composioUserId(userId: number) {
+  return `flowmuse_${userId}`;
+}
+
+export function isComposioConfigured() {
+  return Boolean(process.env.COMPOSIO_API_KEY?.trim());
+}
+
+export function authConfigIdFor(provider: IntegrationProvider): string | null {
+  const key = AUTH_CONFIG_ENV[provider];
+  return process.env[key]?.trim() || null;
+}
+
+export function isProviderConfigured() {
+  return isComposioConfigured();
+}
+
+export function getProviderReadiness(): Record<IntegrationProvider, boolean> {
+  const ready = isProviderConfigured();
+  return {
+    hubspot: ready,
+    googlesheets: ready,
+    notion: ready,
+    slack: ready,
+    gmail: ready,
+  };
+}
+
+export function getComposioClient(): Composio {
+  const apiKey = process.env.COMPOSIO_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("Composio is not configured (COMPOSIO_API_KEY missing).");
+  }
+  if (!client) {
+    client = new Composio({ apiKey });
+  }
+  return client;
+}
+
+export async function executeComposioTool<TData = Record<string, unknown>>(
+  slug: string,
+  userId: number,
+  args: Record<string, unknown>,
+  timeoutMs = 15_000,
+): Promise<TData> {
+  const composio = getComposioClient();
+  const result = await composio.tools.execute(
+    slug,
+    {
+      userId: composioUserId(userId),
+      arguments: args,
+      dangerouslySkipVersionCheck: true,
+    },
+    { signal: AbortSignal.timeout(timeoutMs) },
+  );
+
+  if (!result.successful) {
+    throw new Error(result.error || `Composio tool ${slug} failed.`);
+  }
+  return (result.data ?? {}) as TData;
+}
+
+export async function createConnectLink(userId: number, provider: IntegrationProvider, callbackUrl: string) {
+  const composio = getComposioClient();
+  const authConfigId = authConfigIdFor(provider);
+  const extUserId = composioUserId(userId);
+
+  const request = authConfigId
+    ? await composio.connectedAccounts.link(extUserId, authConfigId, { callbackUrl })
+    : await (async () => {
+        const session = await composio.sessions.create(extUserId, {
+          toolkits: [TOOLKIT_SLUG[provider]],
+          manageConnections: true,
+        });
+        return session.authorize(TOOLKIT_SLUG[provider], { callbackUrl });
+      })();
+
+  if (!request.redirectUrl) {
+    throw new Error("Composio did not return an OAuth redirect URL.");
+  }
+
+  await db
+    .insert(userIntegrations)
+    .values({
+      userId,
+      provider,
+      connectedAccountId: request.id ?? null,
+      status: "pending",
+      lastError: null,
+    })
+    .onConflictDoUpdate({
+      target: [userIntegrations.userId, userIntegrations.provider],
+      set: {
+        connectedAccountId: request.id ?? null,
+        status: "pending",
+        lastError: null,
+        updatedAt: new Date(),
+      },
+    });
+
+  return { redirectUrl: request.redirectUrl, connectionId: request.id };
+}
+
+function mapComposioStatus(status: string): IntegrationConnectionStatus {
+  if (status === "ACTIVE") return "connected";
+  if (status === "EXPIRED") return "expired";
+  if (status === "FAILED") return "error";
+  if (status === "INITIATED" || status === "INITIALIZING") return "pending";
+  return "disconnected";
+}
+
+/** Reconciles Composio's live connected accounts for a user into `user_integrations`. */
+export async function reconcileUserConnections(userId: number, onlyProvider?: IntegrationProvider) {
+  if (!isComposioConfigured()) return;
+  const composio = getComposioClient();
+  const toolkitSlugs = onlyProvider ? [TOOLKIT_SLUG[onlyProvider]] : INTEGRATION_PROVIDERS.map((p) => TOOLKIT_SLUG[p.id]);
+  const response = await composio.connectedAccounts.list({
+    userIds: [composioUserId(userId)],
+    toolkitSlugs,
+  });
+
+  const items = response.items ?? [];
+  const providers = onlyProvider ? [onlyProvider] : INTEGRATION_PROVIDERS.map((p) => p.id);
+
+  for (const provider of providers) {
+    const matches = items.filter((item) => item.toolkit?.slug?.toLowerCase() === TOOLKIT_SLUG[provider]);
+    const active = matches.find((m) => m.status === "ACTIVE") ?? matches[0];
+    if (!active) continue;
+
+    const nextStatus = mapComposioStatus(active.status);
+    await db
+      .insert(userIntegrations)
+      .values({
+        userId,
+        provider,
+        connectedAccountId: active.id,
+        status: nextStatus,
+        lastError: nextStatus === "connected" ? null : `Connection status: ${active.status}`,
+      })
+      .onConflictDoUpdate({
+        target: [userIntegrations.userId, userIntegrations.provider],
+        set: {
+          connectedAccountId: active.id,
+          status: nextStatus,
+          ...(nextStatus === "connected" ? { lastError: null } : {}),
+          updatedAt: new Date(),
+        },
+      });
+  }
+}
+
+export async function listUserIntegrations(userId: number): Promise<UserIntegration[]> {
+  return db.select().from(userIntegrations).where(eq(userIntegrations.userId, userId));
+}
+
+export async function getUserIntegration(userId: number, provider: IntegrationProvider): Promise<UserIntegration | null> {
+  const [row] = await db
+    .select()
+    .from(userIntegrations)
+    .where(and(eq(userIntegrations.userId, userId), eq(userIntegrations.provider, provider)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function updateIntegrationSettings(
+  userId: number,
+  provider: IntegrationProvider,
+  patch: {
+    autoSync?: boolean;
+    minScore?: number;
+    config?: IntegrationTargetConfig;
+  },
+) {
+  const existing = await getUserIntegration(userId, provider);
+  const mergedConfig: IntegrationTargetConfig = {
+    ...(existing?.config ?? {}),
+    ...(patch.config ?? {}),
+  };
+
+  const [updated] = await db
+    .insert(userIntegrations)
+    .values({
+      userId,
+      provider,
+      autoSync: patch.autoSync ?? false,
+      minScore: patch.minScore ?? 75,
+      config: mergedConfig,
+    })
+    .onConflictDoUpdate({
+      target: [userIntegrations.userId, userIntegrations.provider],
+      set: {
+        ...(patch.autoSync !== undefined ? { autoSync: patch.autoSync } : {}),
+        ...(patch.minScore !== undefined ? { minScore: patch.minScore } : {}),
+        config: mergedConfig,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+
+  return updated;
+}
+
+export async function disconnectUserIntegration(userId: number, provider: IntegrationProvider) {
+  const existing = await getUserIntegration(userId, provider);
+  if (existing?.connectedAccountId && isComposioConfigured()) {
+    try {
+      const composio = getComposioClient();
+      await composio.connectedAccounts.delete(existing.connectedAccountId);
+    } catch (err) {
+      console.warn(`[integrations] Could not delete remote Composio account ${existing.connectedAccountId}:`, err);
+    }
+  }
+
+  await db
+    .update(userIntegrations)
+    .set({
+      connectedAccountId: null,
+      status: "disconnected",
+      autoSync: false,
+      lastError: null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(userIntegrations.userId, userId), eq(userIntegrations.provider, provider)));
+}

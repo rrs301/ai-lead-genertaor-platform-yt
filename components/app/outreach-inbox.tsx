@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { CalendarClock, Check, ChevronRight, Copy, ExternalLink, FileText, Mail, MessageCircle, RotateCw, Send, Sparkles } from "lucide-react";
+import { CalendarClock, Check, ChevronRight, Copy, ExternalLink, FileText, Loader2, Mail, MessageCircle, Plug, RotateCw, Send, Sparkles } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { saveLeadToGmailDraftAction, syncLeadToIntegrationAction } from "@/app/actions/integrations";
 import { saveLeadOutreachAction } from "@/app/actions/leads";
 import { PlatformIcon, ScoreBadge, platformMeta } from "@/components/app/brand";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import type { LeadDrafts } from "@/db/schema";
+import type { IntegrationProvider, LeadDrafts } from "@/db/schema";
+import { INTEGRATION_PROVIDER_MAP } from "@/lib/integrations/providers";
 import { DRAFT_TONES, gmailComposeUrl, mailtoComposeUrl, type DraftTone } from "@/lib/draft-tones";
 import type { getOutreachLead, listInboxBusinesses, listOutreachLeads, OutreachStage } from "@/lib/outreach";
 import { cn } from "@/lib/utils";
@@ -63,11 +65,13 @@ export function OutreachInbox({
   selected,
   businesses,
   baseQuery,
+  connectedProviders = [],
 }: {
   rows: LeadRow[];
   selected: SelectedLead | null;
   businesses: Business[];
   baseQuery: string;
+  connectedProviders?: IntegrationProvider[];
 }) {
   const [now] = useState(() => Date.now());
   const query = new URLSearchParams(baseQuery);
@@ -84,14 +88,14 @@ export function OutreachInbox({
       </div>
     </section>
     <section className="min-w-0">
-      {selected ? <LeadWorkspace key={selected.id} lead={selected} businesses={businesses} /> : <div className="grid min-h-[420px] place-items-center p-8 text-center xl:min-h-full">
+      {selected ? <LeadWorkspace key={selected.id} lead={selected} businesses={businesses} connectedProviders={connectedProviders} /> : <div className="grid min-h-[420px] place-items-center p-8 text-center xl:min-h-full">
         <div className="max-w-sm"><span className="mx-auto grid size-12 place-items-center rounded-2xl border bg-background text-primary"><Sparkles className="size-5" /></span><h2 className="mt-4 font-semibold tracking-tight">Make the next conversation count</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Choose a prospect to review the evidence, refine a draft, and set a follow-up—all in one place.</p></div>
       </div>}
     </section>
   </div>;
 }
 
-function LeadWorkspace({ lead, businesses }: { lead: SelectedLead; businesses: Business[] }) {
+function LeadWorkspace({ lead, businesses, connectedProviders }: { lead: SelectedLead; businesses: Business[]; connectedProviders: IntegrationProvider[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState((lead.outreachStatus as OutreachStage) || "new");
@@ -101,6 +105,7 @@ function LeadWorkspace({ lead, businesses }: { lead: SelectedLead; businesses: B
   const [draftTab, setDraftTab] = useState<"replyComment" | "directMessage" | "coldEmail">("replyComment");
   const [tone, setTone] = useState<DraftTone>("helpful");
   const [regenerating, setRegenerating] = useState(false);
+  const [syncingProvider, setSyncingProvider] = useState<IntegrationProvider | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -168,6 +173,47 @@ function LeadWorkspace({ lead, businesses }: { lead: SelectedLead; businesses: B
     });
   }
 
+  const syncTargets = connectedProviders.filter((p) => p !== "gmail");
+  const gmailConnected = connectedProviders.includes("gmail");
+  const syncMap = new Map(lead.integrationSyncs.map((s) => [s.provider, s]));
+
+  async function syncToProvider(provider: IntegrationProvider) {
+    if (syncingProvider) return;
+    setFeedback(null);
+    setSyncingProvider(provider);
+    try {
+      const result = await syncLeadToIntegrationAction(lead.id, provider);
+      if ("error" in result) throw new Error(result.error ?? `Could not sync to ${INTEGRATION_PROVIDER_MAP[provider].name}.`);
+      setFeedback(`Synced to ${INTEGRATION_PROVIDER_MAP[provider].name}.`);
+      router.refresh();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not sync lead.");
+    } finally {
+      setSyncingProvider(null);
+    }
+  }
+
+  async function saveGmailDraft() {
+    if (syncingProvider || !lead.email || !drafts?.coldEmail) return;
+    setFeedback(null);
+    setSyncingProvider("gmail");
+    try {
+      const result = await saveLeadToGmailDraftAction({
+        leadId: lead.id,
+        subject: drafts.coldEmail.subject,
+        body: drafts.coldEmail.body,
+      });
+      if ("error" in result) throw new Error(result.error ?? "Could not save draft to Gmail.");
+      if (status === "new") setStatus("drafted");
+      setFeedback("Saved cold email draft to your Gmail Drafts.");
+      router.refresh();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not save draft to Gmail.");
+    } finally {
+      setSyncingProvider(null);
+    }
+  }
+
   return <div className="min-w-0">
     <div className="border-b px-5 py-5 sm:px-7 sm:py-6">
       <div className="flex items-start gap-3">
@@ -184,6 +230,35 @@ function LeadWorkspace({ lead, businesses }: { lead: SelectedLead; businesses: B
         {lead.email && <a href={`mailto:${lead.email}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted">{lead.email}</a>}
         <span className="ml-auto text-[11px] text-muted-foreground">Intent {lead.intentScore} · Fit {lead.fitScore}</span>
       </div>
+      {syncTargets.length > 0 ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground"><Plug className="size-3" /> Sync:</span>
+          {syncTargets.map((provider) => {
+            const syncRecord = syncMap.get(provider);
+            const synced = syncRecord?.status === "synced";
+            const busy = syncingProvider === provider;
+            return (
+              <Button
+                key={provider}
+                type="button"
+                size="xs"
+                variant={synced ? "secondary" : "outline"}
+                disabled={syncingProvider !== null}
+                onClick={() => syncToProvider(provider)}
+                className="gap-1"
+              >
+                {busy ? <Loader2 className="size-3 animate-spin" /> : synced ? <Check className="size-3 text-emerald-600" /> : null}
+                {synced ? `${INTEGRATION_PROVIDER_MAP[provider].name} synced` : `Send to ${INTEGRATION_PROVIDER_MAP[provider].name}`}
+              </Button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="mt-3 flex items-center justify-between gap-2 border-t pt-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1"><Plug className="size-3" /> Connect HubSpot, Google Sheets, Notion, Slack, or Gmail</span>
+          <Link href="/settings/integrations" className="font-medium text-primary hover:underline">Manage integrations</Link>
+        </div>
+      )}
     </div>
 
     <div className="grid gap-6 p-5 sm:p-7 2xl:grid-cols-[minmax(0,1fr)_250px]">
@@ -194,7 +269,7 @@ function LeadWorkspace({ lead, businesses }: { lead: SelectedLead; businesses: B
         </section>
 
         <section>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground"><span className="h-px w-5 bg-primary/60" /><MessageCircle className="size-3.5 text-primary" />Message workshop</div><p className="mt-1 text-xs text-muted-foreground">Edit or regenerate the context-aware draft. Flowmuse will not send it.</p></div><div className="flex flex-wrap items-center gap-2">{draftTab === "coldEmail" && lead.email && drafts?.coldEmail && <><a href={gmailComposeUrl(lead.email, drafts.coldEmail.subject, drafts.coldEmail.body)} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><Mail /> Open in Gmail</a><a href={mailtoComposeUrl(lead.email, drafts.coldEmail.subject, drafts.coldEmail.body)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><ExternalLink /> Mail app</a></>}<Button type="button" size="sm" variant="outline" disabled={!currentDraft} onClick={copyDraft}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy draft"}</Button></div></div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground"><span className="h-px w-5 bg-primary/60" /><MessageCircle className="size-3.5 text-primary" />Message workshop</div><p className="mt-1 text-xs text-muted-foreground">Edit or regenerate the context-aware draft. Flowmuse will not send it.</p></div><div className="flex flex-wrap items-center gap-2">{draftTab === "coldEmail" && lead.email && drafts?.coldEmail && <>{gmailConnected && <Button type="button" size="sm" variant="default" disabled={syncingProvider !== null || !drafts.coldEmail.body.trim()} onClick={saveGmailDraft}>{syncingProvider === "gmail" ? <Loader2 className="animate-spin" /> : syncMap.get("gmail")?.status === "synced" ? <Check /> : <Mail />}{syncMap.get("gmail")?.status === "synced" ? "Update Gmail Draft" : "Save to Gmail Drafts"}</Button>}<a href={gmailComposeUrl(lead.email, drafts.coldEmail.subject, drafts.coldEmail.body)} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><Mail /> Open in Gmail</a><a href={mailtoComposeUrl(lead.email, drafts.coldEmail.subject, drafts.coldEmail.body)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><ExternalLink /> Mail app</a></>}<Button type="button" size="sm" variant="outline" disabled={!currentDraft} onClick={copyDraft}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy draft"}</Button></div></div>
           <div className="overflow-hidden rounded-xl border">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 p-1">
               <div className="flex overflow-x-auto">

@@ -1,12 +1,36 @@
-import { Globe, Radar } from "lucide-react";
+import { Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Platform } from "@/lib/social-platforms";
+
+export function FlowmuseMark({
+  className,
+  variant = "duotone",
+}: {
+  className?: string;
+  variant?: "duotone" | "lime" | "current";
+}) {
+  const topFill = variant === "current" ? "currentColor" : "#c3f432";
+  const bottomFill = variant === "duotone" ? "#ffffff" : variant === "lime" ? "#c3f432" : "currentColor";
+
+  return (
+    <svg viewBox="0 0 64 64" className={cn("shrink-0", className)} fill="none" aria-hidden="true">
+      <path
+        d="M50.5 13H33C22 13 15.8 21.5 14.2 38.5C15.6 34.2 17.2 30.2 19 27C25.5 26.2 26.5 19.5 26.5 19.5C26.5 19.5 27.5 26.2 34 27C32.4 25.2 31.8 23.6 32.2 22H46.5L50.5 13Z"
+        fill={topFill}
+      />
+      <path
+        d="M19 27C25.5 27.8 26.5 34.5 26.5 34.5C26.5 34.5 27.5 27.8 34 27H44L40.5 35.5H29.8C27.6 35.5 26.2 38.5 24.5 51H12.5C12.9 46.2 13.5 42 14.2 38.5C15.6 34.2 17.2 30.2 19 27Z"
+        fill={bottomFill}
+      />
+    </svg>
+  );
+}
 
 export function Logo({ className, compact = false }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5", compact && "justify-center", className)}>
-      <div className="relative grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-        <Radar className="size-[18px]" strokeWidth={1.8} />
+      <div className="relative grid size-9 shrink-0 place-items-center rounded-lg bg-[#0a0a0c] ring-1 ring-black/10 dark:ring-white/15">
+        <FlowmuseMark className="size-7" variant="duotone" />
       </div>
       {!compact && <span className="text-[19px] font-semibold tracking-tight">Flowmuse</span>}
     </div>

@@ -145,7 +145,7 @@ export function NotificationSettingsForm({
               <h2 className="text-sm font-semibold">Slack, Discord &amp; Webhooks</h2>
               <Badge variant={isPro ? "secondary" : "outline"} className="text-[11px]">Pro</Badge>
             </div>
-            <p className="mt-2 text-sm text-muted-foreground">Stream high-intent leads and search summaries straight into Slack, Discord, Zapier, Make, or Clay.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Stream high-intent leads and search summaries straight into Slack, Discord, Zapier, Make, or Clay. Prefer one-click Slack OAuth? <Link href="/settings/integrations" className="font-medium text-primary underline underline-offset-2">Connect Slack in Integrations</Link>.</p>
           </div>
         </div>
         <div className="px-5 sm:px-6">

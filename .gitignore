@@ -40,3 +40,6 @@ next-env.d.ts
 .DS_Store
 
 certificates
+.env*
+!.env.example
+.composio/

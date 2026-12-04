@@ -1,7 +1,7 @@
 import "server-only";
 
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
-import { businesses, db, leads, outreachActivities } from "@/db";
+import { businesses, db, leadIntegrationSyncs, leads, outreachActivities, userIntegrations } from "@/db";
 
 export const OUTREACH_STAGES = ["new", "drafted", "contacted", "replied", "won", "not_a_fit"] as const;
 export type OutreachStage = (typeof OUTREACH_STAGES)[number];
@@ -41,10 +41,28 @@ export async function getOutreachLead(userId: number, id: string) {
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
     .where(and(eq(leads.id, id), eq(businesses.userId, userId))).limit(1);
   if (!row) return null;
-  const activities = await db.select({ kind: outreachActivities.kind, detail: outreachActivities.detail, createdAt: outreachActivities.createdAt })
-    .from(outreachActivities).where(and(eq(outreachActivities.leadId, id), eq(outreachActivities.userId, userId)))
-    .orderBy(desc(outreachActivities.createdAt)).limit(30);
-  return { ...row.lead, businessName: row.businessName, activities };
+  const [activities, integrationSyncs] = await Promise.all([
+    db.select({ kind: outreachActivities.kind, detail: outreachActivities.detail, createdAt: outreachActivities.createdAt })
+      .from(outreachActivities).where(and(eq(outreachActivities.leadId, id), eq(outreachActivities.userId, userId)))
+      .orderBy(desc(outreachActivities.createdAt)).limit(30),
+    db.select({
+      provider: leadIntegrationSyncs.provider,
+      status: leadIntegrationSyncs.status,
+      externalUrl: leadIntegrationSyncs.externalUrl,
+      syncedAt: leadIntegrationSyncs.syncedAt,
+    })
+      .from(leadIntegrationSyncs)
+      .where(and(eq(leadIntegrationSyncs.leadId, id), eq(leadIntegrationSyncs.userId, userId))),
+  ]);
+  return { ...row.lead, businessName: row.businessName, activities, integrationSyncs };
+}
+
+export async function listConnectedIntegrationProviders(userId: number) {
+  const rows = await db
+    .select({ provider: userIntegrations.provider })
+    .from(userIntegrations)
+    .where(and(eq(userIntegrations.userId, userId), eq(userIntegrations.status, "connected")));
+  return rows.map((r) => r.provider);
 }
 
 export async function listInboxBusinesses(userId: number) {

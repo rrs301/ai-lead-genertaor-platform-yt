@@ -395,6 +395,71 @@ export const socialConnections = pgTable(
   (t) => [uniqueIndex("social_connections_user_platform_unique").on(t.userId, t.platform)]
 );
 
+/* ---------- Composio third-party integrations ---------- */
+
+export type IntegrationProvider = "hubspot" | "googlesheets" | "notion" | "slack" | "gmail";
+export type IntegrationConnectionStatus = "disconnected" | "pending" | "connected" | "expired" | "error";
+
+export type IntegrationTargetConfig = {
+  channelId?: string | null;
+  channelName?: string | null;
+  spreadsheetId?: string | null;
+  spreadsheetName?: string | null;
+  sheetName?: string | null;
+  databaseId?: string | null;
+  databaseTitle?: string | null;
+};
+
+export const userIntegrations = pgTable(
+  "user_integrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<IntegrationProvider>().notNull(),
+    connectedAccountId: text("connected_account_id"),
+    status: text("status").$type<IntegrationConnectionStatus>().notNull().default("disconnected"),
+    autoSync: boolean("auto_sync").notNull().default(false),
+    minScore: integer("min_score").notNull().default(75),
+    config: jsonb("config").$type<IntegrationTargetConfig>().notNull().default({}),
+    lastSyncedAt: timestamp("last_synced_at"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("user_integrations_user_provider_unique").on(t.userId, t.provider),
+    index("user_integrations_user_idx").on(t.userId),
+  ]
+);
+
+export const leadIntegrationSyncs = pgTable(
+  "lead_integration_syncs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<IntegrationProvider>().notNull(),
+    externalId: text("external_id"),
+    externalUrl: text("external_url"),
+    status: text("status").$type<"synced" | "failed">().notNull().default("synced"),
+    error: text("error"),
+    syncedAt: timestamp("synced_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("lead_integration_syncs_lead_provider_unique").on(t.leadId, t.provider),
+    index("lead_integration_syncs_user_idx").on(t.userId),
+  ]
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Post = typeof posts.$inferSelect;
@@ -417,5 +482,7 @@ export type Computer = typeof computers.$inferSelect;
 export type SocialPlatform = (typeof socialPlatform.enumValues)[number];
 export type SocialStatus = (typeof socialStatus.enumValues)[number];
 export type SocialConnection = typeof socialConnections.$inferSelect;
+export type UserIntegration = typeof userIntegrations.$inferSelect;
+export type LeadIntegrationSync = typeof leadIntegrationSyncs.$inferSelect;
 
 export type LeadSchedule = typeof leadSchedules.$inferSelect;

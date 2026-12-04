@@ -50,6 +50,7 @@ import { platformOfUrl } from "@/lib/social-platforms";
 import type { TargetSource } from "@/lib/targeting";
 import { freeCapNotice, PRO_MAX_LEADS_PER_RUN } from "@/lib/plans";
 import { createLeadAlert, createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
+import { syncRunLeadsToIntegrations } from "@/lib/integrations/pipeline";
 
 /* ---------- Limits ---------- */
 
@@ -316,6 +317,9 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     if (claimed.userId) {
       await createRunAlert(runId, "succeeded").catch((error) => console.error("[notifications] Could not create run alert:", error));
       await deliverImmediateNotifications(claimed.userId).catch((error) => console.error("[notifications] Could not send immediate alerts:", error));
+      if (state.leadsFound > 0) {
+        await syncRunLeadsToIntegrations(runId, claimed.userId).catch((error) => console.error("[integrations] Could not sync run leads:", error));
+      }
     }
     return { status: "succeeded", leadsFound: state.leadsFound };
   } catch (err) {
