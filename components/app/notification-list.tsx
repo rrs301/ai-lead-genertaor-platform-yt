@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Bell, Check, CheckCheck, CircleAlert, Mail, RotateCw, Sparkles } from "lucide-react";
+import { Bell, Check, CheckCheck, CircleAlert, CreditCard, Mail, RotateCw, Sparkles } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { notificationAction } from "@/app/actions/notifications";
@@ -17,6 +17,8 @@ const iconFor: Record<string, typeof Bell> = {
   run_failed: CircleAlert,
   schedule_issue: CircleAlert,
   follow_up: Mail,
+  billing_payment_failed: CreditCard,
+  billing_payment_received: CreditCard,
 };
 
 export function NotificationList({ rows }: { rows: Rows }) {

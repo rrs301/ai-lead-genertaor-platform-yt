@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const providerParam = url.searchParams.get("provider");
   const statusParam = url.searchParams.get("status");
-  const settingsUrl = new URL("/settings/integrations", url.origin);
+  const appsUrl = new URL("/apps", url.origin);
 
   const user = await getDbUser();
   if (!user) {
@@ -22,17 +22,17 @@ export async function GET(request: Request) {
 
   if (statusParam === "failed" || url.searchParams.get("error")) {
     if (provider) await reconcileUserConnections(user.id, provider).catch(() => {});
-    settingsUrl.searchParams.set("error", `Could not finish connecting ${providerName}.`);
-    return NextResponse.redirect(settingsUrl);
+    appsUrl.searchParams.set("error", `Could not finish connecting ${providerName}.`);
+    return NextResponse.redirect(appsUrl);
   }
 
   try {
     if (provider) {
       const row = await completePendingConnection(user.id, provider);
       if (row?.status === "connected") {
-        settingsUrl.searchParams.set("connected", provider);
+        appsUrl.searchParams.set("connected", provider);
       } else {
-        settingsUrl.searchParams.set(
+        appsUrl.searchParams.set(
           "error",
           row?.lastError || `${providerName} authorization did not complete. Click Connect ${providerName} to try again.`,
         );
@@ -42,11 +42,11 @@ export async function GET(request: Request) {
     }
   } catch (err) {
     console.error("[integrations/callback] reconciliation failed:", err);
-    settingsUrl.searchParams.set(
+    appsUrl.searchParams.set(
       "error",
       err instanceof Error ? err.message : "Could not verify the integration connection.",
     );
   }
 
-  return NextResponse.redirect(settingsUrl);
+  return NextResponse.redirect(appsUrl);
 }

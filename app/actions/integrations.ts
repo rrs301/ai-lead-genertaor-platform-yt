@@ -74,7 +74,7 @@ export async function saveIntegrationConfigAction(payload: unknown) {
     },
   });
 
-  revalidatePath("/settings/integrations");
+  revalidatePath("/apps");
   revalidatePath("/inbox");
   return { ok: true };
 }
@@ -90,7 +90,7 @@ export async function createGoogleSheetAction(title?: string) {
 
   try {
     const created = await createFlowmuseSpreadsheet(user.id, title || "Flowmuse Leads");
-    revalidatePath("/settings/integrations");
+    revalidatePath("/apps");
     return { ok: true, ...created };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Could not create a Google Sheet." };
@@ -102,7 +102,7 @@ export async function refreshIntegrationsAction() {
   if (!user) return { error: "Please sign in again." };
   try {
     await reconcileUserConnections(user.id);
-    revalidatePath("/settings/integrations");
+    revalidatePath("/apps");
     revalidatePath("/inbox");
     return { ok: true };
   } catch (err) {
@@ -116,7 +116,7 @@ export async function disconnectIntegrationAction(provider: string) {
   if (!isIntegrationProvider(provider)) return { error: "Unknown integration provider." };
 
   await disconnectUserIntegration(user.id, provider);
-  revalidatePath("/settings/integrations");
+  revalidatePath("/apps");
   revalidatePath("/inbox");
   return { ok: true };
 }
@@ -144,7 +144,7 @@ export async function syncLeadToIntegrationAction(leadId: string, provider: stri
   try {
     const result = await syncLeadToProvider(user.id, leadId, provider);
     revalidatePath("/inbox");
-    revalidatePath("/settings/integrations");
+    revalidatePath("/apps");
     return { ok: true, externalUrl: result.externalUrl };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Could not sync lead." };

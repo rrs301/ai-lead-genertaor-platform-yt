@@ -256,7 +256,7 @@ function LeadWorkspace({ lead, businesses, connectedProviders }: { lead: Selecte
       ) : (
         <div className="mt-3 flex items-center justify-between gap-2 border-t pt-3 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1"><Plug className="size-3" /> Connect HubSpot, Google Sheets, Notion, Slack, or Gmail</span>
-          <Link href="/settings/integrations" className="font-medium text-primary hover:underline">Manage integrations</Link>
+          <Link href="/apps" className="font-medium text-primary hover:underline">Manage connected apps</Link>
         </div>
       )}
     </div>

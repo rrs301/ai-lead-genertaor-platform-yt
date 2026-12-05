@@ -15,11 +15,11 @@ import { MotionRoot } from "@/components/app/landing/motion-system";
 
 export function LandingPage({ signedIn }: { signedIn: boolean }) {
   const primaryHref = signedIn ? "/dashboard" : "/sign-up";
-  const primaryLabel = signedIn ? "Open dashboard" : "Start finding leads";
+  const primaryLabel = signedIn ? "Open dashboard" : "Start free";
 
   return (
     <MotionRoot>
-      <div className="min-h-[100dvh] overflow-x-clip bg-background text-foreground">
+      <div className="landing-premium min-h-[100dvh] overflow-x-clip bg-background text-foreground selection:bg-primary/35 selection:text-foreground">
         <LandingNavbar signedIn={signedIn} primaryHref={primaryHref} />
 
         <main>
@@ -31,10 +31,12 @@ export function LandingPage({ signedIn }: { signedIn: boolean }) {
           <CapabilitiesSection />
           <PricingSection signedIn={signedIn} primaryHref={primaryHref} primaryLabel={primaryLabel} />
           <FaqSection />
-          <FinalCtaSection signedIn={signedIn} primaryHref={primaryHref} primaryLabel={primaryLabel} />
         </main>
 
-        <LandingFooter signedIn={signedIn} />
+        <div className="aurora-footer">
+          <FinalCtaSection signedIn={signedIn} primaryHref={primaryHref} primaryLabel={primaryLabel} />
+          <LandingFooter signedIn={signedIn} />
+        </div>
       </div>
     </MotionRoot>
   );

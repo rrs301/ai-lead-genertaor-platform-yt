@@ -50,6 +50,9 @@
     --color-score-hot: var(--score-hot);
     --color-score-warm: var(--score-warm);
     --color-score-cool: var(--score-cool);
+    --color-pastel-lime: var(--pastel-lime);
+    --color-pastel-cream: var(--pastel-cream);
+    --color-pastel-sage: var(--pastel-sage);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -102,6 +105,9 @@
     --score-hot: #c3f432;
     --score-warm: #ffffff;
     --score-cool: #737373;
+    --pastel-lime: #f1fade;
+    --pastel-cream: #fbf6e9;
+    --pastel-sage: #eef3ea;
 }
 
 .dark {
@@ -146,6 +152,51 @@
     --score-hot: #c3f432;
     --score-warm: #ffffff;
     --score-cool: #a3a3a3;
+    --pastel-lime: #111607;
+    --pastel-cream: #14120a;
+    --pastel-sage: #0d120c;
+}
+
+/* Soft light fields for the marketing surface: lime, sky and cream, very quiet. */
+.aurora-hero {
+  background-image:
+    radial-gradient(54% 58% at 12% 0%, rgba(206, 244, 128, 0.86) 0%, rgba(206, 244, 128, 0) 64%),
+    radial-gradient(44% 50% at 88% 2%, rgba(226, 236, 255, 0.88) 0%, rgba(226, 236, 255, 0) 68%),
+    linear-gradient(180deg, #ffffff 0%, #ffffff 68%, #fdfef9 100%);
+}
+
+.dark .aurora-hero {
+  background-image:
+    radial-gradient(46% 48% at 12% -4%, rgba(195, 244, 50, 0.17) 0%, rgba(195, 244, 50, 0) 64%),
+    radial-gradient(40% 42% at 86% -2%, rgba(120, 158, 255, 0.11) 0%, rgba(120, 158, 255, 0) 66%),
+    radial-gradient(58% 34% at 50% -8%, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, #000000 0%, #050603 100%);
+}
+
+/* One continuous field behind the closing CTA and the footer. */
+.aurora-footer {
+  background-image:
+    radial-gradient(46% 44% at 4% 4%, rgba(203, 244, 116, 0.55) 0%, rgba(203, 244, 116, 0) 62%),
+    radial-gradient(48% 48% at 96% 2%, rgba(206, 219, 255, 0.8) 0%, rgba(206, 219, 255, 0) 64%),
+    radial-gradient(58% 44% at 44% 102%, rgba(249, 238, 210, 0.8) 0%, rgba(249, 238, 210, 0) 68%),
+    linear-gradient(180deg, #ffffff 0%, #fbfdef 46%, #f4f6fa 100%);
+}
+
+.dark .aurora-footer {
+  background-image:
+    radial-gradient(44% 40% at 4% 2%, rgba(195, 244, 50, 0.14) 0%, rgba(195, 244, 50, 0) 62%),
+    radial-gradient(46% 44% at 96% 0%, rgba(120, 158, 255, 0.1) 0%, rgba(120, 158, 255, 0) 64%),
+    radial-gradient(52% 36% at 44% 100%, rgba(249, 238, 210, 0.05) 0%, rgba(249, 238, 210, 0) 66%),
+    linear-gradient(180deg, #050603 0%, #06070a 100%);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* The one signature brand detail: a soft brand wash behind a page header. */
@@ -163,6 +214,9 @@
     }
   body {
     @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     }
   html {
     @apply font-sans;

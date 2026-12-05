@@ -432,7 +432,7 @@ function IntegrationCard({
           </>
         ) : (
           <>
-            <span className="text-[11px] text-muted-foreground">Powered by Composio Managed OAuth</span>
+            <span className="text-[11px] text-muted-foreground">One-click OAuth 2.0 connection</span>
             <div className="flex items-center gap-2">
               {(row?.status === "pending" || row?.status === "expired" || row?.status === "error") && (
                 <Button
@@ -506,13 +506,13 @@ export function IntegrationsSettings({
         <div className="space-y-0.5">
           <p className="text-sm font-medium">
             {isPro
-              ? `Pro workspace · ${connectedCount} of ${INTEGRATION_PROVIDERS.length} connected`
-              : `Free plan · ${Math.min(connectedCount, 1)} of 1 integration active`}
+              ? `Pro workspace · ${connectedCount} of ${INTEGRATION_PROVIDERS.length} apps connected`
+              : `Free plan · ${Math.min(connectedCount, 1)} of 1 connected app active`}
           </p>
           <p className="text-xs text-muted-foreground">
             {isPro
               ? "Connect any combination of CRMs, Slack alerts, and Gmail drafts."
-              : "Free includes 1 active third-party integration. Upgrade to Pro to connect all tools."}
+              : "Free includes 1 connected app. Upgrade to Pro to connect all apps."}
           </p>
         </div>
         <div className="flex items-center gap-2">

@@ -31,7 +31,7 @@ export async function kimiJson<S extends z.ZodType>(
   schema: S,
   system: string,
   user: string,
-  { signal, maxTokens = 8_000 }: { signal?: AbortSignal; maxTokens?: number } = {}
+  { signal, maxTokens = 8_000, cost }: { signal?: AbortSignal; maxTokens?: number; cost?: import("@/lib/ai/tools/shared").RunCost } = {}
 ): Promise<z.infer<S> | null> {
   const { model, reasoningEffort } = kimiConfig();
   const messages: ChatCompletionMessageParam[] = [
@@ -43,6 +43,11 @@ export async function kimiJson<S extends z.ZodType>(
     const params: ChatCompletionCreateParamsNonStreaming = { model, messages, max_tokens: maxTokens };
     if (isK3(model)) params.reasoning_effort = reasoningEffort;
     const res = await kimi().chat.completions.create(params, { signal });
+    if (cost) {
+      cost.kimiCalls += 1;
+      cost.kimiTokensIn += res.usage?.prompt_tokens ?? 0;
+      cost.kimiTokensOut += res.usage?.completion_tokens ?? 0;
+    }
     const message = res.choices[0]?.message;
     const content = message?.content ?? "";
 

@@ -209,7 +209,7 @@ export type DeepSearchResult = {
  */
 export async function runDeepSearch(
   runId: string,
-  { business, reporter, deadline, leadCap }: { business: Business; reporter: Reporter; deadline: number; leadCap: number }
+  { business, reporter, deadline, leadCap, cost }: { business: Business; reporter: Reporter; deadline: number; leadCap: number; cost?: import("@/lib/ai/tools/shared").RunCost }
 ): Promise<DeepSearchResult> {
   const { report } = reporter;
   const userId = business.userId;
@@ -238,7 +238,7 @@ export async function runDeepSearch(
     return { computerUsed: false, saved: 0, notice: `${msg} Showing web results only.` };
   }
 
-  const agent = new DeepAgent(runId, business, userId, computerId, platforms, reporter, deadline, leadCap - reporter.state.leadsFound);
+  const agent = new DeepAgent(runId, business, userId, computerId, platforms, reporter, deadline, leadCap - reporter.state.leadsFound, cost);
   let error: unknown;
   try {
     await agent.run();
@@ -292,7 +292,7 @@ class DeepAgent {
   /** Background Kimi work (page reading, email lookups, drafts) running while the browser moves on. */
   private pending = new Set<Promise<void>>();
   private ai = limiter(3);
-  private tools = createToolContext(undefined, 6);
+  private tools!: ReturnType<typeof createToolContext>;
   private humanBusy: Promise<"resumed" | "timeout" | "stopped"> | null = null;
 
   constructor(
@@ -303,9 +303,11 @@ class DeepAgent {
     private platforms: SocialPlatform[],
     private reporter: Reporter,
     private deadline: number,
-    private leadCap: number
+    private leadCap: number,
+    private cost?: import("@/lib/ai/tools/shared").RunCost
   ) {
     this.brief = businessBrief(business);
+    this.tools = createToolContext(undefined, 6, false, this.cost);
   }
 
   private get report() {
@@ -423,7 +425,7 @@ Use each platform's own syntax:
 Order each platform's searches best first. Only posts from the last ${MAX_LEAD_AGE_DAYS} days are kept.
 Reply with ONLY JSON: {"searches":[{"platform":"x"|"linkedin"|"instagram"|"reddit"|"facebook","query":string}]}`,
         this.brief,
-        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.min(30_000, Math.max(5_000, this.timeLeft() - 60_000))) }
+        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.min(30_000, Math.max(5_000, this.timeLeft() - 60_000))), cost: this.cost }
       );
       searches = result?.searches ?? [];
     } catch (err) {
@@ -1015,8 +1017,8 @@ Reply with ONLY JSON: {"blocked":"login"|"captcha"|"verification"|null,"personNa
     const signal = qualifying ? AbortSignal.any([this.prospecting.signal, timeout]) : timeout;
     try {
       return page.image || !page.text.trim()
-        ? await kimiLookJson(schema, system, text, page.image, { signal })
-        : await kimiJson(schema, system, text, { signal, maxTokens: 6_000 });
+        ? await kimiLookJson(schema, system, text, page.image, { signal, cost: this.cost })
+        : await kimiJson(schema, system, text, { signal, maxTokens: 6_000, cost: this.cost });
     } catch (err) {
       if (!qualifying || !this.prospecting.signal.aborted) console.warn("[computer-agent] reading page failed:", (err as Error).message);
       return null;
@@ -1217,7 +1219,7 @@ ${this.brief}`,
           whyLead: lead.reason,
           theyWrote: lead.post,
         }),
-        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.max(4_000, Math.min(30_000, this.timeLeft()))) }
+        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.max(4_000, Math.min(30_000, this.timeLeft()))), cost: this.cost }
       ).catch(() => null);
       if (!result) return;
       const drafts: LeadDrafts = {

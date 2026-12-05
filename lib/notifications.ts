@@ -21,7 +21,7 @@ type NotificationInput = {
   businessId?: string | null;
   leadId?: string | null;
   runId?: string | null;
-  kind: "lead" | "run_succeeded" | "run_failed" | "schedule_issue" | "follow_up";
+  kind: "lead" | "run_succeeded" | "run_failed" | "schedule_issue" | "follow_up" | "billing_payment_failed" | "billing_payment_received";
   dedupeKey: string;
   title: string;
   body: string;

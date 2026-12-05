@@ -79,8 +79,13 @@ export function redditSearch(
         });
       }
     }
-    // 3. Last resort: a site:reddit.com web search (snippets only, counts toward the web budget).
+    // 3. Last resort: a site:reddit.com web search (snippets only, capped so Reddit cannot drain the web budget).
     if (!data) {
+      if (ctx.redditWebFallbacks >= ctx.maxRedditWebFallbacks) {
+        log("reddit_search", `web fallback cap (${ctx.maxRedditWebFallbacks}) reached, skipping "${query}"`);
+        return [];
+      }
+      ctx.redditWebFallbacks++;
       const results = await webSearch(ctx, query, sub ? `reddit.com/r/${sub}` : "reddit.com");
       return results.filter((r) => r.platform === "reddit" && (/\/comments\//.test(r.url) || /\/r\/[^/]+\//.test(r.url)) && !/\/user\//.test(r.url));
     }

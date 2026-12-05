@@ -23,5 +23,5 @@ export async function POST(request: Request) {
   if (typeof runId !== "string" || !uuidRe.test(runId)) return Response.json({ error: "runId required" }, { status: 400 });
 
   const result = await runLeadAgent(runId);
-  return Response.json({ leadsFound: result.leadsFound, status: result.status, ...(result.error ? { error: result.error } : {}) });
+  return Response.json({ leadsFound: result.leadsFound, status: result.status, cost: result.cost, ...(result.error ? { error: result.error } : {}) });
 }

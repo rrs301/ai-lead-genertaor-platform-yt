@@ -51,6 +51,11 @@ export default async function BillingPage({
       {params.checkout === "cancelled" && (
         <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">Checkout was cancelled. No subscription was started.</p>
       )}
+      {subscribed && status === "past_due" && (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          Your last Pro payment could not be collected. Update your card in Manage billing to keep Pro access.
+        </p>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="rounded-xl border bg-card p-5 lg:col-span-2">

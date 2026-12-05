@@ -90,7 +90,7 @@ export function HeroWorkspacePreview() {
         className="pointer-events-none absolute -inset-4 -z-10 rounded-3xl bg-[radial-gradient(60%_55%_at_65%_28%,color-mix(in_srgb,var(--brand)_22%,transparent),transparent_72%)] blur-2xl dark:bg-[radial-gradient(60%_55%_at_65%_28%,color-mix(in_srgb,var(--brand)_18%,transparent),transparent_72%)]"
       />
 
-      <div className="content-enter content-enter-delay-1 mb-3 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+      <div className="content-enter content-enter-delay-1 mb-3 flex items-center justify-between px-1 text-[11px] text-foreground/65">
         <span className="inline-flex items-center gap-2 font-mono uppercase tracking-[0.14em]">
           <span className="relative flex size-2" aria-hidden="true">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-70" />
@@ -114,10 +114,10 @@ export function HeroWorkspacePreview() {
               </span>
               <span className="text-xs font-semibold tracking-tight">Flowmuse</span>
               <span className="h-3.5 w-px bg-border/80" aria-hidden="true" />
-              <span className="truncate text-xs text-muted-foreground">Northstar CRM · Buyer signals</span>
+              <span className="truncate text-xs text-foreground/65">Northstar CRM · Buyer signals</span>
             </div>
             <div className="hidden items-center gap-2 sm:flex">
-              <span className="rounded-full border border-border/80 bg-background/60 px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground dark:border-white/12 dark:bg-white/[0.04]">
+              <span className="rounded-full border border-border/80 bg-background/60 px-2.5 py-0.5 font-mono text-[10px] text-foreground/65 dark:border-white/12 dark:bg-white/[0.04]">
                 14 qualified
               </span>
               <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-mono text-[10px] font-medium text-brand-ink">
@@ -130,7 +130,7 @@ export function HeroWorkspacePreview() {
             {/* 2. Frosted navigation sidebar */}
             <aside className="content-enter content-enter-delay-3 hidden border-r border-border/60 bg-background/30 p-3 sm:flex sm:flex-col sm:justify-between dark:border-white/8 dark:bg-white/[0.015]">
               <div>
-                <p className="px-2 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                <p className="px-2 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-foreground/65">
                   Workspace
                 </p>
                 <div className="mt-2 space-y-1 text-[11px]">
@@ -138,16 +138,16 @@ export function HeroWorkspacePreview() {
                     <span>Buyer signals</span>
                     <span className="font-mono text-[10px] text-brand-ink">14</span>
                   </div>
-                  <div className="px-2.5 py-1.5 text-muted-foreground">Search runs</div>
-                  <div className="px-2.5 py-1.5 text-muted-foreground">Schedules</div>
-                  <div className="px-2.5 py-1.5 text-muted-foreground">Business profile</div>
+                  <div className="px-2.5 py-1.5 text-foreground/65">Search runs</div>
+                  <div className="px-2.5 py-1.5 text-foreground/65">Schedules</div>
+                  <div className="px-2.5 py-1.5 text-foreground/65">Business profile</div>
                 </div>
               </div>
 
               <div className="mt-6 rounded-xl border border-border/70 bg-background/60 p-2.5 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
-                <p className="font-mono text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Active ICP</p>
+                <p className="font-mono text-[9px] font-semibold uppercase tracking-wider text-foreground/65">Active ICP</p>
                 <p className="mt-1 text-xs font-medium">Northstar CRM</p>
-                <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">northstarcrm.io</p>
+                <p className="mt-0.5 truncate font-mono text-[10px] text-foreground/65">northstarcrm.io</p>
               </div>
             </aside>
 
@@ -159,7 +159,7 @@ export function HeroWorkspacePreview() {
                 <span className="truncate font-mono text-[11px] text-foreground/90">
                   &ldquo;outgrown spreadsheets&rdquo; OR &ldquo;lightweight CRM&rdquo;
                 </span>
-                <span className="ml-auto hidden shrink-0 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline dark:border-white/10">
+                <span className="ml-auto hidden shrink-0 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 font-mono text-[10px] text-foreground/65 sm:inline dark:border-white/10">
                   &lt; 30d
                 </span>
               </div>
@@ -180,14 +180,14 @@ export function HeroWorkspacePreview() {
                     <div className="flex flex-wrap items-center gap-2">
                       <PlatformIcon platform={lead.platform} />
                       <span className="text-[11px] font-medium text-foreground">{lead.sourceLabel}</span>
-                      <span className="font-mono text-[10px] text-muted-foreground">{lead.author}</span>
-                      <span className="font-mono text-[10px] text-muted-foreground">· {lead.age}</span>
+                      <span className="font-mono text-[10px] text-foreground/65">{lead.author}</span>
+                      <span className="font-mono text-[10px] text-foreground/65">· {lead.age}</span>
                       <div className="ml-auto flex items-center gap-2">
                         <ScoreBadge score={lead.score} />
                       </div>
                     </div>
                     <p className="mt-2 text-xs leading-5 text-foreground/90">{lead.quote}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-foreground/65">
                       <span className="inline-flex items-center gap-1">
                         <CheckCircle2 className="size-3 text-brand-ink" aria-hidden="true" />
                         {lead.signal}
@@ -221,14 +221,14 @@ export function HeroWorkspacePreview() {
                 <MessageSquare className="size-3.5 text-brand-ink" aria-hidden="true" />
                 <span className="text-[11px] font-semibold">Prepared reply · u/mchen_ops</span>
               </div>
-              <span className="rounded-full border border-border/70 bg-background/60 px-2 py-0.5 font-mono text-[9px] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+              <span className="rounded-full border border-border/70 bg-background/60 px-2 py-0.5 font-mono text-[9px] text-foreground/65 dark:border-white/10 dark:bg-white/[0.04]">
                 Draft · not sent
               </span>
             </div>
             <p className="mt-2.5 text-[11px] leading-relaxed text-foreground/90">
               &ldquo;Congrats on growing past spreadsheets—most teams hit that wall around 8 people. Happy to share a lightweight setup checklist if useful.&rdquo;
             </p>
-            <div className="mt-2.5 flex items-center justify-between text-[10px] text-muted-foreground">
+            <div className="mt-2.5 flex items-center justify-between text-[10px] text-foreground/65">
               <span>Review &amp; send from your account</span>
               <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-background/70 px-2.5 py-0.5 font-medium text-foreground dark:border-white/12 dark:bg-white/[0.05]">
                 <Copy className="size-2.5" aria-hidden="true" /> Copy
@@ -251,18 +251,18 @@ export function StageBusinessPreview() {
           <Globe className="size-3.5 text-brand-ink" aria-hidden="true" />
           <span>northstarcrm.io</span>
         </div>
-        <span className="font-mono text-[10px] text-muted-foreground">Business profile · Extracted</span>
+        <span className="font-mono text-[10px] text-foreground/65">Business profile · Extracted</span>
       </div>
       <div className="space-y-4 p-4 sm:p-5">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Summary</p>
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground/65">Summary</p>
           <p className="mt-1 text-xs leading-5 text-foreground/90">
             Lightweight CRM for 5–25 person B2B teams replacing spreadsheets without enterprise setup overhead.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-xl border border-border/70 bg-background/55 p-3 dark:border-white/10 dark:bg-white/[0.025]">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Buyer roles</p>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground/65">Buyer roles</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {["Founder", "Head of Ops", "Sales Lead"].map((role) => (
                 <span key={role} className="rounded-full border border-border/60 bg-background/70 px-2.5 py-0.5 text-[11px] font-medium dark:border-white/10 dark:bg-white/[0.04]">
@@ -272,15 +272,15 @@ export function StageBusinessPreview() {
             </div>
           </div>
           <div className="rounded-xl border border-border/70 bg-background/55 p-3 dark:border-white/10 dark:bg-white/[0.025]">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Pain points</p>
-            <ul className="mt-1.5 space-y-1 text-[11px] text-muted-foreground">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground/65">Pain points</p>
+            <ul className="mt-1.5 space-y-1 text-[11px] text-foreground/65">
               <li>• Outgrowing shared spreadsheets</li>
               <li>• Heavy enterprise CRM onboarding</li>
             </ul>
           </div>
         </div>
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Buying-intent phrases</p>
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground/65">Buying-intent phrases</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {["alternative to HubSpot", "simple CRM for small team", "outgrown spreadsheets"].map((phrase) => (
               <span key={phrase} className="rounded-full border border-primary/30 bg-primary/12 px-2.5 py-0.5 font-mono text-[10px] text-brand-ink">
@@ -309,7 +309,7 @@ export function StageDiscoveryPreview() {
           <Search className="size-3.5 text-brand-ink" aria-hidden="true" />
           <span>Buyer-style search run</span>
         </div>
-        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-foreground/65">
           <Clock className="size-3" aria-hidden="true" /> Last 30 days
         </span>
       </div>
@@ -323,14 +323,14 @@ export function StageDiscoveryPreview() {
             >
               <PlatformIcon platform={item.platform} />
               <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground/90">{item.q}</span>
-              <span className="shrink-0 rounded-full border border-border/70 bg-background/60 px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
+              <span className="shrink-0 rounded-full border border-border/70 bg-background/60 px-2.5 py-0.5 font-mono text-[10px] text-foreground/65 dark:border-white/10 dark:bg-white/[0.04]">
                 {item.hits}
               </span>
             </RevealBlock>
           </div>
         ))}
       </div>
-      <div className="border-t border-border/60 bg-background/35 px-4 py-2.5 text-[11px] text-muted-foreground dark:border-white/10 dark:bg-white/[0.02]">
+      <div className="border-t border-border/60 bg-background/35 px-4 py-2.5 text-[11px] text-foreground/65 dark:border-white/10 dark:bg-white/[0.02]">
         Deep Search can also inspect additional public results via a connected browser.
       </div>
     </div>
@@ -354,18 +354,18 @@ export function StageQualifyPreview() {
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border border-border/70 bg-background/55 p-2.5 dark:border-white/10 dark:bg-white/[0.025]">
             <p className="font-mono text-sm font-semibold text-brand-ink">94</p>
-            <p className="text-[10px] text-muted-foreground">Intent score</p>
+            <p className="text-[10px] text-foreground/65">Intent score</p>
           </div>
           <div className="rounded-xl border border-border/70 bg-background/55 p-2.5 dark:border-white/10 dark:bg-white/[0.025]">
             <p className="font-mono text-sm font-semibold">91</p>
-            <p className="text-[10px] text-muted-foreground">Fit score</p>
+            <p className="text-[10px] text-foreground/65">Fit score</p>
           </div>
           <div className="rounded-xl border border-border/70 bg-background/55 p-2.5 dark:border-white/10 dark:bg-white/[0.025]">
             <p className="font-mono text-sm font-semibold">4h</p>
-            <p className="text-[10px] text-muted-foreground">Recency</p>
+            <p className="text-[10px] text-foreground/65">Recency</p>
           </div>
         </div>
-        <div className="space-y-1.5 text-[11px] text-muted-foreground">
+        <div className="space-y-1.5 text-[11px] text-foreground/65">
           <p className="font-medium text-foreground">Why it matched</p>
           <p className="flex items-center gap-1.5">
             <Check className="size-3.5 shrink-0 text-brand-ink" aria-hidden="true" />
@@ -405,7 +405,7 @@ export function StageOutreachPreview({ layoutPrefix = "stage" }: { layoutPrefix?
                 onClick={() => setChannel(tab)}
                 className={cn(
                   "relative z-10 rounded-full px-3 py-1 font-medium capitalize transition-colors duration-150",
-                  active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  active ? "text-primary-foreground" : "text-foreground/65 hover:text-foreground"
                 )}
               >
                 {active && (
@@ -420,7 +420,7 @@ export function StageOutreachPreview({ layoutPrefix = "stage" }: { layoutPrefix?
             );
           })}
         </div>
-        <span className="font-mono text-[10px] text-muted-foreground">Draft · not sent</span>
+        <span className="font-mono text-[10px] text-foreground/65">Draft · not sent</span>
       </div>
       <div className="space-y-3 p-4 sm:p-5">
         <AnimatePresence initial={false}>
@@ -437,7 +437,7 @@ export function StageOutreachPreview({ layoutPrefix = "stage" }: { layoutPrefix?
                   <Mail className="size-3.5 text-chart-4" aria-hidden="true" />
                   maya@oakridgeops.com
                 </span>
-                <span className="text-[10px] text-muted-foreground">Public profile</span>
+                <span className="text-[10px] text-foreground/65">Public profile</span>
               </div>
             </motion.div>
           )}
@@ -456,7 +456,7 @@ export function StageOutreachPreview({ layoutPrefix = "stage" }: { layoutPrefix?
           </motion.div>
         </AnimatePresence>
 
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+        <div className="flex items-center justify-between text-[11px] text-foreground/65">
           <span>You review, edit, and send yourself</span>
           <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-background/70 px-3 py-1 font-medium text-foreground dark:border-white/12 dark:bg-white/[0.04]">
             <Copy className="size-3" aria-hidden="true" /> Copy draft
@@ -502,7 +502,7 @@ export function ProductShowcaseInteractive() {
               <div className="flex items-center gap-3">
                 <span className={cn(
                   "font-mono text-xs transition-colors",
-                  isActive ? "font-semibold text-brand-ink" : "text-muted-foreground"
+                  isActive ? "font-semibold text-brand-ink" : "text-foreground/65"
                 )}>
                   0{idx + 1}
                 </span>
@@ -521,7 +521,7 @@ export function ProductShowcaseInteractive() {
                   >
                     <div className="mt-2.5 pl-7">
                       <p className="text-sm font-medium text-foreground">{tab.headline}</p>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{tab.benefit}</p>
+                      <p className="mt-1 text-xs leading-5 text-foreground/65">{tab.benefit}</p>
                     </div>
                   </motion.div>
                 )}
@@ -534,7 +534,7 @@ export function ProductShowcaseInteractive() {
       <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card/45 p-3 backdrop-blur-xl sm:p-5 dark:border-white/12 dark:bg-white/[0.02]">
         <div aria-hidden="true" className="brand-aura-center pointer-events-none absolute inset-x-0 top-0 h-44 opacity-60" />
 
-        <div className="relative mb-3 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+        <div className="relative mb-3 flex items-center justify-between px-1 text-[11px] text-foreground/65">
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground/85">
             <Sparkles className="size-3.5 text-brand-ink" aria-hidden="true" />
             {current.label}

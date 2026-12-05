@@ -17,26 +17,53 @@ import {
  * web_search(query, site?) — free provider chain:
  *   Tavily (if TAVILY_API_KEY) → DuckDuckGo HTML → SearXNG (if SEARXNG_URL).
  * The next provider is tried only when the previous one fails or returns nothing.
+ * Accepts a single domain/path or up to 5 domains so one call can span multiple sites.
  */
-export function webSearch(ctx: ToolContext, query: string, site?: string | null): Promise<SourceResult[]> {
-  const cleanSite = site?.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "") || null;
-  const q = cleanSite ? `${query} site:${cleanSite}` : query;
-  const evergreen = !!ctx.evergreen;
+export function webSearch(ctx: ToolContext, query: string, site?: string | string[] | null): Promise<SourceResult[]> {
+  const rawSites = Array.isArray(site) ? site : site ? [site] : [];
+  const domains = [...new Set(
+    rawSites
+      .map((s) => s.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase())
+      .filter(Boolean)
+  )].slice(0, 5);
+  const hasPathFilter = domains.some((d) => d.includes("/"));
+  const cleanQuery = query.trim();
+  const explicitSiteInQuery = /\bsite:/i.test(cleanQuery);
 
-  return cached(ctx, `web_search:${evergreen ? "all" : "month"}:${q.toLowerCase()}`, [], async () => {
+  const engineQuery = domains.length
+    ? domains.length === 1
+      ? `${cleanQuery} site:${domains[0]}`
+      : `${cleanQuery} (${domains.map((d) => `site:${d}`).join(" OR ")})`
+    : explicitSiteInQuery
+      ? cleanQuery
+      : `${cleanQuery} -site:reddit.com -site:news.ycombinator.com`;
+
+  const tavilyQuery = hasPathFilter ? engineQuery : cleanQuery;
+  const includeDomains = !hasPathFilter && domains.length > 0 ? domains : undefined;
+  const excludeDomains = !hasPathFilter && domains.length === 0 && !explicitSiteInQuery
+    ? ["reddit.com", "news.ycombinator.com"]
+    : undefined;
+
+  const evergreen = !!ctx.evergreen;
+  const cacheKey = `web_search:${evergreen ? "all" : "month"}:${domains.join(",")}:${cleanQuery.toLowerCase()}`;
+
+  return cached(ctx, cacheKey, [], async () => {
     if (ctx.webSearches >= ctx.maxWebSearches) {
-      log("web_search", `budget of ${ctx.maxWebSearches} searches reached, skipping "${q}"`);
+      log("web_search", `budget of ${ctx.maxWebSearches} searches reached, skipping "${engineQuery}"`);
       return [];
     }
     ctx.webSearches++;
 
     const providers: [string, () => Promise<SourceResult[]>][] = [];
-    if (process.env.TAVILY_API_KEY) providers.push(["tavily", () => tavily(q, evergreen, ctx.signal)]);
-    providers.push(["duckduckgo", () => duckduckgo(q, evergreen, ctx.signal)]);
-    if (process.env.SEARXNG_URL) providers.push(["searxng", () => searxng(q, evergreen, ctx.signal)]);
+    if (process.env.TAVILY_API_KEY) {
+      providers.push(["tavily", () => tavily(tavilyQuery, evergreen, ctx.signal, includeDomains, excludeDomains)]);
+    }
+    providers.push(["duckduckgo", () => duckduckgo(engineQuery, evergreen, ctx.signal)]);
+    if (process.env.SEARXNG_URL) providers.push(["searxng", () => searxng(engineQuery, evergreen, ctx.signal)]);
 
     for (const [name, run] of providers) {
       try {
+        if (name === "tavily" && ctx.cost) ctx.cost.tavilyCredits += 1;
         const results = await run();
         if (results.length) return results;
       } catch (err) {
@@ -58,7 +85,13 @@ function toResult(url: string, title: string, text: string, postedAt?: string | 
   };
 }
 
-async function tavily(query: string, evergreen: boolean, signal?: AbortSignal): Promise<SourceResult[]> {
+async function tavily(
+  query: string,
+  evergreen: boolean,
+  signal?: AbortSignal,
+  includeDomains?: string[],
+  excludeDomains?: string[]
+): Promise<SourceResult[]> {
   const data = await getJson<{ results?: { url: string; title: string; content: string; published_date?: string }[] }>(
     "https://api.tavily.com/search",
     {
@@ -70,6 +103,8 @@ async function tavily(query: string, evergreen: boolean, signal?: AbortSignal): 
         max_results: 10,
         search_depth: "basic",
         ...(evergreen ? {} : { time_range: "month" }),
+        ...(includeDomains?.length ? { include_domains: includeDomains } : {}),
+        ...(excludeDomains?.length ? { exclude_domains: excludeDomains } : {}),
       }),
     }
   );

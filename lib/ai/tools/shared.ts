@@ -12,6 +12,19 @@ export type SourceResult = {
   postedAt?: string;
 };
 
+/** Per-run cost accumulator: token usage + paid API credits consumed. */
+export type RunCost = {
+  kimiCalls: number;
+  kimiTokensIn: number;
+  kimiTokensOut: number;
+  tavilyCredits: number;
+  hunterCredits: number;
+};
+
+export function createRunCost(): RunCost {
+  return { kimiCalls: 0, kimiTokensIn: 0, kimiTokensOut: 0, tavilyCredits: 0, hunterCredits: 0 };
+}
+
 /** Per-run state shared by all tools: cache, budgets and the run's abort signal. */
 export type ToolContext = {
   signal?: AbortSignal;
@@ -19,11 +32,24 @@ export type ToolContext = {
   cache: Map<string, Promise<unknown>>;
   webSearches: number;
   maxWebSearches: number;
+  redditWebFallbacks: number;
+  maxRedditWebFallbacks: number;
   evergreen?: boolean;
+  /** Mutable per-run cost accumulator shared with the agent. */
+  cost?: RunCost;
 };
 
-export function createToolContext(signal?: AbortSignal, maxWebSearches = 12, evergreen = false): ToolContext {
-  return { signal, cache: new Map(), webSearches: 0, maxWebSearches, evergreen };
+export function createToolContext(signal?: AbortSignal, maxWebSearches = 12, evergreen = false, cost?: RunCost): ToolContext {
+  return {
+    signal,
+    cache: new Map(),
+    webSearches: 0,
+    maxWebSearches,
+    redditWebFallbacks: 0,
+    maxRedditWebFallbacks: 2,
+    evergreen,
+    cost,
+  };
 }
 
 export const BROWSER_UA =

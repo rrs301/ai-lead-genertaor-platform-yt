@@ -13,6 +13,7 @@ import {
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Settings,
   Users,
 } from "lucide-react";
@@ -38,6 +39,10 @@ const workspaceNav = [
   { href: "/leads", label: "Leads", icon: Users },
   { href: "/inbox", label: "Outreach inbox", icon: Inbox },
   { href: "/schedules", label: "Schedules", icon: CalendarClock },
+];
+
+const connectionsNav = [
+  { href: "/apps", label: "Connected apps", icon: Plug },
 ];
 
 const accountNav = [
@@ -112,7 +117,7 @@ export function AppSidebar({
         aria-label="Main navigation"
         className="flex flex-wrap items-center gap-1 border-b border-border px-4 py-3 text-sm sm:px-6 md:hidden"
       >
-        {accountNav.map(({ href, label }) => (
+        {[...connectionsNav, ...accountNav].map(({ href, label }) => (
           <Link
             key={href}
             href={href}
@@ -176,6 +181,18 @@ export function AppSidebar({
         </p>
         <nav aria-label="Workspace" className="flex flex-col gap-0.5">
           {workspaceNav.map(({ href, label, icon }) => navLink(href, label, icon))}
+        </nav>
+
+        <p
+          className={cn(
+            "mt-6 mb-1.5 px-3 text-[11px] font-medium tracking-[0.14em] text-ink-tertiary uppercase",
+            collapsed && "sr-only"
+          )}
+        >
+          Connections
+        </p>
+        <nav aria-label="Connections" className="flex flex-col gap-0.5">
+          {connectionsNav.map(({ href, label, icon }) => navLink(href, label, icon))}
         </nav>
 
         <p

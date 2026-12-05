@@ -150,7 +150,7 @@ async function syncToGoogleSheets(
 ) {
   const spreadsheetId = integration.config?.spreadsheetId?.trim();
   if (!spreadsheetId) {
-    throw new Error("Select or create a Google Sheet in Settings → Integrations first.");
+    throw new Error("Select or create a Google Sheet in Connected apps first.");
   }
   const sheetName = integration.config?.sheetName?.trim() || "Sheet1";
 
@@ -213,7 +213,7 @@ async function syncToNotion(
 ) {
   const databaseId = integration.config?.databaseId?.trim();
   if (!databaseId) {
-    throw new Error("Select a Notion database in Settings → Integrations first.");
+    throw new Error("Select a Notion database in Connected apps first.");
   }
 
   const displayName = leadDisplayName(lead);
@@ -282,7 +282,7 @@ async function syncToSlack(
 ) {
   const channelId = integration.config?.channelId?.trim();
   if (!channelId) {
-    throw new Error("Select a Slack channel in Settings → Integrations first.");
+    throw new Error("Select a Slack channel in Connected apps first.");
   }
 
   const displayName = leadDisplayName(lead);
@@ -375,7 +375,7 @@ export async function syncLeadToProvider(
 
   const integration = await getUserIntegration(userId, provider);
   if (!integration || integration.status !== "connected") {
-    throw new Error(`Connect ${provider} in Settings → Integrations first.`);
+    throw new Error(`Connect ${provider} in Connected apps first.`);
   }
 
   if (options?.skipIfAlreadySynced) {

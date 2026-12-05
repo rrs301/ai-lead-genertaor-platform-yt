@@ -57,10 +57,8 @@ export async function expireStaleLeadRuns(
 }
 
 export async function getUsage(userId: number, connection: typeof db | PlanTransaction = db, now = new Date()): Promise<Usage> {
-  const start = new Date(now);
-  start.setUTCHours(0, 0, 0, 0);
-  const reset = new Date(start);
-  reset.setUTCDate(reset.getUTCDate() + 1);
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const reset = new Date(start.getTime() + 24 * 60 * 60 * 1000);
   await expireStaleLeadRuns(eq(leadRuns.userId, userId), connection, now);
   const [result] = await connection.select({
     plan: users.plan,

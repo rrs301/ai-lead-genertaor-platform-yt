@@ -16,7 +16,7 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 | 9 | CloudHike Cloud Computer | `COMPUTERS_API_URL`, `COMPUTERS_API_KEY` | Optional | **Deep search** only runs the public-web phase |
 | 10 | CloudHike Jobs | `JOBS_API_URL`, `JOBS_API_KEY`, `APP_URL` | Production only | Schedules don't run on their own; runs stay in-process |
 | 11 | Bachs subscriptions | `BACHS_API_KEY`, `BACHS_PRO_MONTHLY_PRODUCT_ID`, `BACHS_PRO_YEARLY_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging for Pro | Checkout and subscription access are unavailable |
-| 12 | Composio | `COMPOSIO_API_KEY` (+ optional `COMPOSIO_WEBHOOK_SECRET`, `COMPOSIO_AUTH_CONFIG_*`) | Optional | Settings → Integrations (HubSpot, Google Sheets, Notion, Slack, Gmail drafts) is unavailable |
+| 12 | Composio | `COMPOSIO_API_KEY` (+ optional `COMPOSIO_WEBHOOK_SECRET`, `COMPOSIO_AUTH_CONFIG_*`) | Optional | Connected apps (`/apps`: HubSpot, Google Sheets, Notion, Slack, Gmail drafts) is unavailable |
 
 > **Security:** every key below is server-only. Put them in `.env.local` (already git-ignored).
 > Never prefix them with `NEXT_PUBLIC_`, never commit them, never paste them into client code.
@@ -236,7 +236,7 @@ Bachs handles checkout and recurring billing. Flowmuse grants Pro only after a s
 
    ```bash
    bachs listen --forward-to localhost:3000/api/webhooks/bachs \
-     --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted
+     --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed
    ```
 
    Copy the CLI's `whsec_...` secret to `BACHS_WEBHOOK_SECRET` and restart the app.
@@ -249,7 +249,7 @@ Before enabling live charges, confirm Flowmuse's public-source lead discovery an
 
 ## Step 13: Composio integrations (optional)
 
-Composio powers **Settings → Integrations** (HubSpot, Google Sheets, Notion, Slack alerts, and saving cold-email drafts directly to Gmail) using Managed OAuth.
+Composio powers **Connected apps** (`/apps`: HubSpot, Google Sheets, Notion, Slack alerts, and saving cold-email drafts directly to Gmail) using Managed OAuth.
 
 1. Create a project at <https://app.composio.dev> and copy your API key into `.env.local`:
    ```env

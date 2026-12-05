@@ -40,7 +40,7 @@ export async function kimiLookJson<S extends z.ZodType>(
   system: string,
   text: string,
   image: { image: string; mime: string } | null,
-  { signal }: { signal?: AbortSignal } = {}
+  { signal, cost }: { signal?: AbortSignal; cost?: import("@/lib/ai/tools/shared").RunCost } = {}
 ): Promise<z.infer<S> | null> {
   const { model, reasoningEffort } = kimiConfig();
   const withImage = !!image && visionEnabled();
@@ -55,10 +55,15 @@ export async function kimiLookJson<S extends z.ZodType>(
   if (isK3(model)) params.reasoning_effort = reasoningEffort;
   try {
     const res = await kimi().chat.completions.create(params, { signal });
+    if (cost) {
+      cost.kimiCalls += 1;
+      cost.kimiTokensIn += res.usage?.prompt_tokens ?? 0;
+      cost.kimiTokensOut += res.usage?.completion_tokens ?? 0;
+    }
     const parsed = schema.safeParse(extractJson(res.choices[0]?.message?.content ?? ""));
     return parsed.success ? parsed.data : null;
   } catch (err) {
-    if (withImage && handleVisionError(err)) return kimiLookJson(schema, system, text, null, { signal });
+    if (withImage && handleVisionError(err)) return kimiLookJson(schema, system, text, null, { signal, cost });
     throw err;
   }
 }
