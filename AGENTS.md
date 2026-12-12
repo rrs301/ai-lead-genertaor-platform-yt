@@ -7,3 +7,39 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Production Safety Rules
+
+These repository-wide rules are mandatory for every AI agent and contributor. Read and follow them before inspecting or changing application code. The app is a live SaaS deployed on Vercel.
+
+### Never
+
+- Make feature or bug-fix changes directly on `main`.
+- Push unreviewed changes to production or merge into `main` without the user's explicit approval.
+- Run `vercel --prod` without the user's explicit approval.
+- Modify production environment variables without the user's explicit approval.
+- Run destructive database migrations without the user's explicit approval.
+- Remove existing functionality while implementing a change unless the user explicitly asks for its removal.
+- Treat a successful build as proof that the application works correctly.
+- Expose secrets in logs, source code, commits, or responses.
+
+### Required workflow for each requested code change
+
+1. Inspect the Git status and project structure. Preserve unrelated and pre-existing working-tree changes.
+2. Work on a separate, task-specific feature or bug-fix branch. If currently on `main`, create the branch before editing.
+3. Implement the requested change without removing existing functionality.
+4. Run linting, type checks, and relevant tests.
+5. Check for regressions in existing functionality; exercise the affected flow when practical. A successful build alone is insufficient.
+6. Commit only the changes made for this task, with a descriptive commit message. Do not stage or commit unrelated user changes.
+7. Push the task branch to GitHub and allow Vercel to create a Preview Deployment.
+8. Report the Preview URL and verify the deployed behavior when a preview is available.
+9. Report remaining issues and provide a rollback plan for changes that affect deployed behavior or data.
+10. Wait for the user's explicit approval before merging into `main` or releasing to production.
+
+### Database migration changes
+
+Before running any migration, explain its data and availability risks and propose a backward-compatible strategy. Do not run a destructive migration without explicit approval. Prefer additive, expand-and-contract migrations, verify the target database and branch, and preserve a rollback or recovery path.
+
+### Production releases
+
+Only explicitly approved changes may enter `main`. Production deployments must be traceable to reviewed commits. Verify deployment health after an approved release and retain a rollback plan. Never change production configuration or deploy to production without the user's explicit approval.
