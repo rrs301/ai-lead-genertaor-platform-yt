@@ -32,7 +32,11 @@
 .site *::after { box-sizing: border-box; }
 .container { width: min(1160px, calc(100% - 48px)); margin-inline: auto; }
 
-/* ---------- Header ---------- */
+/* ---------- Announcement bar + Header ---------- */
+.announceBar { position: relative; z-index: 21; display: flex; align-items: center; justify-content: center; gap: 10px; border-bottom: 1px solid rgba(255,255,255,.08); background: #0a0a0a; padding: 9px 16px; color: #c8c8c8; font-size: 12px; font-weight: 500; text-align: center; }
+.announceBar p { margin: 0; }
+.announceBar a { color: var(--lime-text); font-weight: 600; text-decoration: none; }
+.announceBar a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .header { position: sticky; z-index: 20; top: 0; border-bottom: 1px solid rgba(255,255,255,.07); background: rgba(5,5,5,.78); backdrop-filter: saturate(160%) blur(16px); -webkit-backdrop-filter: saturate(160%) blur(16px); }
 .nav { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 28px; }
 .wordmark { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-family: var(--font-space), sans-serif; font-size: 20px; font-weight: 600; letter-spacing: -.04em; text-decoration: none; }
@@ -53,7 +57,7 @@
 .button:focus-visible, .secondaryButton:focus-visible, .ghostButton:focus-visible, .navLinks a:focus-visible, .footer a:focus-visible, .draftActions button:focus-visible, .detailMeta a:focus-visible, .faqItem summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 
 /* ---------- Hero ---------- */
-.hero { position: relative; isolation: isolate; padding: 92px 0 40px; text-align: center; }
+.hero { position: relative; isolation: isolate; padding: 74px 0 36px; text-align: center; }
 .hero::before { position: absolute; z-index: -1; top: -320px; left: 50%; width: 900px; height: 560px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(ellipse at center, rgba(255,255,255,.075) 0%, transparent 65%); content: ""; pointer-events: none; }
 .heroGrid { position: absolute; z-index: -1; inset: 0 0 6%; opacity: .5; background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px); background-size: 64px 64px; -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 72%); mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 72%); animation: gridDrift 34s linear infinite; }
 .heroContent { display: flex; align-items: center; flex-direction: column; }
@@ -61,12 +65,21 @@
 .pulseDot { position: relative; display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--lime); }
 .pulseDot::after { position: absolute; inset: -4px; border: 1px solid rgba(198,244,50,.58); border-radius: inherit; content: ""; animation: pulse 2s ease-out infinite; }
 .heroTitle, .heading, .sourcesTitle { background: linear-gradient(180deg, #ffffff 0%, #b8b8b8 100%); background-clip: text; color: transparent; font-family: var(--font-space), var(--font-geist), sans-serif; font-weight: 600; letter-spacing: -.035em; text-wrap: balance; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-.heroTitle { max-width: 920px; margin: 28px auto 0; font-size: clamp(42px, 6vw, 74px); line-height: 1.04; animation: fadeUp .65s .08s both; }
+.heroTitle { max-width: 920px; margin: 22px auto 0; font-size: clamp(42px, 6vw, 74px); line-height: 1.04; animation: fadeUp .65s .08s both; }
 .heroTitle span { background: none; color: var(--lime-text); -webkit-text-fill-color: var(--lime-text); }
 .heroLead { max-width: 640px; margin: 24px auto 0; color: var(--muted); font-size: 17.5px; line-height: 1.7; text-wrap: balance; animation: fadeUp .65s .18s both; }
-.heroActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; margin-top: 34px; }
+.heroActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; margin-top: 30px; }
 .heroActions .button, .heroActions .secondaryButton { min-height: 48px; padding-inline: 26px; font-size: 14px; }
-.heroNote { margin: 20px 0 0; color: var(--faint); font-size: 12.5px; }
+/* Joined CTA segment (Apollo-style): one pill container, two actions inside. */
+.segmentedCta { gap: 4px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: rgba(255,255,255,.04); padding: 4px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 14px 36px -16px rgba(0,0,0,.75); }
+.segmentedCta .button { box-shadow: inset 0 1px 0 rgba(255,255,255,.45); }
+.segmentedCta .secondaryButton { border-color: transparent; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.segmentedCta .secondaryButton:hover { background: rgba(255,255,255,.07); }
+.heroNote { display: inline-flex; align-items: center; gap: 8px; margin: 22px 0 0; border: 1px solid rgba(255,255,255,.09); border-radius: 999px; background: rgba(255,255,255,.03); padding: 7px 15px; color: #a3a3a3; font-size: 12px; font-weight: 500; }
+.heroNote::before { color: var(--lime-text); font-weight: 700; content: "✓"; }
+.sourceRow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 14px; margin: 20px 0 0; color: var(--faint); font-size: 10.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.sourceRow span { display: inline-flex; align-items: center; gap: 14px; }
+.sourceRow span + span::before { width: 3px; height: 3px; border-radius: 50%; background: var(--lime); opacity: .7; content: ""; }
 .enterOne { animation: fadeUp .55s both; }.enterTwo { animation: fadeUp .65s .07s both; }.enterThree { animation: fadeUp .65s .15s both; }.enterFour { animation: fadeUp .65s .23s both; }.enterFive { animation: fadeUp .65s .31s both; }
 
 /* ---------- Product showcase ---------- */
@@ -79,6 +92,11 @@
 .runTitle .pulseDot { width: 6px; height: 6px; flex-basis: 6px; }
 .separator { color: #525252; }
 .sampleTag { display: inline-flex; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 3px 10px; color: var(--faint); font-size: 10px; font-weight: 500; letter-spacing: .03em; }
+.windowDots { display: inline-flex; flex: 0 0 auto; gap: 7px; margin-right: 2px; }
+.windowDots span { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.16); }
+.windowDots span:first-child { background: rgba(198,244,50,.8); }
+.topbarRight { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.urlPill { border: 1px solid rgba(255,255,255,.09); border-radius: 7px; background: rgba(255,255,255,.04); padding: 4px 11px; color: var(--faint); font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 10px; letter-spacing: -.01em; }
 .productBody { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(0, 1.2fr); }
 .leadList { border-right: 1px solid var(--line); }
 .leadRow { border-bottom: 1px solid var(--line); padding: 20px 21px; animation: rowIn .52s both; transition: background .18s ease; }
@@ -144,12 +162,21 @@
 .sectionIntro .label::before, .plansHeading .label::before { width: 18px; height: 1px; background: var(--lime); content: ""; }
 .heading { margin: 14px 0 0; font-size: clamp(30px, 4vw, 44px); line-height: 1.12; }
 .sectionLead { max-width: 640px; margin: 18px 0 0; color: var(--muted); font-size: 15.5px; line-height: 1.75; }
-.intentGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
-.intentCard, .contextCard, .planCard { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, #111111 0%, var(--surface-2) 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); padding: 25px; transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease; }
-.intentCard:hover, .contextCard:hover, .planCard:hover { transform: translateY(-4px); border-color: rgba(198,244,50,.3); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 22px 44px -16px rgba(0,0,0,.65); }
+/* Interactive signal showcase (tabbed, competitor-style). */
+.signalShowcase { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; margin-top: 40px; align-items: stretch; }
+.signalTabsList { display: grid; gap: 12px; align-content: start; }
+.signalTab { display: grid; gap: 9px; justify-items: start; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, #111111 0%, var(--surface-2) 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); padding: 20px; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: transform .2s ease, border-color .2s ease, background .2s ease, box-shadow .2s ease; }
+.signalTab:hover { transform: translateY(-2px); border-color: rgba(255,255,255,.2); }
+.signalTab:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.signalTabActive { border-color: rgba(198,244,50,.45); background: linear-gradient(180deg, #121212 0%, var(--surface-2) 100%); box-shadow: inset 3px 0 0 var(--lime), inset 0 1px 0 rgba(255,255,255,.08), 0 18px 40px -18px rgba(0,0,0,.7); }
+.signalPanel { display: flex; flex-direction: column; justify-content: center; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; background: linear-gradient(180deg, #111111 0%, var(--surface-2) 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 24px 56px -24px rgba(0,0,0,.65); padding: 30px; }
+.signalPanelMeta { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 11px; font-weight: 500; }
+.signalQuoteBig { margin: 18px 0 24px; font-family: var(--font-space), sans-serif; font-size: clamp(20px, 2.4vw, 27px); font-weight: 500; letter-spacing: -.02em; line-height: 1.4; color: #fff; text-wrap: balance; }
+.contextCard, .planCard { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, #111111 0%, var(--surface-2) 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); padding: 25px; transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease; }
+.contextCard:hover, .planCard:hover { transform: translateY(-4px); border-color: rgba(198,244,50,.3); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 22px 44px -16px rgba(0,0,0,.65); }
 .quotePill { display: inline-flex; border: 1px solid rgba(198,244,50,.2); border-radius: 999px; background: rgba(198,244,50,.07); padding: 4px 11px; color: #cfdf9e; font-size: 10.5px; font-weight: 500; }
-.intentCard h3 { margin: 19px 0 6px; font-family: var(--font-space), sans-serif; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
-.intentCard p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.signalTabTitle { font-family: var(--font-space), sans-serif; font-size: 16px; font-weight: 600; letter-spacing: -.015em; color: #fff; }
+.signalTabDetail { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
 .howSection, .contextSection, .plansSection { border-block: 1px solid var(--line); background: var(--section); }
 .stepsGrid { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; margin-top: 38px; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; background: var(--surface-2); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 24px 60px -28px rgba(0,0,0,.7); }
 .step { min-height: 150px; padding: 26px; transition: background .2s ease; }
@@ -172,7 +199,9 @@
 .contextGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 38px; }
 .contextCard h3 { margin: 0 0 17px; font-family: var(--font-space), sans-serif; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
 .contextCard ul { display: grid; gap: 13px; margin: 0; padding: 0; list-style: none; }
-.contextCard li { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.contextCard li { position: relative; border-top: 1px solid var(--line); padding: 12px 0 0 24px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.contextCard li::before { position: absolute; top: 13px; left: 2px; color: var(--lime-text); font-weight: 700; content: "✓"; }
+.contextCardNegative li::before { color: var(--faint); font-weight: 500; content: "×"; }
 .workspaceSection { display: grid; grid-template-columns: 1fr .85fr; align-items: center; gap: 80px; }
 .audienceList { border-top: 1px solid rgba(255,255,255,.1); }
 .audienceRow { display: grid; grid-template-columns: 130px 1fr; gap: 18px; align-items: baseline; border-bottom: 1px solid var(--line); padding: 17px 0; transition: padding-left .2s ease; }
@@ -271,6 +300,7 @@
   .leadRow { padding-inline: 15px; }
   .leadDetail { padding-inline: 16px; }
   .evidenceSection, .workspaceSection, .faqInner { grid-template-columns: 1fr; gap: 34px; }
+  .signalShowcase { grid-template-columns: 1fr; }
   .evidenceSection { padding-top: 90px; }
   .footerLinks { grid-template-columns: repeat(3, 1fr); row-gap: 32px; }
   .statsGrid { grid-template-columns: repeat(2, 1fr); }
@@ -297,11 +327,14 @@
   .heroNote { margin-top: 16px; }
   .heroActions { gap: 8px; }
   .heroActions > a { flex: 1; }
+  .segmentedCta { width: 100%; }
+  .announceBar { font-size: 11px; padding-inline: 12px; }
   .productSection { padding-bottom: 70px; }
   .productFrame { border-radius: 16px; }
   .productTopbar { min-height: 52px; padding-inline: 12px; }
   .runTitle { gap: 6px; font-size: 10px; }
   .sampleTag { font-size: 9px; }
+  .urlPill { display: none; }
   .productBody { grid-template-columns: 1fr; }
   .leadList { border-right: 0; border-bottom: 1px solid var(--line); }
   .leadRow { padding: 13px 14px; }
@@ -317,10 +350,12 @@
   .sourceNote { grid-column: auto; line-height: 1.6; }
   .section { padding-block: 76px; }
   .heading { font-size: clamp(30px, 8vw, 38px); }
-  .intentGrid, .contextGrid, .plansGrid { grid-template-columns: 1fr; gap: 10px; }
+  .contextGrid, .plansGrid { grid-template-columns: 1fr; gap: 10px; }
   .plansHeading { align-items: flex-start; flex-direction: column; gap: 17px; }
   .cadenceNote { margin-left: 0; text-align: left; }
-  .intentCard, .contextCard, .planCard { padding: 19px; }
+  .contextCard, .planCard { padding: 19px; }
+  .signalTab { padding: 16px; }
+  .signalPanel { padding: 20px; }
   .stepsGrid { grid-template-columns: repeat(2, 1fr); }
   .step { min-height: 120px; padding: 18px; }
   .step:nth-child(3) { border-left: 0; border-top: 1px solid var(--line); }
