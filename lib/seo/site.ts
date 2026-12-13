@@ -4,7 +4,8 @@ export const SITE_DESCRIPTION =
   "Flowmuse is an AI-powered customer discovery platform that helps businesses find potential customers through public conversations, qualify buyer intent, and prepare personalized outreach drafts for review.";
 export const SITE_TAGLINE = "AI-powered buyer-intent lead discovery";
 export const SITE_TWITTER = "@flowmuse";
-export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
+/** Public support address. Override with NEXT_PUBLIC_CONTACT_EMAIL if it changes. */
+export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "support@flowmuse.app";
 
 const rawSiteUrl =
   process.env.NEXT_PUBLIC_SITE_URL ||
