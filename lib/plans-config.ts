@@ -207,6 +207,17 @@ export const PLAN_CATALOG: Record<Plan, PlanDefinition> = {
   },
 };
 
+/**
+ * Deep search (public web + cloud-computer agent on connected social accounts)
+ * is paused for launch and shown as "Coming Soon" everywhere. The code, plan
+ * catalog entitlements (`features.deepSearch`), and billing settlement paths
+ * are kept intact — flip this to `true` to relaunch with no other changes.
+ */
+export const DEEP_SEARCH_ENABLED = false;
+
+export const DEEP_SEARCH_COMING_SOON_MESSAGE =
+  "Deep search is coming soon. Quick search is available now.";
+
 export const CREDIT_COSTS = {
   quick: 1,
   deep: 3,

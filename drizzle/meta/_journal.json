@@ -71,6 +71,27 @@
       "when": 1796372086702,
       "tag": "0009_quick_hannibal_king",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796645203437,
+      "tag": "0010_billing_and_credits",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796997615722,
+      "tag": "0011_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797142502862,
+      "tag": "0012_payment_lifecycle",
+      "breakpoints": true
     }
   ]
 }

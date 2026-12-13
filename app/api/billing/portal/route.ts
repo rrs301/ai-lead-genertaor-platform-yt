@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDbUser } from "@/lib/businesses";
 import { getBachs, isBachsHostedUrl, isSameOriginRequest } from "@/lib/billing/bachs";
+import { canManageWorkspaceBilling } from "@/lib/workspaces";
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   const user = await getDbUser();
   if (!user) return NextResponse.json({ error: "Please sign in to continue." }, { status: 401 });
+  if (!(await canManageWorkspaceBilling(user.id))) return NextResponse.json({ error: "Only the owner of the active workspace can manage billing." }, { status: 403 });
   if (!user.bachsCustomerId) {
     return NextResponse.json({ error: "No Bachs billing account is linked yet." }, { status: 409 });
   }

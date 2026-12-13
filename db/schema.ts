@@ -15,7 +15,19 @@ import {
 } from "drizzle-orm/pg-core";
 import type { TargetingPreferences } from "@/lib/targeting";
 
-export const userPlan = pgEnum("user_plan", ["free", "pro"]);
+export const userPlan = pgEnum("user_plan", ["free", "starter", "growth", "agency", "pro"]);
+
+export const subscriptionStateEnum = pgEnum("subscription_state", [
+  "free",
+  "trialing",
+  "active",
+  "past_due",
+  "payment_failed",
+  "canceling",
+  "canceled",
+  "expired",
+  "suspended",
+]);
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -26,15 +38,32 @@ export const users = pgTable("users", {
   image: text("image"),
   // "email" for email/password sign-up, "google" for Google sign-in.
   provider: text("provider").notNull().default("email"),
+  role: text("role").notNull().default("user"),
   plan: userPlan("plan").notNull().default("free"),
+  subscriptionState: subscriptionStateEnum("subscription_state").notNull().default("free"),
+  billingInterval: text("billing_interval"),
   planUpdatedAt: timestamp("plan_updated_at").defaultNow().notNull(),
   bachsCustomerId: text("bachs_customer_id"),
   bachsSubscriptionId: text("bachs_subscription_id"),
   bachsProductId: text("bachs_product_id"),
   bachsSubscriptionStatus: text("bachs_subscription_status"),
+  bachsCurrentPeriodStart: timestamp("bachs_current_period_start"),
   bachsCurrentPeriodEnd: timestamp("bachs_current_period_end"),
   bachsCancelAtPeriodEnd: boolean("bachs_cancel_at_period_end").notNull().default(false),
   bachsSubscriptionUpdatedAt: timestamp("bachs_subscription_updated_at"),
+  pastDueSince: timestamp("past_due_since"),
+  gracePeriodEndsAt: timestamp("grace_period_ends_at"),
+  suspendedAt: timestamp("suspended_at"),
+  suspendedReason: text("suspended_reason"),
+  legacyProMigratedAt: timestamp("legacy_pro_migrated_at"),
+  legacyProEntitlement: jsonb("legacy_pro_entitlement").$type<{
+    originalPlan: "pro";
+    mappedTo: "starter" | "growth" | "agency" | "pro";
+    cadence: "monthly" | "yearly" | null;
+    monthlyCreditsOverride: number;
+    maxLeadsOverride: number | null;
+    notes: string;
+  } | null>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   lastSignInAt: timestamp("last_sign_in_at").defaultNow().notNull(),
 }, (t) => [
@@ -42,12 +71,27 @@ export const users = pgTable("users", {
   uniqueIndex("users_bachs_subscription_id_unique").on(t.bachsSubscriptionId),
 ]);
 
-export const bachsWebhookEvents = pgTable("bachs_webhook_events", {
-  id: text("id").primaryKey(),
-  type: text("type").notNull(),
-  eventCreatedAt: timestamp("event_created_at").notNull(),
-  receivedAt: timestamp("received_at").defaultNow().notNull(),
-});
+export const bachsWebhookEvents = pgTable(
+  "bachs_webhook_events",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    eventCreatedAt: timestamp("event_created_at").notNull(),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+    processingStatus: text("processing_status").notNull().default("received"),
+    attempts: integer("attempts").notNull().default(1),
+    relatedCustomerId: text("related_customer_id"),
+    relatedSubscriptionId: text("related_subscription_id"),
+    relatedUserId: integer("related_user_id").references(() => users.id, { onDelete: "set null" }),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    errorMessage: text("error_message"),
+    completedAt: timestamp("completed_at"),
+  },
+  (t) => [
+    index("bachs_webhook_events_status_idx").on(t.processingStatus, t.receivedAt),
+    index("bachs_webhook_events_user_idx").on(t.relatedUserId),
+  ]
+);
 
 export const posts = pgTable("posts", {
   id: serial("id").primaryKey(),
@@ -56,6 +100,36 @@ export const posts = pgTable("posts", {
   authorId: integer("author_id").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const workspaces = pgTable("workspaces", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: integer("owner_user_id").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const workspaceMembers = pgTable("workspace_members", {
+  id: serial("id").primaryKey(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").notNull().default("owner"),
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+  invitedByUserId: integer("invited_by_user_id").references(() => users.id, { onDelete: "set null" }),
+}, (t) => [uniqueIndex("workspace_members_workspace_user_unique").on(t.workspaceId, t.userId), index("workspace_members_user_idx").on(t.userId), index("workspace_members_workspace_idx").on(t.workspaceId)]);
+
+export const workspaceInvitations = pgTable("workspace_invitations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role").notNull().default("member"),
+  tokenHash: text("token_hash").notNull().unique(),
+  invitedByUserId: integer("invited_by_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pending"),
+  expiresAt: timestamp("expires_at").notNull(),
+  acceptedAt: timestamp("accepted_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("workspace_invitations_workspace_status_idx").on(t.workspaceId, t.status), index("workspace_invitations_email_idx").on(t.email)]);
 
 export const businessStatus = pgEnum("business_status", ["pending", "scanning", "ready", "failed"]);
 export const productType = pgEnum("product_type", ["SaaS", "ecommerce", "agency", "app", "other"]);
@@ -215,6 +289,10 @@ export const leadRuns = pgTable(
     emailsFound: integer("emails_found").notNull().default(0),
     mode: leadRunMode("mode").notNull().default("quick"),
     evergreen: boolean("evergreen").notNull().default(false),
+    creditsReserved: integer("credits_reserved").notNull().default(0),
+    creditsConsumed: integer("credits_consumed").notNull().default(0),
+    priority: boolean("priority").notNull().default(false),
+    planAtRun: text("plan_at_run"),
     // Human-in-the-loop: the computer agent hit a login wall / CAPTCHA / 2FA and is waiting.
     needsHuman: boolean("needs_human").notNull().default(false),
     humanReason: text("human_reason"),
@@ -460,6 +538,408 @@ export const leadIntegrationSyncs = pgTable(
   ]
 );
 
+/* ---------- Billing, Subscriptions, Credits & Cost Ledger ---------- */
+
+export const subscriptionPlans = pgTable("subscription_plans", {
+  slug: text("slug").primaryKey(),
+  name: text("name").notNull(),
+  monthlyPriceCents: integer("monthly_price_cents").notNull(),
+  annualPriceCents: integer("annual_price_cents").notNull(),
+  monthlyCredits: integer("monthly_credits").notNull(),
+  maxLeadsPerSearch: integer("max_leads_per_search").notNull(),
+  maxBusinesses: integer("max_businesses").notNull(),
+  maxSeats: integer("max_seats").notNull(),
+  maxActiveSchedules: integer("max_active_schedules").notNull(),
+  features: jsonb("features").$type<Record<string, boolean | number | string>>().notNull().default({}),
+  bachsMonthlyProductId: text("bachs_monthly_product_id"),
+  bachsYearlyProductId: text("bachs_yearly_product_id"),
+  isActive: boolean("is_active").notNull().default(true),
+  updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+});
+
+export const billingCustomers = pgTable(
+  "billing_customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bachsCustomerId: text("bachs_customer_id").notNull().unique(),
+    email: text("email").notNull(),
+    name: text("name"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+  }
+);
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    planSlug: text("plan_slug").notNull(),
+    billingInterval: text("billing_interval").notNull().default("monthly"),
+    status: subscriptionStateEnum("status").notNull().default("active"),
+    providerStatus: text("provider_status").notNull(),
+    bachsSubscriptionId: text("bachs_subscription_id").notNull().unique(),
+    bachsCustomerId: text("bachs_customer_id").notNull(),
+    bachsProductId: text("bachs_product_id").notNull(),
+    priceCents: integer("price_cents"),
+    currency: text("currency").notNull().default("USD"),
+    currentPeriodStart: timestamp("current_period_start"),
+    currentPeriodEnd: timestamp("current_period_end"),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    canceledAt: timestamp("canceled_at"),
+    cancelReason: text("cancel_reason"),
+    pastDueSince: timestamp("past_due_since"),
+    gracePeriodEndsAt: timestamp("grace_period_ends_at"),
+    dunningStage: integer("dunning_stage").notNull().default(0),
+    lastDunningSentAt: timestamp("last_dunning_sent_at"),
+    lastEventCreatedAt: timestamp("last_event_created_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("subscriptions_user_status_idx").on(t.userId, t.status),
+    index("subscriptions_customer_idx").on(t.bachsCustomerId),
+  ]
+);
+
+export const checkoutSessions = pgTable(
+  "checkout_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bachsCheckoutId: text("bachs_checkout_id"),
+    idempotencyKey: text("idempotency_key").notNull().unique(),
+    kind: text("kind").notNull(), // "subscription" | "topup"
+    planSlug: text("plan_slug"),
+    billingInterval: text("billing_interval"),
+    bachsProductId: text("bachs_product_id").notNull(),
+    amountCents: integer("amount_cents"),
+    currency: text("currency").notNull().default("USD"),
+    status: text("status").notNull().default("created"), // lifecycle state, see lib/billing/payment-state.ts
+    /** Provider checkout status: open | completed | expired | cancelled. */
+    providerStatus: text("provider_status"),
+    /** Provider payment_status: paid | no_payment_required | failed | pending. */
+    paymentStatus: text("payment_status"),
+    /** Last time the server asked the provider for the real status. */
+    lastCheckedAt: timestamp("last_checked_at"),
+    /** Provider checkout expiry, when it reports one. */
+    expiresAt: timestamp("expires_at"),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    replacesSubscriptionId: text("replaces_subscription_id"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    completedAt: timestamp("completed_at"),
+  },
+  (t) => [
+    index("checkout_sessions_user_idx").on(t.userId, t.createdAt),
+    uniqueIndex("checkout_sessions_bachs_id_unique").on(t.bachsCheckoutId),
+  ]
+);
+
+/**
+ * Append-only audit trail of every payment/checkout state move. A unique
+ * dedupe key makes webhook retries safe: the same event cannot write twice.
+ */
+export const paymentStatusHistory = pgTable(
+  "payment_status_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entityType: text("entity_type").notNull(), // "checkout" | "payment"
+    entityId: text("entity_id").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    fromState: text("from_state"),
+    toState: text("to_state").notNull(),
+    source: text("source").notNull(), // "webhook" | "verification" | "checkout" | "reconcile" | "admin"
+    reason: text("reason"),
+    providerEventId: text("provider_event_id"),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("payment_status_history_entity_idx").on(t.entityType, t.entityId, t.createdAt),
+    index("payment_status_history_user_idx").on(t.userId, t.createdAt),
+  ]
+);
+
+export const paymentTransactions = pgTable(
+  "payment_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id").references(() => subscriptions.id, { onDelete: "set null" }),
+    bachsPaymentId: text("bachs_payment_id").unique(),
+    bachsCheckoutId: text("bachs_checkout_id"),
+    bachsInvoiceId: text("bachs_invoice_id"),
+    kind: text("kind").notNull(), // "subscription" | "renewal" | "topup" | "refund" | "chargeback"
+    status: text("status").notNull(), // "pending" | "succeeded" | "failed" | "refunded" | "partially_refunded" | "disputed" | "canceled"
+    amountCents: integer("amount_cents").notNull().default(0),
+    currency: text("currency").notNull().default("USD"),
+    billingReason: text("billing_reason"),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    attemptCount: integer("attempt_count").notNull().default(1),
+    nextRetryAt: timestamp("next_retry_at"),
+    paidAt: timestamp("paid_at"),
+    refundedAt: timestamp("refunded_at"),
+    disputedAt: timestamp("disputed_at"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("payment_transactions_user_created_idx").on(t.userId, t.createdAt),
+    index("payment_transactions_invoice_idx").on(t.bachsInvoiceId),
+    index("payment_transactions_status_idx").on(t.status, t.createdAt),
+  ]
+);
+
+export const topupPurchases = pgTable(
+  "topup_purchases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    paymentTransactionId: uuid("payment_transaction_id").references(() => paymentTransactions.id, { onDelete: "set null" }),
+    bachsPaymentId: text("bachs_payment_id").unique(),
+    bachsCheckoutId: text("bachs_checkout_id"),
+    creditsGranted: integer("credits_granted").notNull(),
+    creditsRemaining: integer("credits_remaining").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("USD"),
+    purchasedAt: timestamp("purchased_at").defaultNow().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    expiredProcessedAt: timestamp("expired_processed_at"),
+    status: text("status").notNull().default("active"), // "active" | "depleted" | "expired" | "refunded"
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("topup_purchases_user_expiry_idx").on(t.userId, t.status, t.expiresAt),
+  ]
+);
+
+export const trials = pgTable(
+  "trials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    normalizedEmailHash: text("normalized_email_hash").notNull(),
+    planSlug: text("plan_slug").notNull().default("growth"),
+    status: text("status").notNull().default("active"), // "active" | "expired" | "converted" | "revoked"
+    creditsGranted: integer("credits_granted").notNull().default(10),
+    creditsRemaining: integer("credits_remaining").notNull().default(10),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    endedAt: timestamp("ended_at"),
+    convertedAt: timestamp("converted_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("trials_status_expires_idx").on(t.status, t.expiresAt),
+    index("trials_email_hash_idx").on(t.normalizedEmailHash),
+  ]
+);
+
+export const trialClaims = pgTable("trial_claims", {
+  normalizedEmailHash: text("normalized_email_hash").primaryKey(),
+  firstUserId: integer("first_user_id"),
+  claimedAt: timestamp("claimed_at").defaultNow().notNull(),
+});
+
+export const creditBalances = pgTable("credit_balances", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  monthlyCreditsLimit: integer("monthly_credits_limit").notNull().default(3),
+  monthlyCreditsRemaining: integer("monthly_credits_remaining").notNull().default(3),
+  monthlyPeriodStart: timestamp("monthly_period_start").notNull(),
+  monthlyPeriodEnd: timestamp("monthly_period_end").notNull(),
+  trialCreditsRemaining: integer("trial_credits_remaining").notNull().default(0),
+  purchasedCreditsRemaining: integer("purchased_credits_remaining").notNull().default(0),
+  reservedCredits: integer("reserved_credits").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+});
+
+export type TopupAllocation = { topupId: string; amount: number };
+
+export const creditReservations = pgTable(
+  "credit_reservations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .unique()
+      .references(() => leadRuns.id, { onDelete: "cascade" }),
+    searchMode: leadRunMode("search_mode").notNull(),
+    creditsReserved: integer("credits_reserved").notNull(),
+    fromMonthly: integer("from_monthly").notNull().default(0),
+    fromTrial: integer("from_trial").notNull().default(0),
+    fromTopup: integer("from_topup").notNull().default(0),
+    topupAllocations: jsonb("topup_allocations").$type<TopupAllocation[]>().notNull().default([]),
+    creditsFinalized: integer("credits_finalized").notNull().default(0),
+    creditsRefunded: integer("credits_refunded").notNull().default(0),
+    status: text("status").notNull().default("reserved"), // "reserved" | "consumed" | "partially_refunded" | "refunded"
+    refundReason: text("refund_reason"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    finalizedAt: timestamp("finalized_at"),
+  },
+  (t) => [index("credit_reservations_user_idx").on(t.userId, t.createdAt)]
+);
+
+export const creditLedgerEntries = pgTable(
+  "credit_ledger_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bucket: text("bucket").notNull(), // "monthly" | "trial" | "topup" | "admin"
+    entryType: text("entry_type").notNull(),
+    amount: integer("amount").notNull(),
+    balanceAfter: integer("balance_after").notNull(),
+    runId: uuid("run_id").references(() => leadRuns.id, { onDelete: "set null" }),
+    reservationId: uuid("reservation_id").references(() => creditReservations.id, { onDelete: "set null" }),
+    topupId: uuid("topup_id").references(() => topupPurchases.id, { onDelete: "set null" }),
+    paymentTransactionId: uuid("payment_transaction_id").references(() => paymentTransactions.id, { onDelete: "set null" }),
+    adminUserId: integer("admin_user_id").references(() => users.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    idempotencyKey: text("idempotency_key").notNull().unique(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("credit_ledger_user_created_idx").on(t.userId, t.createdAt)]
+);
+
+export const billingNotifications = pgTable(
+  "billing_notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    channel: text("channel").notNull().default("email"),
+    status: text("status").notNull().default("pending"), // "pending" | "sent" | "failed" | "skipped"
+    recipientEmail: text("recipient_email").notNull(),
+    subject: text("subject").notNull(),
+    errorMessage: text("error_message"),
+    sentAt: timestamp("sent_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("billing_notifications_user_idx").on(t.userId, t.createdAt)]
+);
+
+export const runCostRecords = pgTable(
+  "run_cost_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .unique()
+      .references(() => leadRuns.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    searchMode: leadRunMode("search_mode").notNull(),
+    planSlug: text("plan_slug").notNull().default("free"),
+    creditsReserved: integer("credits_reserved").notNull().default(0),
+    creditsConsumed: integer("credits_consumed").notNull().default(0),
+    aiModelNames: text("ai_model_names").array().notNull().default(sql`'{}'::text[]`),
+    aiCalls: integer("ai_calls").notNull().default(0),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    tavilyCredits: integer("tavily_credits").notNull().default(0),
+    hunterCredits: integer("hunter_credits").notNull().default(0),
+    browserSteps: integer("browser_steps").notNull().default(0),
+    browserDurationMs: integer("browser_duration_ms").notNull().default(0),
+    retryCount: integer("retry_count").notNull().default(0),
+    executionDurationMs: integer("execution_duration_ms").notNull().default(0),
+    estimatedCostMicros: integer("estimated_cost_micros").notNull().default(0),
+    leadsDiscovered: integer("leads_discovered").notNull().default(0),
+    qualifiedLeads: integer("qualified_leads").notNull().default(0),
+    runStatus: text("run_status").notNull(),
+    failureReason: text("failure_reason"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("run_cost_records_user_created_idx").on(t.userId, t.createdAt),
+    index("run_cost_records_mode_created_idx").on(t.searchMode, t.createdAt),
+  ]
+);
+
+export const subscriptionEntitlementHistory = pgTable(
+  "subscription_entitlement_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    previousPlan: text("previous_plan"),
+    newPlan: text("new_plan").notNull(),
+    previousState: text("previous_state"),
+    newState: text("new_state").notNull(),
+    source: text("source").notNull(),
+    reason: text("reason").notNull(),
+    actorUserId: integer("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("entitlement_history_user_created_idx").on(t.userId, t.createdAt)]
+);
+
+export const adminAuditLogs = pgTable(
+  "admin_audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adminUserId: integer("admin_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    targetUserId: integer("target_user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    reason: text("reason").notNull(),
+    beforeState: jsonb("before_state").$type<Record<string, unknown>>(),
+    afterState: jsonb("after_state").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("admin_audit_logs_target_created_idx").on(t.targetUserId, t.createdAt)]
+);
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    lastUsedAt: timestamp("last_used_at"),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("api_keys_user_idx").on(t.userId)]
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Post = typeof posts.$inferSelect;
@@ -486,3 +966,13 @@ export type UserIntegration = typeof userIntegrations.$inferSelect;
 export type LeadIntegrationSync = typeof leadIntegrationSyncs.$inferSelect;
 
 export type LeadSchedule = typeof leadSchedules.$inferSelect;
+export type SubscriptionPlanRow = typeof subscriptionPlans.$inferSelect;
+export type SubscriptionRow = typeof subscriptions.$inferSelect;
+export type PaymentTransaction = typeof paymentTransactions.$inferSelect;
+export type TopupPurchase = typeof topupPurchases.$inferSelect;
+export type TrialRow = typeof trials.$inferSelect;
+export type CreditBalance = typeof creditBalances.$inferSelect;
+export type CreditReservation = typeof creditReservations.$inferSelect;
+export type CreditLedgerEntry = typeof creditLedgerEntries.$inferSelect;
+export type RunCostRecord = typeof runCostRecords.$inferSelect;
+export type ApiKeyRow = typeof apiKeys.$inferSelect;

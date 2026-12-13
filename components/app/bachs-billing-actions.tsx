@@ -1,32 +1,49 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { ExternalLink, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { BillingInterval } from "@/lib/plans-config";
+import type { PaidPlanSlug } from "@/lib/billing/bachs";
 
 export function BachsBillingActions({
+  plan = "growth",
+  cadence = "monthly",
+  checkoutLabel,
   showCheckout,
   showPortal,
+  highlight = false,
 }: {
+  plan?: PaidPlanSlug;
+  cadence?: BillingInterval;
+  checkoutLabel?: string;
   showCheckout: boolean;
   showPortal: boolean;
+  highlight?: boolean;
 }) {
-  const [pending, setPending] = useState<"monthly" | "yearly" | "portal" | null>(null);
+  const [pending, setPending] = useState<"checkout" | "portal" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Card collection is not available on every Bachs account. When it is off,
+  // point the customer at the prepaid mobile money path in one click.
+  const [cardUnavailable, setCardUnavailable] = useState(false);
 
-  async function startCheckout(cadence: "monthly" | "yearly") {
+  async function startCheckout() {
     setError(null);
-    setPending(cadence);
+    setPending("checkout");
     try {
       const response = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-        body: JSON.stringify({ cadence }),
+        body: JSON.stringify({ plan, cadence }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not start checkout.");
       window.location.assign(result.checkoutUrl);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start checkout.");
+      const message = cause instanceof Error ? cause.message : "Could not start checkout.";
+      setCardUnavailable(/card payments are not enabled/i.test(message));
+      setError(message);
       setPending(null);
     }
   }
@@ -37,10 +54,10 @@ export function BachsBillingActions({
     try {
       const response = await fetch("/api/billing/portal", { method: "POST" });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not open billing.");
+      if (!response.ok) throw new Error(result.error || "Could not open billing portal.");
       window.location.assign(result.portalUrl);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not open billing.");
+      setError(cause instanceof Error ? cause.message : "Could not open billing portal.");
       setPending(null);
     }
   }
@@ -49,22 +66,34 @@ export function BachsBillingActions({
 
   return (
     <div className="space-y-2">
-      {showCheckout && (
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={pending !== null} onClick={() => startCheckout("monthly")}>
-            {pending === "monthly" ? "Opening checkout…" : "Monthly"}
+      <div className="flex flex-wrap gap-2">
+        {showCheckout && (
+          <Button
+            disabled={pending !== null}
+            onClick={startCheckout}
+            className={highlight ? "bg-[#C3F432] text-black hover:bg-[#b5e628]" : undefined}
+          >
+            <Sparkles className="size-3.5" />
+            {pending === "checkout" ? "Opening checkout…" : checkoutLabel ?? `Subscribe (${cadence})`}
           </Button>
-          <Button variant="outline" disabled={pending !== null} onClick={() => startCheckout("yearly")}>
-            {pending === "yearly" ? "Opening checkout…" : "Yearly"}
+        )}
+        {showPortal && (
+          <Button variant="outline" disabled={pending !== null} onClick={openPortal} className="gap-1.5">
+            <ExternalLink className="size-3.5" />
+            {pending === "portal" ? "Opening portal…" : "Manage billing & card"}
           </Button>
+        )}
+      </div>
+      {error && (
+        <div className="space-y-1">
+          <p role="alert" className="text-sm text-destructive">{error}</p>
+          {cardUnavailable && (
+            <Link href="/billing#mobile-money" className="text-sm font-medium text-primary underline">
+              Pay one period with mobile money instead
+            </Link>
+          )}
         </div>
       )}
-      {showPortal && (
-        <Button variant="outline" disabled={pending !== null} onClick={openPortal}>
-          {pending === "portal" ? "Opening billing…" : "Manage billing"}
-        </Button>
-      )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }
