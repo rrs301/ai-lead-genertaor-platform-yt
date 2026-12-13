@@ -136,12 +136,29 @@
 .audienceRow { display: grid; grid-template-columns: 130px 1fr; gap: 18px; align-items: baseline; border-bottom: 1px solid #2a2f28; padding: 15px 0; }
 .audienceRow h3 { margin: 0; font-family: var(--font-space), sans-serif; font-size: 14px; font-weight: 500; }
 .audienceRow p { margin: 0; color: var(--muted); font-size: 11px; }
-.plansGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 34px; }
-.planCard { display: flex; min-height: 220px; flex-direction: column; align-items: flex-start; }
+.plansHeading { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; }
+.cadenceWrap { flex: 0 0 auto; }
+.cadenceSwitch { display: inline-flex; gap: 3px; border: 1px solid #292e27; border-radius: 999px; background: #0e100d; padding: 4px; }
+.cadenceSwitch button { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; border: 0; border-radius: 999px; background: transparent; padding: 0 13px; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+.cadenceSwitch button[aria-pressed="true"] { background: #1a1d17; color: var(--text); }
+.cadenceSwitch button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.cadenceSwitch button span { color: var(--lime-text); font-size: 9px; }
+.cadenceNote { max-width: 260px; margin: 8px 0 0 auto; color: var(--faint); font-size: 9px; line-height: 1.45; text-align: right; }
+.plansGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-top: 34px; }
+.planCard { display: flex; min-height: 400px; flex-direction: column; align-items: stretch; padding: 19px; }
 .featuredPlan { border-color: rgba(198,244,50,.32); }
-.planPrice { margin: 19px 0 0; font-family: var(--font-space), sans-serif; font-size: 28px; font-weight: 500; letter-spacing: -.03em; }
-.planLimits { min-height: 38px; margin: 4px 0 21px; color: var(--muted); font-size: 11px; }
-.planCard > a { margin-top: auto; min-height: 39px; padding-inline: 16px; font-size: 11px; }
+.planTitleRow { display: flex; align-items: flex-start; justify-content: space-between; gap: 7px; }
+.planTagline { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.popularTag { flex: 0 0 auto; border: 1px solid rgba(198,244,50,.26); border-radius: 999px; background: rgba(198,244,50,.08); padding: 3px 7px; color: var(--lime-text); font-size: 8px; }
+.planPriceBlock { margin-top: 17px; border-block: 1px solid #252a23; padding-block: 13px; }
+.planPrice { margin: 0; font-family: var(--font-space), sans-serif; font-size: 29px; font-weight: 500; letter-spacing: -.04em; white-space: nowrap; }
+.planPrice > span { margin-left: 3px; color: var(--muted); font-family: var(--font-inter), Arial, sans-serif; font-size: 10px; font-weight: 400; letter-spacing: 0; }
+.planPriceNote { min-height: 28px; margin: 4px 0 0; color: var(--faint); font-size: 9px; line-height: 1.45; }
+.planFeatures { display: grid; align-content: start; gap: 10px; flex: 1; margin: 15px 0 17px; padding: 0; list-style: none; }
+.planFeatures li { position: relative; padding-left: 10px; color: #c7ccbf; font-size: 10px; line-height: 1.5; }
+.planFeatures li::before { position: absolute; top: .55em; left: 0; width: 3px; height: 3px; border-radius: 50%; background: var(--lime); content: ""; }
+.planCard > a { width: 100%; min-height: 38px; padding-inline: 9px; font-size: 10px; text-align: center; }
+.trialNote { max-width: 750px; margin: 17px 0 0; color: var(--faint); font-size: 10px; line-height: 1.65; }
 .finalCta { position: relative; overflow: hidden; margin-block: 104px; border: 1px solid #30372a; border-radius: 24px; background: #0e100d; padding: 54px 58px; }
 .finalCta .heading { max-width: 720px; }
 .ctaCopy { max-width: 560px; margin: 14px 0 0; color: var(--muted); font-size: 14px; }
@@ -196,6 +213,10 @@
   .footerLinks { grid-template-columns: repeat(3, 1fr); row-gap: 32px; }
 }
 
+@media (max-width: 980px) and (min-width: 561px) {
+  .plansGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 560px) {
   .container { width: min(100% - 36px, 1120px); }
   .nav { min-height: 66px; flex-wrap: wrap; gap: 10px; }
@@ -230,6 +251,8 @@
   .section { padding-block: 76px; }
   .heading { font-size: clamp(30px, 8vw, 38px); }
   .intentGrid, .contextGrid, .plansGrid { grid-template-columns: 1fr; gap: 10px; }
+  .plansHeading { align-items: flex-start; flex-direction: column; gap: 17px; }
+  .cadenceNote { margin-left: 0; text-align: left; }
   .intentCard, .contextCard, .planCard { padding: 19px; }
   .stepsGrid { grid-template-columns: repeat(2, 1fr); }
   .step { min-height: 120px; padding: 18px; }
@@ -244,7 +267,7 @@
   .audienceRow { grid-template-columns: 90px 1fr; gap: 10px; }
   .audienceRow p { line-height: 1.55; }
   .plansGrid { margin-top: 25px; }
-  .planCard { min-height: 190px; }
+  .planCard { min-height: 0; }
   .finalCta { width: calc(100% - 36px); margin-block: 65px; padding: 30px 21px; border-radius: 19px; }
   .finalCta .heroActions { align-items: stretch; flex-direction: column; }
   .footer { padding-top: 38px; }

@@ -3,6 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import styles from "@/components/app/landing/stitch-landing.module.css";
+import {
+  ANNUAL_DISCOUNT_PERCENT,
+  formatUsdCents,
+  PLAN_CATALOG,
+  PUBLIC_PLAN_SLUGS,
+  TOPUP_PACK,
+  TRIAL_CONFIG,
+  type BillingInterval,
+  type PublicPlanSlug,
+} from "@/lib/plans-config";
 
 type LandingPageProps = { signedIn: boolean };
 
@@ -34,6 +44,7 @@ const categories = [
 export function LandingPage({ signedIn }: LandingPageProps) {
   const startHref = signedIn ? "/dashboard" : "/sign-up";
   const startLabel = signedIn ? "Open dashboard" : "Start free";
+  const [cadence, setCadence] = useState<BillingInterval>("monthly");
 
   return (
     <div className={styles.site}>
@@ -149,12 +160,19 @@ export function LandingPage({ signedIn }: LandingPageProps) {
 
         <section id="plans" className={styles.plansSection}>
           <div className={`${styles.container} ${styles.section}`}>
-            <div className={styles.sectionIntro}><p className={styles.label}>Plans</p><h2 className={styles.heading}>Start free. Compare plans when you need more.</h2></div>
-            <div className={styles.plansGrid}>
-              <PlanCard name="[PLAN 1]" feature="[LIMITS]" href="/pricing" />
-              <PlanCard name="[PLAN 2]" feature="Background runs and scheduled discovery" href="/pricing" featured />
-              <PlanCard name="[PLAN 3]" feature="[LIMITS]" href="/pricing" />
+            <div className={styles.plansHeading}>
+              <div className={styles.sectionIntro}><p className={styles.label}>Plans</p><h2 className={styles.heading}>Start free. Compare plans when you need more.</h2></div>
+              <div className={styles.cadenceWrap}>
+                <div className={styles.cadenceSwitch} role="group" aria-label="Billing interval">
+                  {(["monthly", "yearly"] as const).map((interval) => <button key={interval} type="button" aria-pressed={cadence === interval} onClick={() => setCadence(interval)}>{interval === "monthly" ? "Monthly" : "Annual"}{interval === "yearly" && <span>Save {ANNUAL_DISCOUNT_PERCENT}%</span>}</button>)}
+                </div>
+                {cadence === "yearly" && <p className={styles.cadenceNote}>Annual billing is prepaid for 12 months. Search credits still reset monthly.</p>}
+              </div>
             </div>
+            <div className={styles.plansGrid}>
+              {PUBLIC_PLAN_SLUGS.map((slug) => <PlanCard key={slug} slug={slug} cadence={cadence} signedIn={signedIn} />)}
+            </div>
+            <p className={styles.trialNote}>Eligible accounts can activate a {TRIAL_CONFIG.durationDays}-day Growth trial with {TRIAL_CONFIG.totalCredits} trial credits. No card is required, and the trial does not automatically convert to a paid plan. Extra credits are available as a one-time {TOPUP_PACK.credits}-credit pack for {TOPUP_PACK.priceLabel}, valid for {TOPUP_PACK.expiryMonths} months.</p>
           </div>
         </section>
 
@@ -205,8 +223,37 @@ function Signal({ label, value, reason }: { label: string; value: string; reason
   return <div className={styles.signalRow}><div><span className={styles.signalLabel}>{label}</span><p>{reason}</p></div><span className={styles.signalValue}>{value}</span></div>;
 }
 
-function PlanCard({ name, feature, href, featured = false }: { name: string; feature: string; href: string; featured?: boolean }) {
-  return <article className={`${styles.planCard} ${featured ? styles.featuredPlan : ""}`}><p className={styles.label}>{name}</p><p className={styles.planPrice}>[PRICE]</p><p className={styles.planLimits}>{feature}</p><Link className={featured ? styles.button : styles.secondaryButton} href={href}>Compare plans</Link></article>;
+function PlanCard({ slug, cadence, signedIn }: { slug: PublicPlanSlug; cadence: BillingInterval; signedIn: boolean }) {
+  const plan = PLAN_CATALOG[slug];
+  const isFree = slug === "free";
+  const featured = plan.featured;
+  const monthlyCents = plan.monthlyPriceCents;
+  const annualTotalCents = plan.annualTotalCents;
+  const shownCents = isFree ? 0 : cadence === "monthly" ? monthlyCents : Math.round(annualTotalCents / 12);
+  const priceLabel = formatUsdCents(shownCents);
+  const checkoutHref = signedIn ? isFree ? "/dashboard" : "/billing" : isFree ? "/sign-up" : `/sign-up?plan=${slug}&cadence=${cadence}`;
+  const actionLabel = signedIn ? isFree ? "Open dashboard" : `Select ${plan.name}` : isFree ? "Start free" : featured ? "Start 7-day trial or subscribe" : `Choose ${plan.name}`;
+  const featureLines = [
+    `${plan.monthlyCredits} search credits per month`,
+    `Up to ${plan.maxLeadsPerSearch} leads per search`,
+    `${plan.maxBusinesses} ${plan.maxBusinesses === 1 ? "business" : "businesses"} · ${plan.maxSeats} ${plan.maxSeats === 1 ? "user seat" : "user seats"}`,
+    plan.features.deepSearch ? "Quick and deep search" : "Quick search",
+    plan.maxActiveSchedules === 0 ? "No scheduled searches" : plan.maxActiveSchedules === 1 ? "1 weekly schedule" : `Up to ${plan.maxActiveSchedules} active schedules`,
+    plan.features.crmSync ? "CRM sync, Slack, webhooks, and API access" : plan.features.basicIntegrations ? plan.connectedAppsLimit === null ? "Alerts and connected apps" : `Alerts and up to ${plan.connectedAppsLimit} connected apps` : "Lead management and outreach drafts",
+    plan.features.whiteLabelExports ? "White-label exports and priority processing" : null,
+  ].filter((feature): feature is string => Boolean(feature));
+
+  return (
+    <article className={`${styles.planCard} ${featured ? styles.featuredPlan : ""}`}>
+      <div className={styles.planTitleRow}><div><p className={styles.label}>{plan.name}</p><p className={styles.planTagline}>{plan.tagline}</p></div>{featured && <span className={styles.popularTag}>Most popular</span>}</div>
+      <div className={styles.planPriceBlock}>
+        <p className={styles.planPrice}>{priceLabel}<span>/month</span></p>
+        <p className={styles.planPriceNote}>{isFree ? "No card required" : cadence === "yearly" ? `Billed annually at ${formatUsdCents(annualTotalCents)}/yr (prepaid)` : "Billed monthly · Cancel anytime"}</p>
+      </div>
+      <ul className={styles.planFeatures}>{featureLines.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+      <Link className={featured ? styles.button : styles.secondaryButton} href={checkoutHref}>{actionLabel}</Link>
+    </article>
+  );
 }
 
 function SiteFooter() {
