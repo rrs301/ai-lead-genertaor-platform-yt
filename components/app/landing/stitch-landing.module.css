@@ -235,15 +235,9 @@
 /* ---------- Footer ---------- */
 .footer { position: relative; overflow: hidden; border-top: 1px solid rgba(255,255,255,.08); background: #050505; padding-top: 52px; }
 .footer::after { position: absolute; z-index: 0; inset: 0; background: radial-gradient(ellipse at 48% 4%, rgba(255,255,255,.05), transparent 54%); content: ""; pointer-events: none; animation: footerTint 18s ease-in-out infinite alternate; }
-.footerWord { position: relative; z-index: 1; display: flex; justify-content: center; overflow: hidden; padding: 3vw 12px 0; color: transparent; font-family: var(--font-space), sans-serif; font-size: clamp(52px, 13vw, 190px); font-weight: 600; letter-spacing: -.06em; line-height: .9; -webkit-text-stroke: 1px rgba(255,255,255,.14); user-select: none; }
-.footerWord > span:not(.streaks) { display: inline-block; background: linear-gradient(180deg, #ffffff 0%, rgba(255,255,255,.34) 52%, transparent 100%); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; animation: letterSwell 8s ease-in-out infinite; }
-.footerWord:hover > span:not(.streaks) { animation-duration: 3s; }
-.streaks { position: absolute; inset: 0; overflow: hidden; opacity: .55; }
-.streaks span { position: absolute; left: -20%; width: 13%; height: 1px; background: linear-gradient(90deg, transparent, rgba(198,244,50,.4), transparent); animation: streak 8s linear infinite; }
-.streaks span:nth-child(1) { top: 24%; animation-delay: 0s; }.streaks span:nth-child(2) { top: 38%; animation-delay: 2.4s; }.streaks span:nth-child(3) { top: 52%; animation-delay: 4.8s; }.streaks span:nth-child(4) { top: 67%; animation-delay: 1.2s; }.streaks span:nth-child(5) { top: 79%; animation-delay: 3.6s; }
-.footerWaves { position: relative; z-index: 1; display: grid; gap: 5px; overflow: hidden; padding-block: 13px 34px; opacity: .6; }
-.footerWaves span { display: block; width: 110%; height: 1px; background: linear-gradient(90deg, transparent, rgba(198,244,50,.32), rgba(255,255,255,.07), transparent); transform: translateX(-6%); animation: waveDrift 12s ease-in-out infinite alternate; }
-.footerWaves span + span { opacity: .45; transform: translateX(-2%); animation-direction: alternate-reverse; animation-duration: 17s; }
+/* Oversized wordmark anchored to the footer's bottom edge and cropped —
+   the quiet, premium SaaS signature (no motion, no effects). */
+.footerWord { position: relative; z-index: 1; margin-top: 36px; transform: translateY(26%); text-align: center; font-family: var(--font-space), sans-serif; font-size: clamp(72px, 15vw, 224px); font-weight: 700; letter-spacing: -.055em; line-height: .78; background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 52%, rgba(255,255,255,0) 80%); background-clip: text; color: transparent; -webkit-background-clip: text; -webkit-text-fill-color: transparent; user-select: none; pointer-events: none; }
 .footerLinks { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; padding-block: 0 35px; }
 .footerColumn h2 { margin: 0 0 12px; color: #e8e8e8; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .footerColumn ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -262,9 +256,6 @@
 @keyframes caretBlink { to { visibility: hidden; } }
 @keyframes gridDrift { to { background-position: 64px 64px; } }
 @keyframes footerTint { to { transform: translateX(5%) scale(1.08); opacity: .68; } }
-@keyframes waveDrift { to { transform: translateX(3%) skewX(-5deg); } }
-@keyframes streak { 0% { transform: translateX(0); opacity: 0; } 12% { opacity: .8; } 90% { opacity: .4; } 100% { transform: translateX(1000%); opacity: 0; } }
-@keyframes letterSwell { 0%, 8%, 100% { transform: translateY(0) skewX(0); -webkit-text-stroke-color: rgba(255,255,255,.14); } 15% { transform: translateY(-5px) skewX(-7deg); -webkit-text-stroke-color: rgba(198,244,50,.5); } 23% { transform: translateY(0) skewX(0); -webkit-text-stroke-color: rgba(255,255,255,.14); } }
 @keyframes sourcesMarquee { to { transform: translateX(-50%); } }
 
 @media (max-width: 800px) {
@@ -350,7 +341,7 @@
   .integrationChip { min-height: 46px; padding-right: 16px; font-size: 12.5px; }
   .faqItem summary { font-size: 14px; padding: 17px 2px; }
   .footer { padding-top: 38px; }
-  .footerWord { justify-content: flex-start; padding-inline: 16px; font-size: 17vw; }
+  .footerWord { font-size: 19vw; margin-top: 24px; }
   .footerLinks { grid-template-columns: repeat(2, 1fr); gap: 26px 16px; padding-bottom: 28px; }
   .legalRow { gap: 9px 14px; }
   .legalRow span:last-child { width: 100%; margin-left: 0; }
