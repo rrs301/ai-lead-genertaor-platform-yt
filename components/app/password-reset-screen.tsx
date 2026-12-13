@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Logo } from "@/components/app/brand";
 import { PasswordInput } from "@/components/app/password-input";
-import { ThemeToggle } from "@/components/app/theme-toggle";
 import { authClient } from "@/lib/auth-client";
 
 export function ForgotPasswordScreen() {
@@ -143,7 +142,6 @@ function AuthFrame({ title, description, children }: { title: string; descriptio
       <div className="flex items-center justify-between">
         <Link href="/" aria-label="Flowmuse home"><Logo /></Link>
         <div className="flex items-center gap-1">
-          <ThemeToggle />
           <Link href="/sign-in" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><ArrowLeft className="size-4" /> Sign in</Link>
         </div>
       </div>

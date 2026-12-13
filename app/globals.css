@@ -63,54 +63,7 @@
 }
 
 :root {
-    --background: #ffffff;
-    --foreground: #000000;
-    --card: #ffffff;
-    --card-foreground: #000000;
-    --popover: #ffffff;
-    --popover-foreground: #000000;
-    --primary: #c3f432;
-    --primary-foreground: #000000;
-    --secondary: #f2f2f2;
-    --secondary-foreground: #000000;
-    --muted: #f5f5f5;
-    --muted-foreground: #525252;
-    --accent: #edf9c7;
-    --accent-foreground: #000000;
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: #e5e5e5;
-    --input: #d4d4d4;
-    --ring: #c3f432;
-    --chart-1: #c3f432;
-    --chart-2: #000000;
-    --chart-3: #737373;
-    --chart-4: #a3a3a3;
-    --chart-5: #525252;
-    --radius: 0.625rem;
-    --sidebar: #fafafa;
-    --sidebar-foreground: #000000;
-    --sidebar-primary: #c3f432;
-    --sidebar-primary-foreground: #000000;
-    --sidebar-accent: #f0f0f0;
-    --sidebar-accent-foreground: #000000;
-    --sidebar-border: #e5e5e5;
-    --sidebar-ring: #c3f432;
-    --brand: var(--primary);
-    --brand-bright: #c3f432;
-    --brand-deep: #8fb800;
-    --brand-ink: #4d6b00;
-    --ink-tertiary: #737373;
-    --surface-raised: #f7f7f7;
-    --border-strong: #cfcfcf;
-    --score-hot: #c3f432;
-    --score-warm: #ffffff;
-    --score-cool: #737373;
-    --pastel-lime: #f1fade;
-    --pastel-cream: #fbf6e9;
-    --pastel-sage: #eef3ea;
-}
-
-.dark {
+    color-scheme: dark;
     --background: #000000;
     --foreground: #ffffff;
     --card: #0a0a0a;
@@ -134,6 +87,7 @@
     --chart-3: #a3a3a3;
     --chart-4: #737373;
     --chart-5: #d4d4d4;
+    --radius: 0.625rem;
     --sidebar: #050505;
     --sidebar-foreground: #ffffff;
     --sidebar-primary: #c3f432;
@@ -157,15 +111,8 @@
     --pastel-sage: #0d120c;
 }
 
-/* Soft light fields for the marketing surface: lime, sky and cream, very quiet. */
+/* Dark brand fields for the marketing surface. */
 .aurora-hero {
-  background-image:
-    radial-gradient(54% 58% at 12% 0%, rgba(206, 244, 128, 0.86) 0%, rgba(206, 244, 128, 0) 64%),
-    radial-gradient(44% 50% at 88% 2%, rgba(226, 236, 255, 0.88) 0%, rgba(226, 236, 255, 0) 68%),
-    linear-gradient(180deg, #ffffff 0%, #ffffff 68%, #fdfef9 100%);
-}
-
-.dark .aurora-hero {
   background-image:
     radial-gradient(46% 48% at 12% -4%, rgba(195, 244, 50, 0.17) 0%, rgba(195, 244, 50, 0) 64%),
     radial-gradient(40% 42% at 86% -2%, rgba(120, 158, 255, 0.11) 0%, rgba(120, 158, 255, 0) 66%),
@@ -173,16 +120,8 @@
     linear-gradient(180deg, #000000 0%, #050603 100%);
 }
 
-/* One continuous field behind the closing CTA and the footer. */
+/* One continuous dark field behind the closing CTA and footer. */
 .aurora-footer {
-  background-image:
-    radial-gradient(46% 44% at 4% 4%, rgba(203, 244, 116, 0.55) 0%, rgba(203, 244, 116, 0) 62%),
-    radial-gradient(48% 48% at 96% 2%, rgba(206, 219, 255, 0.8) 0%, rgba(206, 219, 255, 0) 64%),
-    radial-gradient(58% 44% at 44% 102%, rgba(249, 238, 210, 0.8) 0%, rgba(249, 238, 210, 0) 68%),
-    linear-gradient(180deg, #ffffff 0%, #fbfdef 46%, #f4f6fa 100%);
-}
-
-.dark .aurora-footer {
   background-image:
     radial-gradient(44% 40% at 4% 2%, rgba(195, 244, 50, 0.14) 0%, rgba(195, 244, 50, 0) 62%),
     radial-gradient(46% 44% at 96% 0%, rgba(120, 158, 255, 0.1) 0%, rgba(120, 158, 255, 0) 64%),
