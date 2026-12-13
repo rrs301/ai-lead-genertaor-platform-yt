@@ -227,7 +227,6 @@ function FirstRunCard({
               {starting ? "Starting agent…" : "Generate leads"}
             </GenerateLeadsMenu>
             {error && <p className="mt-3 text-[13.5px] text-destructive">{error}</p>}
-            <p className="mt-3 text-[12px] text-ink-tertiary">Powered by Kimi K3.1 Pro</p>
           </>
         )}
       </div>

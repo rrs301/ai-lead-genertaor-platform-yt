@@ -35,6 +35,8 @@ type LeadRunContext = {
   startRun: (mode?: RunMode, options?: RunOptions) => Promise<void>;
   /** Bumps whenever lead data changed (new leads saved, run finished) so views can refetch. */
   dataVersion: number;
+  /** The last run that finished successfully while this session watched it. */
+  lastCompletedRun: { id: string; at: number } | null;
 };
 
 const Ctx = createContext<LeadRunContext | null>(null);
@@ -67,6 +69,7 @@ export function LeadRunProvider({
   const [resetCountdown, setResetCountdown] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
+  const [lastCompletedRun, setLastCompletedRun] = useState<{ id: string; at: number } | null>(null);
   const [card, setCard] = useState<"hidden" | "open" | "collapsed">("hidden");
   const [doneRun, setDoneRun] = useState<RunStatus | null>(null);
   // Large live view: "watch" (expanded from the card) or "help" (the agent needs the user).
@@ -157,6 +160,7 @@ export function LeadRunProvider({
 
       if (next.status === "succeeded") {
         setDoneRun(next);
+        setLastCompletedRun({ id: next.id, at: Date.now() });
         setCard((c) => (c === "hidden" ? c : "open"));
         hideTimer.current = setTimeout(() => setCard("hidden"), DONE_VISIBLE_MS);
       } else {
@@ -230,7 +234,8 @@ export function LeadRunProvider({
       };
       if (res.status === 429 && data.code === "QUOTA_EXCEEDED") {
         if (data.usage) setUsageSnapshot(data.usage);
-        toast.add({ type: "warning", title: "Daily search limit reached", description: data.error });
+        toast.add({ type: "warning", title: "Insufficient search credits", description: data.error });
+        setStartError(data.error ?? "You've used all your monthly search credits. Upgrade your plan or purchase additional credits to continue.");
         return;
       }
       if (!res.ok || !data.runId) throw new Error(data.error || "Could not start the agent.");
@@ -260,7 +265,7 @@ export function LeadRunProvider({
   const showComputer = !!run && isActive(run) && run.computerLive;
 
   return (
-    <Ctx.Provider value={{ businessId, run, active: isActive(run), starting, startError, startRun, usage, refreshUsage, observeRun, resetCountdown, dataVersion }}>
+    <Ctx.Provider value={{ businessId, run, active: isActive(run), starting, startError, startRun, usage, refreshUsage, observeRun, resetCountdown, dataVersion, lastCompletedRun }}>
       <Toaster>
         {children}
         {run && card !== "hidden" && (
@@ -270,7 +275,7 @@ export function LeadRunProvider({
             onToggle={() => setCard((c) => (c === "collapsed" ? "open" : "collapsed"))}
             onDismiss={() => setCard("hidden")}
             onRetry={() => startRun(run.mode)}
-            retrying={starting || usage?.runsRemaining === 0}
+            retrying={starting || (usage?.creditsRemaining ?? 0) < (run.mode === "deep" ? 3 : 1)}
             liveOpen={!!liveView}
             onOpenLive={() => setLiveView(run.needsHuman ? "help" : "watch")}
           />

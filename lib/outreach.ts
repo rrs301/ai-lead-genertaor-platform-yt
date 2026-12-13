@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { businesses, db, leadIntegrationSyncs, leads, outreachActivities, userIntegrations } from "@/db";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 export const OUTREACH_STAGES = ["new", "drafted", "contacted", "replied", "won", "not_a_fit"] as const;
 export type OutreachStage = (typeof OUTREACH_STAGES)[number];
@@ -10,8 +11,9 @@ export async function listOutreachLeads(
   userId: number,
   options: { status?: string; businessId?: string; query?: string; page?: number },
 ) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   const page = Math.max(1, Math.min(1_000, options.page ?? 1));
-  const filters = [eq(businesses.userId, userId)];
+  const filters = [eq(businesses.userId, ownerId)];
   if (options.status && OUTREACH_STAGES.includes(options.status as OutreachStage)) {
     filters.push(eq(leads.outreachStatus, options.status));
   }
@@ -37,13 +39,14 @@ export async function listOutreachLeads(
 }
 
 export async function getOutreachLead(userId: number, id: string) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db.select({ lead: leads, businessName: businesses.name }).from(leads)
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(and(eq(leads.id, id), eq(businesses.userId, userId))).limit(1);
+    .where(and(eq(leads.id, id), eq(businesses.userId, ownerId))).limit(1);
   if (!row) return null;
   const [activities, integrationSyncs] = await Promise.all([
     db.select({ kind: outreachActivities.kind, detail: outreachActivities.detail, createdAt: outreachActivities.createdAt })
-      .from(outreachActivities).where(and(eq(outreachActivities.leadId, id), eq(outreachActivities.userId, userId)))
+      .from(outreachActivities).where(eq(outreachActivities.leadId, id))
       .orderBy(desc(outreachActivities.createdAt)).limit(30),
     db.select({
       provider: leadIntegrationSyncs.provider,
@@ -52,7 +55,7 @@ export async function getOutreachLead(userId: number, id: string) {
       syncedAt: leadIntegrationSyncs.syncedAt,
     })
       .from(leadIntegrationSyncs)
-      .where(and(eq(leadIntegrationSyncs.leadId, id), eq(leadIntegrationSyncs.userId, userId))),
+      .where(eq(leadIntegrationSyncs.leadId, id)),
   ]);
   return { ...row.lead, businessName: row.businessName, activities, integrationSyncs };
 }
@@ -66,6 +69,7 @@ export async function listConnectedIntegrationProviders(userId: number) {
 }
 
 export async function listInboxBusinesses(userId: number) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   return db.select({ id: businesses.id, name: businesses.name }).from(businesses)
-    .where(eq(businesses.userId, userId)).orderBy(desc(businesses.createdAt));
+    .where(eq(businesses.userId, ownerId)).orderBy(desc(businesses.createdAt));
 }

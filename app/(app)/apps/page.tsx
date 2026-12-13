@@ -3,9 +3,10 @@ import { Plug } from "lucide-react";
 import { IntegrationsSettings } from "@/components/app/integrations-settings";
 import { PageHeader, PageShell } from "@/components/app/page-placeholder";
 import { getDbUser } from "@/lib/businesses";
+import { resolveUserEntitlements } from "@/lib/entitlements";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import { getProviderReadiness, listUserIntegrations, reconcileUserConnections } from "@/lib/integrations/composio";
 import { INTEGRATION_PROVIDER_MAP, isIntegrationProvider } from "@/lib/integrations/providers";
-import { getPlan } from "@/lib/plans";
 
 export const dynamic = "force-dynamic";
 
@@ -14,14 +15,16 @@ type SearchParams = Promise<{ connected?: string; error?: string }>;
 export default async function ConnectedAppsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await getDbUser();
   if (!user) redirect("/sign-in");
+  const ownerId = await getWorkspaceOwnerId(user.id);
 
   const params = await searchParams;
   await reconcileUserConnections(user.id).catch((err) => {
     console.warn("[integrations] Reconcile on page load failed:", err);
   });
-  const [integrations, readiness] = await Promise.all([
+  const [integrations, readiness, ent] = await Promise.all([
     listUserIntegrations(user.id),
     Promise.resolve(getProviderReadiness()),
+    resolveUserEntitlements(ownerId),
   ]);
 
   let banner: { type: "success" | "error"; text: string } | null = null;
@@ -47,7 +50,9 @@ export default async function ConnectedAppsPage({ searchParams }: { searchParams
       <IntegrationsSettings
         integrations={integrations}
         readiness={readiness}
-        isPro={getPlan(user) === "pro"}
+        plan={ent.effectivePlan}
+        connectedLimit={ent.limits.connectedAppsLimit}
+        features={ent.limits.features}
         banner={banner}
       />
     </PageShell>

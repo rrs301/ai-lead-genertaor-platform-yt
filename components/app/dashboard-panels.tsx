@@ -313,7 +313,7 @@ function RecentRow({ lead }: { lead: DashboardData["recent"][number] }) {
   return (
     <li className="group relative">
       <Link
-        href="/leads"
+        href={`/inbox?lead=${lead.id}`}
         className="flex items-start gap-4 px-6 py-4 transition-colors duration-150 hover:bg-surface-raised/65 sm:items-center"
       >
         <div className="relative shrink-0">

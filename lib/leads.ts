@@ -2,20 +2,27 @@ import "server-only";
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { businesses, db, leadPlatform, leadRuns, leads, leadSchedules, type Lead, type LeadPlatform, type LeadRun, type LeadRunMode } from "@/db";
 import {
-  canStartRun, canUseSchedules, expireStaleLeadRuns, leadCapFor, lockLeadQuota,
+  expireStaleLeadRuns,
+  getUsage,
+  leadCapFor,
+  lockLeadQuota,
   type PlanTransaction,
 } from "@/lib/plans";
+import { reserveCreditsForRun } from "@/lib/credits";
+import { EntitlementError, resolveUserEntitlements } from "@/lib/entitlements";
 import { MAX_COMPUTER_TURNS, RUN_BUDGET_MS } from "@/lib/ai/lead-common";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 export const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The business, if it belongs to this user. */
 export async function getOwnedBusiness(userId: number, businessId: string | null | undefined) {
   if (typeof businessId !== "string" || !uuidRe.test(businessId)) return null;
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ id: businesses.id, name: businesses.name, status: businesses.status })
     .from(businesses)
-    .where(and(eq(businesses.id, businessId), eq(businesses.userId, userId)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.userId, ownerId)))
     .limit(1);
   return row ?? null;
 }
@@ -121,11 +128,12 @@ async function toRunStatus(run: LeadRun): Promise<RunStatus> {
 /** A run, only if its business belongs to this user. */
 export async function getRunForUser(userId: number, runId: string) {
   if (!uuidRe.test(runId)) return null;
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ run: leadRuns })
     .from(leadRuns)
     .innerJoin(businesses, eq(businesses.id, leadRuns.businessId))
-    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, userId)))
+    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, ownerId)))
     .limit(1);
   return row ? toRunStatus(row.run) : null;
 }
@@ -133,11 +141,12 @@ export async function getRunForUser(userId: number, runId: string) {
 /** The raw run row (with its business owner check) — server-side only, never sent as-is. */
 export async function getOwnedRunRow(userId: number, runId: string) {
   if (!uuidRe.test(runId)) return null;
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ run: leadRuns })
     .from(leadRuns)
     .innerJoin(businesses, eq(businesses.id, leadRuns.businessId))
-    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, userId)))
+    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, ownerId)))
     .limit(1);
   return row?.run ?? null;
 }
@@ -173,8 +182,10 @@ type CreateRunInput = {
 } & ({ trigger: "manual"; scheduleId?: never } | { trigger: "schedule"; scheduleId: string });
 
 export async function createLeadRun(input: CreateRunInput, transaction?: PlanTransaction) {
+  const ownerId = await getWorkspaceOwnerId(input.userId);
   const create = async (tx: PlanTransaction) => {
-    const { userId, businessId, mode, evergreen = false, trigger, scheduleId, notice } = input;
+    const { businessId, mode, evergreen = false, trigger, scheduleId, notice } = input;
+    const userId = ownerId;
     await lockLeadQuota(tx, userId);
     const [business] = await tx.select({ status: businesses.status }).from(businesses)
       .where(and(eq(businesses.id, businessId), eq(businesses.userId, userId)));
@@ -191,24 +202,68 @@ export async function createLeadRun(input: CreateRunInput, transaction?: PlanTra
     if (active) return { kind: "active", runId: active.id } as const;
 
     const now = new Date();
-    const { allowed, usage } = await canStartRun(userId, tx, now);
-    if (trigger === "schedule" && !canUseSchedules(usage.plan)) return { kind: "forbidden" } as const;
-    if (!allowed) return { kind: "quota", usage } as const;
+    const ent = await resolveUserEntitlements(userId, tx, now);
+    if (trigger === "schedule" && !ent.limits.features.recurringSchedules) {
+      return { kind: "forbidden", reason: "Recurring schedules require Starter or higher." } as const;
+    }
+    if (ent.paidFeaturesRestricted && trigger === "schedule") {
+      return { kind: "forbidden", reason: "Your subscription payment is past due. Scheduled runs are paused." } as const;
+    }
+
     const [run] = await tx.insert(leadRuns).values({
-      userId, businessId, mode, evergreen, trigger, scheduleId, notice, createdAt: now,
-      leadCap: leadCapFor(usage.plan), currentStep: "Queued", thinking: "Getting ready…",
+      userId,
+      businessId,
+      mode,
+      evergreen,
+      trigger,
+      scheduleId,
+      notice,
+      createdAt: now,
+      leadCap: ent.limits.maxLeadsPerSearch ?? leadCapFor(ent.effectivePlan),
+      priority: ent.limits.features.priorityProcessing,
+      planAtRun: ent.effectivePlan,
+      currentStep: "Queued",
+      thinking: "Reserving search credits…",
     }).returning({ id: leadRuns.id });
-    return { kind: "created", runId: run.id } as const;
+
+    try {
+      const { reservation } = await reserveCreditsForRun(tx, {
+        userId,
+        runId: run.id,
+        mode,
+        now,
+      });
+      await tx
+        .update(leadRuns)
+        .set({
+          creditsReserved: reservation.creditsReserved,
+          thinking: "Getting ready…",
+        })
+        .where(eq(leadRuns.id, run.id));
+      return { kind: "created", runId: run.id, creditsReserved: reservation.creditsReserved } as const;
+    } catch (err) {
+      // Remove the queued run if reservation failed (rolls back cleanly or deletes within tx)
+      await tx.delete(leadRuns).where(eq(leadRuns.id, run.id));
+      if (err instanceof EntitlementError) {
+        const usage = await getUsage(userId, tx, now);
+        if (err.code === "INSUFFICIENT_CREDITS") {
+          return { kind: "quota", usage, message: err.message } as const;
+        }
+        return { kind: "forbidden", reason: err.message, code: err.code, usage } as const;
+      }
+      throw err;
+    }
   };
   return transaction ? create(transaction) : db.transaction(create);
 }
 
 export async function listBusinessRuns(userId: number, businessId: string) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   return db.select({
     id: leadRuns.id, status: leadRuns.status, trigger: leadRuns.trigger, mode: leadRuns.mode,
     evergreen: leadRuns.evergreen, leadsFound: leadRuns.leadsFound, createdAt: leadRuns.createdAt,
   }).from(leadRuns).innerJoin(businesses, eq(businesses.id, leadRuns.businessId))
-    .where(and(eq(leadRuns.businessId, businessId), eq(businesses.userId, userId)))
+    .where(and(eq(leadRuns.businessId, businessId), eq(businesses.userId, ownerId)))
     .orderBy(desc(leadRuns.createdAt)).limit(10);
 }
 
@@ -348,9 +403,43 @@ export type LeadFilterOptions = {
   stage?: string;
   hasEmail?: boolean;
   evergreen?: boolean;
+  /** Discovery age window. Freshness is about when we found the lead, not how evergreen the topic is. */
+  freshness?: "today" | "7d" | "30d";
   page?: number;
   pageSize?: number;
 };
+
+/** Compact numbers for the Leads overview strip. One aggregate query, all real. */
+export type LeadsOverview = {
+  total: number;
+  hot: number;
+  /** Has a verified email and has not been contacted yet. */
+  readyToContact: number;
+  drafts: number;
+  addedToday: number;
+};
+
+export async function getLeadsOverview(businessId: string): Promise<LeadsOverview> {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const [row] = await db
+    .select({
+      total: count(),
+      hot: sql<number>`count(*) filter (where ${leads.score} >= 80)`.mapWith(Number),
+      readyToContact: sql<number>`count(*) filter (where ${leads.email} is not null and ${leads.outreachStatus} in ('new', 'drafted'))`.mapWith(Number),
+      drafts: sql<number>`count(*) filter (where ${leads.drafts} is not null)`.mapWith(Number),
+      addedToday: sql<number>`count(*) filter (where ${gte(leads.createdAt, startOfToday)})`.mapWith(Number),
+    })
+    .from(leads)
+    .where(eq(leads.businessId, businessId));
+  return {
+    total: row?.total ?? 0,
+    hot: row?.hot ?? 0,
+    readyToContact: row?.readyToContact ?? 0,
+    drafts: row?.drafts ?? 0,
+    addedToday: row?.addedToday ?? 0,
+  };
+}
 
 const VALID_STAGES = new Set(["new", "drafted", "contacted", "replied", "won", "not_a_fit"]);
 
@@ -368,6 +457,12 @@ function buildLeadWhere(businessId: string, options: LeadFilterOptions): SQL {
   }
   if (options.hasEmail) filters.push(isNotNull(leads.email));
   if (options.evergreen) filters.push(eq(leads.isEvergreen, true));
+  if (options.freshness) {
+    const since = new Date();
+    if (options.freshness === "today") since.setHours(0, 0, 0, 0);
+    else since.setDate(since.getDate() - (options.freshness === "7d" ? 7 : 30));
+    filters.push(gte(leads.createdAt, since));
+  }
 
   const search = options.query?.trim().slice(0, 120);
   if (search) {
@@ -420,14 +515,27 @@ export async function exportLeadsForBusiness(businessId: string, options: Omit<L
     .limit(2_000);
 }
 
+/** Export exactly the rows the user selected (ownership checked by business). */
+export async function exportLeadsByIds(businessId: string, ids: string[]) {
+  const valid = ids.filter((id) => uuidRe.test(id)).slice(0, 500);
+  if (!valid.length) return [];
+  return db
+    .select()
+    .from(leads)
+    .where(and(eq(leads.businessId, businessId), inArray(leads.id, valid)))
+    .orderBy(desc(leads.score), desc(leads.createdAt))
+    .limit(500);
+}
+
 export async function listLeads(businessId: string) {
   return db.select().from(leads).where(eq(leads.businessId, businessId)).orderBy(desc(leads.score), desc(leads.createdAt)).limit(500);
 }
 
 export async function listLeadsForRun(userId: number, runId: string) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   const rows = await db.select({ lead: leads }).from(leads)
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(and(eq(leads.runId, runId), eq(businesses.userId, userId)))
+    .where(and(eq(leads.runId, runId), eq(businesses.userId, ownerId)))
     .orderBy(desc(leads.score));
   return rows.map(({ lead }) => lead);
 }

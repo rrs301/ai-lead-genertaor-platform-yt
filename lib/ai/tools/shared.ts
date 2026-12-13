@@ -12,17 +12,63 @@ export type SourceResult = {
   postedAt?: string;
 };
 
-/** Per-run cost accumulator: token usage + paid API credits consumed. */
+/** Per-run cost accumulator: token usage, paid API credits, and browser telemetry consumed. */
 export type RunCost = {
   kimiCalls: number;
   kimiTokensIn: number;
   kimiTokensOut: number;
   tavilyCredits: number;
   hunterCredits: number;
+  browserSteps: number;
+  browserDurationMs: number;
+  retryCount: number;
+  modelsUsed: string[];
+  maxAiCalls?: number;
+  maxInputTokens?: number;
+  maxOutputTokens?: number;
 };
 
-export function createRunCost(): RunCost {
-  return { kimiCalls: 0, kimiTokensIn: 0, kimiTokensOut: 0, tavilyCredits: 0, hunterCredits: 0 };
+export function createRunCost(limits?: {
+  maxAiCalls?: number;
+  maxInputTokens?: number;
+  maxOutputTokens?: number;
+}): RunCost {
+  return {
+    kimiCalls: 0,
+    kimiTokensIn: 0,
+    kimiTokensOut: 0,
+    tavilyCredits: 0,
+    hunterCredits: 0,
+    browserSteps: 0,
+    browserDurationMs: 0,
+    retryCount: 0,
+    modelsUsed: [],
+    maxAiCalls: limits?.maxAiCalls,
+    maxInputTokens: limits?.maxInputTokens,
+    maxOutputTokens: limits?.maxOutputTokens,
+  };
+}
+
+export function recordAiUsage(
+  cost: RunCost | undefined,
+  model: string,
+  usage?: { prompt_tokens?: number; completion_tokens?: number } | null
+) {
+  if (!cost) return;
+  cost.kimiCalls += 1;
+  cost.kimiTokensIn += usage?.prompt_tokens ?? 0;
+  cost.kimiTokensOut += usage?.completion_tokens ?? 0;
+  if (model && !cost.modelsUsed.includes(model)) {
+    cost.modelsUsed.push(model);
+  }
+}
+
+export function isAiBudgetExceeded(cost: RunCost | undefined): boolean {
+  if (!cost) return false;
+  if (cost.maxAiCalls && cost.kimiCalls >= cost.maxAiCalls) return true;
+  if (cost.maxInputTokens && cost.kimiTokensIn >= cost.maxInputTokens) return true;
+  if (cost.maxOutputTokens && cost.kimiTokensOut >= cost.maxOutputTokens) return true;
+  return false;
 }
 
 /** Per-run state shared by all tools: cache, budgets and the run's abort signal. */
@@ -32,8 +78,6 @@ export type ToolContext = {
   cache: Map<string, Promise<unknown>>;
   webSearches: number;
   maxWebSearches: number;
-  redditWebFallbacks: number;
-  maxRedditWebFallbacks: number;
   evergreen?: boolean;
   /** Mutable per-run cost accumulator shared with the agent. */
   cost?: RunCost;
@@ -45,8 +89,6 @@ export function createToolContext(signal?: AbortSignal, maxWebSearches = 12, eve
     cache: new Map(),
     webSearches: 0,
     maxWebSearches,
-    redditWebFallbacks: 0,
-    maxRedditWebFallbacks: 2,
     evergreen,
     cost,
   };

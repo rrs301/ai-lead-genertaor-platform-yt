@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDbUser } from "@/lib/businesses";
 import { createSchedule, deleteSchedule, runScheduledSearch, ScheduleError, toggleSchedule, updateSchedule } from "@/lib/jobs/scheduler";
 import { scheduleSchema } from "@/lib/schedule-schema";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), schedule: scheduleSchema }),
@@ -17,6 +18,7 @@ const actionSchema = z.discriminatedUnion("type", [
 export async function scheduleAction(payload: unknown) {
   const user = await getDbUser();
   if (!user) return { error: "Please sign in again." };
+  const ownerId = await getWorkspaceOwnerId(user.id);
   const parsed = actionSchema.safeParse(payload);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check your schedule details." };
 
@@ -24,19 +26,19 @@ export async function scheduleAction(payload: unknown) {
   try {
     switch (change.type) {
       case "create":
-        await createSchedule(user.id, change.schedule);
+        await createSchedule(ownerId, change.schedule);
         break;
       case "edit":
-        await updateSchedule(user.id, change.id, change.schedule);
+        await updateSchedule(ownerId, change.id, change.schedule);
         break;
       case "toggle":
-        await toggleSchedule(user.id, change.id, change.enabled);
+        await toggleSchedule(ownerId, change.id, change.enabled);
         break;
       case "delete":
-        await deleteSchedule(user.id, change.id);
+        await deleteSchedule(ownerId, change.id);
         break;
       case "run": {
-        const result = await runScheduledSearch(change.id, { source: "manual", userId: user.id });
+        const result = await runScheduledSearch(change.id, { source: "manual", userId: ownerId });
         revalidatePath("/schedules");
         if (result.status === "ignored") return { error: "Schedule not found." };
         return result.status === "started" ? { runId: result.runId } : { error: result.message ?? "The search could not start." };

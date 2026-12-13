@@ -6,6 +6,7 @@ import type {
 } from "openai/resources/chat/completions";
 import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
 import { extractJson } from "@/lib/ai/json";
+import { isAiBudgetExceeded, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
 
 /**
  * Screenshot input for the configured Requesty model. If the model rejects images (or REQUESTY_VISION=false), we
@@ -40,8 +41,9 @@ export async function kimiLookJson<S extends z.ZodType>(
   system: string,
   text: string,
   image: { image: string; mime: string } | null,
-  { signal, cost }: { signal?: AbortSignal; cost?: import("@/lib/ai/tools/shared").RunCost } = {}
+  { signal, cost }: { signal?: AbortSignal; cost?: RunCost } = {}
 ): Promise<z.infer<S> | null> {
+  if (isAiBudgetExceeded(cost)) return null;
   const { model, reasoningEffort } = kimiConfig();
   const withImage = !!image && visionEnabled();
   const params: ChatCompletionCreateParamsNonStreaming = {
@@ -55,15 +57,14 @@ export async function kimiLookJson<S extends z.ZodType>(
   if (isK3(model)) params.reasoning_effort = reasoningEffort;
   try {
     const res = await kimi().chat.completions.create(params, { signal });
-    if (cost) {
-      cost.kimiCalls += 1;
-      cost.kimiTokensIn += res.usage?.prompt_tokens ?? 0;
-      cost.kimiTokensOut += res.usage?.completion_tokens ?? 0;
-    }
+    recordAiUsage(cost, model, res.usage);
     const parsed = schema.safeParse(extractJson(res.choices[0]?.message?.content ?? ""));
     return parsed.success ? parsed.data : null;
   } catch (err) {
-    if (withImage && handleVisionError(err)) return kimiLookJson(schema, system, text, null, { signal, cost });
+    if (withImage && handleVisionError(err)) {
+      if (cost) cost.retryCount += 1;
+      return kimiLookJson(schema, system, text, null, { signal, cost });
+    }
     throw err;
   }
 }

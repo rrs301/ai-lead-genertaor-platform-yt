@@ -19,6 +19,7 @@ import {
   isComposioConfigured,
 } from "@/lib/integrations/composio";
 import type { IntegrationProvider } from "@/lib/integrations/providers";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 type LeadWithBusiness = { lead: Lead; business: Business };
 
@@ -44,11 +45,12 @@ function leadDisplayName(lead: Lead) {
 }
 
 async function getOwnedLead(userId: number, leadId: string): Promise<LeadWithBusiness> {
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ lead: leads, business: businesses })
     .from(leads)
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(and(eq(leads.id, leadId), eq(businesses.userId, userId)))
+    .where(and(eq(leads.id, leadId), eq(businesses.userId, ownerId)))
     .limit(1);
 
   if (!row) throw new Error("Lead not found.");

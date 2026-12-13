@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { businesses, db, leads, userIntegrations } from "@/db";
 import { isComposioConfigured } from "@/lib/integrations/composio";
+import { canUseIntegrationProvider, resolveUserEntitlements } from "@/lib/entitlements";
 import { syncLeadToProvider } from "@/lib/integrations/sync";
 
 /**
@@ -23,7 +24,12 @@ export async function syncRunLeadsToIntegrations(runId: string, userId: number) 
       ),
     );
 
-  const syncTargets = activeIntegrations.filter((item) => item.provider !== "gmail");
+  const ent = await resolveUserEntitlements(userId);
+  if (ent.suspended || ent.paidFeaturesRestricted) return;
+
+  const syncTargets = activeIntegrations.filter(
+    (item) => item.provider !== "gmail" && canUseIntegrationProvider(ent, item.provider).allowed
+  );
   if (!syncTargets.length) return;
 
   const runLeads = await db

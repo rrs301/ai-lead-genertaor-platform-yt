@@ -9,6 +9,7 @@ import { ACTIVE_BUSINESS_COOKIE, getDbUser } from "@/lib/businesses";
 import { discardOwnedBusiness } from "@/lib/jobs/scheduler";
 import { getActiveRun } from "@/lib/leads";
 import { targetingPreferencesSchema } from "@/lib/targeting";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,11 +26,12 @@ const updateBusinessSchema = z.object({
 export async function selectBusinessAction(id: string) {
   const user = await getDbUser();
   if (!user || !uuid.test(id)) return { error: "Not allowed" };
+  const ownerId = await getWorkspaceOwnerId(user.id);
 
   const [row] = await db
     .select({ id: businesses.id })
     .from(businesses)
-    .where(and(eq(businesses.id, id), eq(businesses.userId, user.id), eq(businesses.status, "ready")))
+    .where(and(eq(businesses.id, id), eq(businesses.userId, ownerId), eq(businesses.status, "ready")))
     .limit(1);
   if (!row) return { error: "Business not found" };
 
@@ -49,6 +51,7 @@ export async function updateBusinessAction(id: string, payload: unknown) {
   const user = await getDbUser();
   const parsed = updateBusinessSchema.safeParse(payload);
   if (!user || !uuid.test(id)) return { error: "Not allowed." };
+  const ownerId = await getWorkspaceOwnerId(user.id);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check your business details." };
 
   const value = parsed.data;
@@ -62,7 +65,7 @@ export async function updateBusinessAction(id: string, payload: unknown) {
       competitors: value.competitors,
       targetingPreferences: value.targetingPreferences,
     })
-    .where(and(eq(businesses.id, id), eq(businesses.userId, user.id)))
+    .where(and(eq(businesses.id, id), eq(businesses.userId, ownerId)))
     .returning({ id: businesses.id });
   if (!updated) return { error: "Business not found." };
 
@@ -76,18 +79,19 @@ export async function updateBusinessAction(id: string, payload: unknown) {
 export async function deleteBusinessAction(id: string) {
   const user = await getDbUser();
   if (!user || !uuid.test(id)) return { error: "Not allowed." };
+  const ownerId = await getWorkspaceOwnerId(user.id);
 
   const [owned] = await db
     .select({ id: businesses.id })
     .from(businesses)
-    .where(and(eq(businesses.id, id), eq(businesses.userId, user.id)))
+    .where(and(eq(businesses.id, id), eq(businesses.userId, ownerId)))
     .limit(1);
   if (!owned) return { error: "Business not found." };
 
   const active = await getActiveRun(id);
   if (active) return { error: "Stop the active lead search before deleting this business." };
 
-  await discardOwnedBusiness(user.id, id);
+  await discardOwnedBusiness(ownerId, id);
 
   const jar = await cookies();
   if (jar.get(ACTIVE_BUSINESS_COOKIE)?.value === id) {
@@ -105,6 +109,6 @@ export async function deleteBusinessAction(id: string) {
 export async function discardBusinessAction(id: string) {
   const user = await getDbUser();
   if (!user || !uuid.test(id)) return;
-  await discardOwnedBusiness(user.id, id);
+  await discardOwnedBusiness(await getWorkspaceOwnerId(user.id), id);
   revalidatePath("/", "layout");
 }

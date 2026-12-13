@@ -1,358 +1,302 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatDistanceToNow } from "date-fns";
-import { Check, Copy, ExternalLink, Mail, RotateCw } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ArrowUpRight, Download, Mail } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PlatformIcon, ScoreBadge, platformMeta } from "@/components/app/brand";
 import { useLeadRun } from "@/components/app/lead-run-provider";
-import { updateLeadStatusAction } from "@/app/actions/leads";
-import { DRAFT_TONES, gmailComposeUrl, mailtoComposeUrl, type DraftChannel, type DraftTone } from "@/lib/draft-tones";
-import type { Lead, LeadDrafts } from "@/db/schema";
+import { toast } from "@/components/ui/toast";
+import { bulkUpdateLeadLifecycleAction } from "@/app/actions/leads";
+import type { Lead } from "@/db/schema";
 import { cn } from "@/lib/utils";
 
-const statusTone: Record<Lead["status"], string> = {
+const lifecycleLabel: Record<string, string> = {
+  new: "New",
+  drafted: "Drafted",
+  contacted: "Contacted",
+  replied: "Replied",
+  won: "Won",
+  not_a_fit: "Not a fit",
+};
+
+const lifecycleTone: Record<string, string> = {
   new: "text-muted-foreground bg-secondary",
+  drafted: "text-violet-700 bg-violet-500/10 dark:text-violet-300",
   contacted: "text-chart-2 bg-chart-2/10",
   replied: "text-primary bg-primary/10",
-  ignored: "text-muted-foreground bg-secondary",
+  won: "text-emerald-700 bg-emerald-500/10 dark:text-emerald-300",
+  not_a_fit: "text-muted-foreground bg-secondary",
 };
-const statusLabel: Record<Lead["status"], string> = { new: "New", contacted: "Contacted", replied: "Replied", ignored: "Ignored" };
-const stageLabel: Record<string, string> = { new: "New", drafted: "Drafted", contacted: "Contacted", replied: "Replied", won: "Won", not_a_fit: "Not a fit" };
-const stageTone: Record<string, string> = { new: statusTone.new, drafted: "text-violet-700 bg-violet-500/10 dark:text-violet-300", contacted: statusTone.contacted, replied: statusTone.replied, won: "text-emerald-700 bg-emerald-500/10 dark:text-emerald-300", not_a_fit: statusTone.ignored };
 
-const displayName = (l: Lead) => l.personName || l.username || l.company || "Anonymous";
+const bulkActions: { status: string; label: string }[] = [
+  { status: "contacted", label: "Contacted" },
+  { status: "replied", label: "Replied" },
+  { status: "won", label: "Won" },
+];
+
+const displayName = (lead: Lead) => lead.personName || lead.username || lead.company || "Anonymous";
+
+/** "Today", "Yesterday", "3d ago", then a short date. Always relative to discovery. */
+function freshnessLabel(date: Date | string) {
+  const value = new Date(date);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  if (value >= startOfToday) return "Today";
+  const days = Math.floor((startOfToday.getTime() - value.getTime()) / 86_400_000);
+  if (days <= 1) return "Yesterday";
+  if (days < 7) return `${days}d ago`;
+  return value.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
 
 export function LeadsList({ leads }: { leads: Lead[] }) {
   const router = useRouter();
   const { dataVersion } = useLeadRun();
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = leads.find((l) => l.id === openId) ?? null;
+  const [rawSelected, setRawSelected] = useState<Set<string>>(new Set());
+  const [pending, startTransition] = useTransition();
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+
+  const ids = useMemo(() => leads.map((lead) => lead.id), [leads]);
+  // Selections only apply to rows on this page — prune stale ids during render
+  // instead of in an effect, so a page change can never act on a hidden lead.
+  const visibleSelection = useMemo(() => {
+    const live = new Set([...rawSelected].filter((id) => ids.includes(id)));
+    return live.size === rawSelected.size ? rawSelected : live;
+  }, [rawSelected, ids]);
+  const selected = visibleSelection;
+  const allSelected = leads.length > 0 && selected.size === leads.length;
+  const someSelected = selected.size > 0 && !allSelected;
 
   // New leads arrive while a run is going — refresh the server-rendered list.
   useEffect(() => {
     if (dataVersion) router.refresh();
   }, [dataVersion, router]);
 
-  return (
-    <>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="px-4 py-3 font-medium">Lead</th>
-              <th className="px-4 py-3 font-medium">Why picked</th>
-              <th className="px-4 py-3 font-medium">Fit</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="hidden px-4 py-3 font-medium xl:table-cell">Email</th>
-            </tr>
-          </thead>
-          <tbody>
-            {leads.map((l) => (
-              <tr
-                key={l.id}
-                onClick={() => setOpenId(l.id)}
-                className="cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-secondary/40"
-              >
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <PlatformIcon platform={l.platform} />
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setOpenId(l.id);
-                        }}
-                        className="max-w-48 truncate text-left font-medium hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {displayName(l)}
-                      </button>
-                      <p className="max-w-48 truncate text-xs text-muted-foreground">
-                        {[l.role, l.company].filter(Boolean).join(" · ") || platformMeta[l.platform]?.label}
-                      </p>
-                    </div>
-                  </div>
-                </td>
-                <td className="max-w-80 px-4 py-3 text-muted-foreground">
-                  <p className="line-clamp-2">{l.reason}</p>
-                </td>
-                <td className="px-4 py-3 whitespace-nowrap">
-                  <ScoreBadge score={l.score} />
-                </td>
-                <td className="px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap", stageTone[l.outreachStatus] ?? statusTone[l.status])}>
-                      {stageLabel[l.outreachStatus] ?? statusLabel[l.status]}
-                    </span>
-                    {l.isEvergreen && (
-                      <span className="rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary">
-                        Evergreen
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td className="hidden px-4 py-3 xl:table-cell">
-                  {l.email ? (
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-                      <Mail className="size-3.5" />
-                      {l.email}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">—</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected;
+  }, [someSelected]);
 
-      <Dialog open={!!open} onOpenChange={(v) => !v && setOpenId(null)}>
-        {open && <LeadDetail lead={open} />}
-      </Dialog>
-    </>
-  );
-}
+  const toggle = (id: string) => {
+    setRawSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
-function LeadDetail({ lead }: { lead: Lead }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [status, setStatus] = useState(lead.status);
-  const [drafts, setDrafts] = useState<LeadDrafts | null>(lead.drafts);
-  const [tone, setTone] = useState<DraftTone>("helpful");
-  const [regenChannel, setRegenChannel] = useState<DraftChannel | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  const toggleAll = () => {
+    setRawSelected(allSelected ? new Set() : new Set(ids));
+  };
 
-  const changeStatus = (next: Lead["status"]) => {
-    setStatus(next);
+  const runBulk = (status: string) => {
+    const chosen = [...selected];
     startTransition(async () => {
-      const res = await updateLeadStatusAction(lead.id, next);
-      if ("error" in res) setStatus(lead.status);
+      const result = await bulkUpdateLeadLifecycleAction(chosen, status);
+      if ("error" in result) {
+        toast.add({ type: "error", title: "Bulk update failed", description: result.error });
+        return;
+      }
+      toast.add({
+        title: status === "not_a_fit" ? `${result.updated} lead${result.updated === 1 ? "" : "s"} archived` : "Status updated",
+        description: status === "not_a_fit" ? undefined : `${result.updated} lead${result.updated === 1 ? "" : "s"} marked ${lifecycleLabel[status].toLowerCase()}.`,
+      });
+      setRawSelected(new Set());
+      setConfirmArchive(false);
       router.refresh();
     });
   };
 
-  async function regenerate(channel: DraftChannel) {
-    if (regenChannel) return;
-    setDraftError(null);
-    setRegenChannel(channel);
-    try {
-      const response = await fetch(`/api/leads/${lead.id}/draft`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ channel, tone }),
-      });
-      const result = (await response.json().catch(() => ({}))) as { drafts?: LeadDrafts; error?: string };
-      if (!response.ok || !result.drafts) throw new Error(result.error || "Could not regenerate draft.");
-      setDrafts(result.drafts);
-      router.refresh();
-    } catch (error) {
-      setDraftError(error instanceof Error ? error.message : "Could not regenerate draft.");
-    } finally {
-      setRegenChannel(null);
-    }
-  }
-
   return (
-    <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-      <DialogHeader>
-        <div className="flex items-center gap-3">
-          <PlatformIcon platform={lead.platform} size="lg" />
-          <div className="min-w-0">
-            <DialogTitle className="truncate">{displayName(lead)}</DialogTitle>
-            <DialogDescription className="truncate">
-              {[lead.role, lead.company, lead.location].filter(Boolean).join(" · ") || platformMeta[lead.platform]?.label}
-              {lead.postedAt && ` · ${formatDistanceToNow(new Date(lead.postedAt), { addSuffix: true })}`}
-            </DialogDescription>
-          </div>
-          <span className="ml-auto flex flex-wrap items-center gap-1.5">
-            {lead.isEvergreen && (
-              <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                Evergreen SEO
-              </span>
-            )}
-            <ScoreBadge score={lead.score} />
-          </span>
-        </div>
-      </DialogHeader>
-
-      <div className="space-y-4">
-        <p className="text-sm">{lead.reason}</p>
-        {lead.postExcerpt && (
-          <blockquote className="border-l-2 pl-3 text-sm text-muted-foreground italic">{lead.postExcerpt}</blockquote>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <a href={lead.postUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-            Open post <ExternalLink className="size-3" />
-          </a>
-          {lead.profileUrl && (
-            <a href={lead.profileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-              Profile <ExternalLink className="size-3" />
-            </a>
-          )}
-          <span className="text-muted-foreground">
-            Intent {lead.intentScore} · Fit {lead.fitScore}
-          </span>
-          <span className="ml-auto inline-flex items-center gap-2">
-            <span className="text-muted-foreground">Status</span>
-            <NativeSelect
-              size="sm"
-              value={status}
-              disabled={pending}
-              onChange={(e) => changeStatus(e.target.value as Lead["status"])}
-            >
-              {Object.entries(statusLabel).map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </span>
-        </div>
-
-        {lead.email && (
-          <p className="inline-flex items-center gap-1.5 font-mono text-xs">
-            <Mail className="size-3.5 text-muted-foreground" /> {lead.email}
-            <span className="font-sans text-muted-foreground">
-              ({lead.emailSource === "post" ? "from their post" : lead.emailSource === "hunter" ? "Hunter.io" : "company website"}
-              {lead.emailConfidence != null && ` · ${lead.emailConfidence}% confidence`})
-            </span>
-          </p>
-        )}
-
-        {drafts ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">Draft tone</span>
-              <div className="flex flex-wrap gap-1">
-                {DRAFT_TONES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTone(item.id)}
-                    className={cn(
-                      "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
-                      tone === item.id ? "bg-primary/15 text-primary ring-1 ring-primary/30" : "text-muted-foreground hover:bg-background hover:text-foreground"
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {draftError && <p role="alert" className="text-xs text-destructive">{draftError}</p>}
-            <Draft
-              label="Reply comment"
-              text={drafts.replyComment}
-              regenerating={regenChannel === "replyComment"}
-              onRegenerate={() => regenerate("replyComment")}
-            />
-            <Draft
-              label="Direct message"
-              text={drafts.directMessage}
-              regenerating={regenChannel === "directMessage"}
-              onRegenerate={() => regenerate("directMessage")}
-            />
-            {drafts.coldEmail && (
-              <Draft
-                label="Cold email"
-                text={`Subject: ${drafts.coldEmail.subject}\n\n${drafts.coldEmail.body}`}
-                regenerating={regenChannel === "coldEmail"}
-                onRegenerate={() => regenerate("coldEmail")}
-                emailCompose={lead.email ? { email: lead.email, subject: drafts.coldEmail.subject, body: drafts.coldEmail.body } : undefined}
-              />
-            )}
-            <div className="space-y-1 rounded-md border border-chart-2/25 bg-chart-2/5 p-3 text-xs text-muted-foreground">
-              <p>These are suggestions only. Check the recipient platform’s rules and applicable marketing laws before sending. A public post or profile does not by itself mean the person agreed to receive outreach.</p>
-              {drafts.coldEmail && <p>Before sending commercial email, verify the recipient type and location, use accurate sender details, include any required postal address and opt-out method, and honor prior objections.</p>}
-              <p>Flowmuse never posts or sends messages for you. You decide whether to use each draft.</p>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between rounded-lg border p-3 text-xs text-muted-foreground">
-            <span>No drafts for this lead yet.</span>
-            <Button type="button" size="xs" variant="outline" disabled={!!regenChannel} onClick={() => regenerate("replyComment")} className="gap-1">
-              <RotateCw className={cn("size-3", regenChannel && "animate-spin")} />
-              Generate reply
-            </Button>
-          </div>
-        )}
-      </div>
-    </DialogContent>
-  );
-}
-
-function Draft({
-  label,
-  text,
-  regenerating,
-  onRegenerate,
-  emailCompose,
-}: {
-  label: string;
-  text: string;
-  regenerating?: boolean;
-  onRegenerate?: () => void;
-  emailCompose?: { email: string; subject: string; body: string };
-}) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="rounded-lg border bg-background/40">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {emailCompose && (
+    <>
+      {selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b bg-surface-raised px-4 py-2 text-[12.5px]">
+          <span className="font-medium tabular-nums">{selected.size} selected</span>
+          <span className="hidden h-3.5 w-px bg-border sm:block" aria-hidden="true" />
+          {confirmArchive ? (
             <>
+              <span className="text-muted-foreground">Archive {selected.size} lead{selected.size === 1 ? "" : "s"}?</span>
+              <Button size="xs" variant="destructive" disabled={pending} onClick={() => runBulk("not_a_fit")}>
+                Archive
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setConfirmArchive(false)}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <>
+              {bulkActions.map((action) => (
+                <Button key={action.status} size="xs" variant="outline" disabled={pending} onClick={() => runBulk(action.status)}>
+                  {action.label}
+                </Button>
+              ))}
+              <Button size="xs" variant="outline" disabled={pending} onClick={() => setConfirmArchive(true)}>
+                Archive
+              </Button>
               <a
-                href={gmailComposeUrl(emailCompose.email, emailCompose.subject, emailCompose.body)}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "gap-1 text-xs")}
+                href={`/api/leads/export?ids=${[...selected].join(",")}`}
+                className={cn(buttonVariants({ variant: "outline", size: "xs" }), "gap-1")}
               >
-                <Mail className="size-3" />
-                Gmail
-              </a>
-              <a
-                href={mailtoComposeUrl(emailCompose.email, emailCompose.subject, emailCompose.body)}
-                className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "gap-1 text-xs")}
-              >
-                <ExternalLink className="size-3" />
-                Mail
+                <Download className="size-3" /> Export
               </a>
             </>
           )}
-          {onRegenerate && (
-            <button
-              type="button"
-              disabled={regenerating}
-              onClick={onRegenerate}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
-            >
-              <RotateCw className={cn("size-3", regenerating && "animate-spin")} />
-              {regenerating ? "Writing…" : "Regenerate"}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(text).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              });
-            }}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
-          >
-            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            {copied ? "Copied" : "Copy"}
-          </button>
+          <Button size="xs" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setRawSelected(new Set())}>
+            Clear
+          </Button>
         </div>
+      )}
+
+      {/* Desktop table */}
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[860px] text-[13px]">
+          <thead>
+            <tr className="border-b text-left text-[11px] tracking-[0.06em] text-ink-tertiary uppercase">
+              <th className="w-10 px-3 py-2.5">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  aria-label="Select all leads on this page"
+                  className="size-3.5 cursor-pointer accent-primary align-middle"
+                />
+              </th>
+              <th className="px-3 py-2.5 font-medium">Lead</th>
+              <th className="px-3 py-2.5 font-medium">Why picked</th>
+              <th className="w-[104px] px-3 py-2.5 font-medium">Fit</th>
+              <th className="w-[132px] px-3 py-2.5 font-medium">Outreach</th>
+              <th className="w-[92px] px-3 py-2.5 font-medium">Found</th>
+              <th className="w-9 px-2 py-2.5" />
+            </tr>
+          </thead>
+          <tbody>
+            {leads.map((lead) => {
+              const checked = selected.has(lead.id);
+              return (
+                <tr
+                  key={lead.id}
+                  onClick={() => router.push(`/inbox?lead=${lead.id}`)}
+                  className={cn(
+                    "group cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-surface-raised/70",
+                    checked && "bg-brand/[0.045]"
+                  )}
+                >
+                  <td className="px-3 py-2.5 align-middle" onClick={(event) => event.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggle(lead.id)}
+                      aria-label={`Select ${displayName(lead)}`}
+                      className="size-3.5 cursor-pointer accent-primary align-middle"
+                    />
+                  </td>
+                  <td className="max-w-[260px] px-3 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <PlatformIcon platform={lead.platform} />
+                      <div className="min-w-0">
+                        <Link
+                          href={`/inbox?lead=${lead.id}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="block max-w-[180px] truncate text-left font-medium hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {displayName(lead)}
+                        </Link>
+                        <p className="max-w-[210px] truncate text-[11.5px] text-ink-tertiary">
+                          {[platformMeta[lead.platform]?.label, lead.role, lead.company].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="min-w-[220px] max-w-[380px] px-3 py-2.5">
+                    <p className="line-clamp-2 leading-5 text-muted-foreground">{lead.reason}</p>
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <ScoreBadge score={lead.score} />
+                    <p className="mt-1 text-[10.5px] text-ink-tertiary tabular-nums">
+                      intent {lead.intentScore} · fit {lead.fitScore}
+                    </p>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={cn("rounded-md px-1.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap", lifecycleTone[lead.outreachStatus] ?? lifecycleTone.new)}>
+                        {lifecycleLabel[lead.outreachStatus] ?? "New"}
+                      </span>
+                      {lead.isEvergreen && (
+                        <span className="rounded-md border border-brand/30 bg-brand/10 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-brand-bright">
+                          Evergreen
+                        </span>
+                      )}
+                      {lead.email && <Mail className="size-3 text-ink-tertiary" aria-label="Has email" />}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap text-[12px] text-muted-foreground">
+                    <time dateTime={new Date(lead.createdAt).toISOString()} title={new Date(lead.createdAt).toLocaleString()}>
+                      {freshnessLabel(lead.createdAt)}
+                    </time>
+                  </td>
+                  <td className="px-2 py-2.5">
+                    <a
+                      href={lead.postUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(event) => event.stopPropagation()}
+                      aria-label={`Open original post from ${platformMeta[lead.platform]?.label}`}
+                      className="inline-grid size-6 place-items-center rounded-md text-ink-tertiary opacity-0 transition-opacity group-hover:opacity-100 hover:bg-secondary hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      <ArrowUpRight className="size-3.5" />
+                    </a>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-      <p className="px-3 py-2 text-sm whitespace-pre-wrap">{text}</p>
-    </div>
+
+      {/* Mobile cards */}
+      <ul className="divide-y md:hidden">
+        {leads.map((lead) => {
+          const checked = selected.has(lead.id);
+          return (
+            <li key={lead.id} className={cn("flex gap-2.5 px-4 py-3", checked && "bg-brand/[0.045]")}>
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => toggle(lead.id)}
+                aria-label={`Select ${displayName(lead)}`}
+                className="mt-1 size-3.5 shrink-0 cursor-pointer accent-primary"
+              />
+              <Link href={`/inbox?lead=${lead.id}`} className="min-w-0 flex-1 text-left">
+                <div className="flex items-start gap-2.5">
+                  <PlatformIcon platform={lead.platform} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate text-[14px] font-medium">{displayName(lead)}</span>
+                      <ScoreBadge score={lead.score} />
+                    </div>
+                    <p className="mt-0.5 truncate text-[11.5px] text-ink-tertiary">
+                      {[platformMeta[lead.platform]?.label, lead.role, lead.company].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="mt-1 line-clamp-2 text-[12.5px] leading-5 text-muted-foreground">{lead.reason}</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className={cn("rounded-md px-1.5 py-0.5 font-medium", lifecycleTone[lead.outreachStatus] ?? lifecycleTone.new)}>
+                        {lifecycleLabel[lead.outreachStatus] ?? "New"}
+                      </span>
+                      {lead.isEvergreen && (
+                        <span className="rounded-md border border-brand/30 bg-brand/10 px-1.5 py-0.5 font-medium text-brand-bright">Evergreen</span>
+                      )}
+                      <span className="text-ink-tertiary">Found {freshnessLabel(lead.createdAt)}</span>
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

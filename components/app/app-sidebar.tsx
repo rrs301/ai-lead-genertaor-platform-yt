@@ -21,13 +21,14 @@ import { cn } from "@/lib/utils";
 import { useLeadRun } from "@/components/app/lead-run-provider";
 import { Logo } from "@/components/app/brand";
 import { ThemeToggle } from "@/components/app/theme-toggle";
-import { clearUserJotIdentity, openUserJot } from "@/components/app/userjot-provider";
+import { openFeedback } from "@/components/app/sentry-feedback";
 import { Button } from "@/components/ui/button";
 import { signOutAction } from "@/app/actions/auth";
 import { BusinessSwitcher, type SwitcherBusiness } from "@/components/app/business-switcher";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -64,12 +65,12 @@ export function AppSidebar({
   user,
   businesses,
   activeBusinessId,
-  feedback,
+  feedbackEnabled = false,
 }: {
   user: { name: string | null; email: string };
   businesses: SwitcherBusiness[];
   activeBusinessId: string | null;
-  feedback?: { enabled: boolean; boardUrl: string | null };
+  feedbackEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const { usage, resetCountdown } = useLeadRun();
@@ -130,10 +131,10 @@ export function AppSidebar({
             {label}
           </Link>
         ))}
-        {feedback?.enabled && (
+        {feedbackEnabled && (
           <button
             type="button"
-            onClick={() => openUserJot("feedback", feedback.boardUrl)}
+            onClick={() => void openFeedback()}
             className="rounded-[8px] px-3 py-1.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
           >
             Feedback
@@ -205,10 +206,10 @@ export function AppSidebar({
         </p>
         <nav aria-label="Account" className="flex flex-col gap-0.5">
           {accountNav.map(({ href, label, icon }) => navLink(href, label, icon))}
-          {feedback?.enabled && (
+          {feedbackEnabled && (
             <button
               type="button"
-              onClick={() => openUserJot("feedback", feedback.boardUrl)}
+              onClick={() => void openFeedback()}
               aria-label="Send feedback"
               title={collapsed ? "Feedback" : undefined}
               className={cn(
@@ -226,33 +227,51 @@ export function AppSidebar({
           {usage && (
             <Link
               href="/billing"
-              title={collapsed ? `${usage.plan === "pro" ? "Pro" : "Free"} plan` : undefined}
-              aria-label={`${usage.plan === "pro" ? "Pro" : "Free"} plan, ${usage.runsUsed} of ${usage.runsLimit} searches used today`}
+              title={collapsed ? `${usage.planName} plan` : undefined}
+              aria-label={`${usage.planName} plan, ${usage.creditsRemaining} credits remaining`}
               className={cn(
                 "block rounded-[12px] border border-border bg-card/85 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors duration-150 hover:border-border-strong hover:bg-surface-raised",
+                (usage.subscriptionState === "past_due" || usage.subscriptionState === "payment_failed") &&
+                  "border-destructive/50 bg-destructive/[0.04]",
                 collapsed && "px-1.5 py-2"
               )}
             >
               {!collapsed ? (
                 <>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[13px] font-medium text-foreground">{usage.plan === "pro" ? "Pro plan" : "Free plan"}</span>
+                    <span className="text-[13px] font-medium text-foreground">
+                      {usage.planName}
+                      {usage.subscriptionState === "trialing" ? " Trial" : ""}
+                    </span>
                     <span className="text-[12px] tabular-nums text-muted-foreground">
-                      {usage.runsUsed} / {usage.runsLimit} searches
+                      {usage.creditsRemaining} credits left
                     </span>
                   </div>
                   <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-secondary">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-brand to-brand-bright transition-[width] duration-500"
-                      style={{ width: `${Math.min(100, Math.round((usage.runsUsed / Math.max(1, usage.runsLimit)) * 100))}%` }}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (usage.monthlyRemaining / Math.max(1, usage.monthlyLimit)) * 100
+                          )
+                        )}%`,
+                      }}
                     />
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-2">
                     <span className="text-[11.5px] text-ink-tertiary">
-                      {resetCountdown ? `Resets in ${resetCountdown}` : "Resets at midnight UTC"}
+                      {usage.subscriptionState === "past_due" || usage.subscriptionState === "payment_failed"
+                        ? "Payment overdue"
+                        : usage.purchasedRemaining > 0
+                          ? `${usage.monthlyRemaining} mo · ${usage.purchasedRemaining} top-up`
+                          : resetCountdown
+                            ? `Resets in ${resetCountdown}`
+                            : "Monthly cycle"}
                     </span>
-                    {usage.plan === "free" && (
-                      <span className="rounded-md bg-brand/15 px-1.5 py-0.5 text-[11px] font-medium text-brand-bright ring-1 ring-brand/25">
+                    {(usage.plan === "free" || usage.subscriptionState === "trialing") && (
+                      <span className="rounded-md bg-brand/15 px-1.5 py-0.5 text-[11px] font-medium text-brand-ink ring-1 ring-brand/25 dark:text-brand-bright">
                         Upgrade
                       </span>
                     )}
@@ -286,7 +305,9 @@ export function AppSidebar({
               )}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-60">
-              <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+              </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem render={<Link href="/settings" />} className="gap-2">
                 <Settings className="size-3.5 text-ink-tertiary" strokeWidth={1.5} /> Account settings
@@ -294,18 +315,15 @@ export function AppSidebar({
               <DropdownMenuItem render={<Link href="/billing" />} className="gap-2">
                 <CreditCard className="size-3.5 text-ink-tertiary" strokeWidth={1.5} /> Plan & billing
               </DropdownMenuItem>
-              {feedback?.enabled && (
-                <DropdownMenuItem className="gap-2" onClick={() => openUserJot("feedback", feedback.boardUrl)}>
+              {feedbackEnabled && (
+                <DropdownMenuItem className="gap-2" onClick={() => void openFeedback()}>
                   <MessageSquarePlus className="size-3.5 text-ink-tertiary" strokeWidth={1.5} /> Send feedback
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="gap-2"
-                onClick={() => {
-                  clearUserJotIdentity();
-                  signOutForm.current?.requestSubmit();
-                }}
+                onClick={() => signOutForm.current?.requestSubmit()}
               >
                 <LogOut className="size-3.5 text-ink-tertiary" strokeWidth={1.5} /> Sign out
               </DropdownMenuItem>

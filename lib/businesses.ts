@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { and, desc, eq } from "drizzle-orm";
 import { businesses, db, users, type Business } from "@/db";
 import { getCurrentUser, syncUser } from "@/lib/auth";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import type { BusinessDetails } from "@/lib/analyze-business";
 
 export const ACTIVE_BUSINESS_COOKIE = "flowmuse_business";
@@ -12,15 +13,26 @@ export async function getDbUser() {
   const authUser = await getCurrentUser();
   if (!authUser) return null;
   const [row] = await db.select().from(users).where(eq(users.authId, authUser.id)).limit(1);
-  if (row) return row;
-  return syncUser(authUser, "email");
+  if (row) {
+    if (row.email !== authUser.email) {
+      const refreshed = await syncUser(authUser, (row.provider === "google" ? "google" : "email"));
+      await getWorkspaceOwnerId(refreshed.id);
+      return refreshed;
+    }
+    await getWorkspaceOwnerId(row.id);
+    return row;
+  }
+  const created = await syncUser(authUser, "email");
+  await getWorkspaceOwnerId(created.id);
+  return created;
 }
 
 export async function listReadyBusinesses(userId: number) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   return db
     .select({ id: businesses.id, name: businesses.name, website: businesses.website, logoUrl: businesses.logoUrl })
     .from(businesses)
-    .where(and(eq(businesses.userId, userId), eq(businesses.status, "ready")))
+    .where(and(eq(businesses.userId, ownerId), eq(businesses.status, "ready")))
     .orderBy(desc(businesses.createdAt));
 }
 

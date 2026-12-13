@@ -1,10 +1,11 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db, leadRuns } from "@/db";
 import { runLeadAgent } from "@/lib/ai/lead-agent";
+import { settleRunReservation } from "@/lib/credits";
 import { createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
+import { cloudhikeConfig, verifyCloudhikeSignature } from "@/lib/jobs/config";
 
 /**
  * Background runner for lead generation.
@@ -12,28 +13,24 @@ import { createRunAlert, deliverImmediateNotifications } from "@/lib/notificatio
  *  - Otherwise (local dev, or CloudHike unavailable) → runs in-process with `after()`.
  */
 
-export function cloudhikeConfig() {
-  const { JOBS_API_URL, JOBS_API_KEY } = process.env;
-  const appUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
-  if (!JOBS_API_URL || !JOBS_API_KEY || !appUrl) return null;
-  try {
-    const { protocol, hostname: host } = new URL(appUrl);
-    if ((protocol !== "http:" && protocol !== "https:") || !host) return null;
-    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "0.0.0.0") return null;
-  } catch {
-    return null;
-  }
-  return { apiUrl: JOBS_API_URL.replace(/\/+$/, ""), apiKey: JOBS_API_KEY, appUrl: appUrl.replace(/\/+$/, "") };
-}
+export { cloudhikeConfig, verifyCloudhikeSignature };
 
 export async function startLeadRun(runId: string): Promise<"local" | "cloudhike"> {
   try {
     return await dispatchLeadRun(runId);
   } catch (error) {
-    await db.update(leadRuns).set({
+    const [failed] = await db.update(leadRuns).set({
       status: "failed", currentStep: "Failed", thinking: null,
       error: "The lead agent could not start. Please try again.", finishedAt: new Date(),
-    }).where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "queued")));
+    }).where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "queued"))).returning({ mode: leadRuns.mode, leadsFound: leadRuns.leadsFound });
+    if (failed) {
+      await settleRunReservation(runId, {
+        status: "failed",
+        mode: failed.mode,
+        leadsFound: failed.leadsFound,
+        failureReason: "Lead agent failed to dispatch.",
+      }).catch(() => {});
+    }
     throw error;
   }
 }
@@ -75,11 +72,21 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
       await runLeadAgent(runId);
     } catch (err) {
       console.error("[jobs] local lead run crashed:", err);
-      await db.update(leadRuns).set({
+      const [crashed] = await db.update(leadRuns).set({
         status: "failed", currentStep: "Failed", error: "The lead agent stopped unexpectedly.",
         thinking: null, needsHuman: false, finishedAt: new Date(),
-      }).where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "running")));
-      const [run] = await db.select({ userId: leadRuns.userId }).from(leadRuns).where(eq(leadRuns.id, runId)).limit(1);
+      }).where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "running")))
+        .returning({ userId: leadRuns.userId, mode: leadRuns.mode, leadsFound: leadRuns.leadsFound, stopRequested: leadRuns.stopRequested });
+      if (crashed) {
+        await settleRunReservation(runId, {
+          status: "failed",
+          mode: crashed.mode,
+          leadsFound: crashed.leadsFound,
+          stopRequested: crashed.stopRequested,
+          failureReason: "Lead agent crashed unexpectedly.",
+        }).catch(() => {});
+      }
+      const [run] = crashed?.userId ? [crashed] : await db.select({ userId: leadRuns.userId }).from(leadRuns).where(eq(leadRuns.id, runId)).limit(1);
       if (run?.userId) {
         await createRunAlert(runId, "failed", "The lead agent stopped unexpectedly.").catch((e) => console.error("[notifications] Could not create runner failure alert:", e));
         await deliverImmediateNotifications(run.userId).catch((e) => console.error("[notifications] Could not send runner failure alert:", e));
@@ -87,23 +94,4 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
     }
   });
   return "local";
-}
-
-/** Verifies `x-cloudhike-signature: t=<unix>,v1=<hex>` (HMAC-SHA256 of `${t}.${rawBody}`), max 5 minutes old. */
-export function verifyCloudhikeSignature(rawBody: string, header: string | null) {
-  const key = process.env.JOBS_API_KEY;
-  if (!key || !header) return false;
-  const parts = Object.fromEntries(
-    header.split(",").map((p) => {
-      const i = p.indexOf("=");
-      return [p.slice(0, i).trim(), p.slice(i + 1).trim()];
-    })
-  );
-  const t = Number(parts.t);
-  if (!Number.isFinite(t) || !t || Math.abs(Date.now() / 1000 - t) > 300) return false;
-  const v1 = String(parts.v1 ?? "");
-  if (!/^[0-9a-f]{64}$/i.test(v1)) return false;
-  const expected = createHmac("sha256", key).update(`${t}.${rawBody}`).digest();
-  const given = Buffer.from(v1, "hex");
-  return given.length === expected.length && timingSafeEqual(given, expected);
 }

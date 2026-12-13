@@ -9,11 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { PasswordInput } from "@/components/app/password-input";
-import { Logo } from "@/components/app/brand";
 import { ThemeToggle } from "@/components/app/theme-toggle";
+import { Logo } from "@/components/app/brand";
 import { authClient } from "@/lib/auth-client";
 
 const inputClass = "h-11 pl-10 text-sm";
+const googleErrorMessage = "Google sign-in did not finish. Please try again.";
 
 function getAppOrigin() {
   if (typeof window === "undefined") return "";
@@ -24,7 +25,7 @@ function getAppOrigin() {
   }
 }
 
-export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
+export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in" | "sign-up"; continueTo?: string }) {
   const isSignUp = mode === "sign-up";
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +34,8 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [pending, setPending] = useState(false);
   const [resendPending, setResendPending] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
+  const safeContinueTo = continueTo.startsWith("/") && !continueTo.startsWith("//") ? continueTo : "/dashboard";
+  const callbackUrl = () => `${getAppOrigin()}${safeContinueTo}`;
 
   // Use one canonical origin for OAuth. Neon Auth trusts localhost in dev, but
   // 127.0.0.1 is a different origin and can be rejected during the callback.
@@ -42,6 +45,55 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     const nextUrl = new URL(`${window.location.pathname}${window.location.search}${window.location.hash}`, appOrigin);
     window.location.replace(nextUrl.toString());
   }, []);
+
+  // A social sign-in returns here with `neon_auth_session_verifier` in the URL.
+  // The verifier must be exchanged for a session by calling getSession(); without
+  // this the browser stays signed out and the verifier is never consumed.
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const returning = params.has("neon_auth_session_verifier");
+
+    const clearVerifier = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("neon_auth_session_verifier");
+      window.history.replaceState(window.history.state, "", url.toString());
+    };
+
+    const checkSession = async () => {
+      try {
+        // One retry covers a cold Neon Auth instance that times out on first wake.
+        let result = await authClient.getSession();
+        if (!result?.data?.user && returning) {
+          await new Promise((resolve) => setTimeout(resolve, 1_200));
+          result = await authClient.getSession();
+        }
+        if (cancelled) return;
+        if (result?.data?.user) {
+          router.replace(safeContinueTo);
+          router.refresh();
+          return;
+        }
+        if (returning) {
+          setError(googleErrorMessage);
+          clearVerifier();
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (returning) {
+          // Raw HTTP status text is not useful to the user; use the plain message.
+          const message = err instanceof Error ? err.message : "";
+          setError(!message || /^HTTP \d{3}/.test(message) ? googleErrorMessage : message);
+          clearVerifier();
+        }
+      }
+    };
+
+    void checkSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [router, safeContinueTo]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -68,8 +120,8 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     setPending(true);
     try {
       const result = isSignUp
-        ? await authClient.signUp.email({ name, email, password, callbackURL: `${getAppOrigin()}/dashboard` })
-        : await authClient.signIn.email({ email, password, callbackURL: `${getAppOrigin()}/dashboard` });
+        ? await authClient.signUp.email({ name, email, password, callbackURL: callbackUrl() })
+        : await authClient.signIn.email({ email, password, callbackURL: callbackUrl() });
 
       if (result.error) {
         setError(result.error.message || (isSignUp ? "Could not create your account." : "Could not sign you in."));
@@ -83,7 +135,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
         return;
       }
 
-      router.replace("/dashboard");
+      router.replace(safeContinueTo);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
@@ -100,7 +152,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     try {
       const result = await authClient.sendVerificationEmail({
         email: verificationEmail,
-        callbackURL: `${getAppOrigin()}/dashboard`,
+        callbackURL: callbackUrl(),
       });
       if (result.error) throw new Error(result.error.message || "Could not resend the verification email.");
       setNotice("A new verification link has been sent. Check your inbox.");
@@ -122,7 +174,9 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     try {
       const result = await authClient.signIn.social({
         provider: "google",
-        callbackURL: `${getAppOrigin()}/dashboard`,
+        // Return to the sign-in page so it can exchange the session verifier,
+        // then continue to the original page.
+        callbackURL: `${appOrigin || getAppOrigin()}/sign-in?next=${encodeURIComponent(safeContinueTo)}`,
       });
       if (result?.error) {
         setError(result.error.message || "Google sign-in failed.");

@@ -1,13 +1,8 @@
 import { z } from "zod";
 import { getDbUser } from "@/lib/businesses";
-import {
-  createConnectLink,
-  getUserIntegration,
-  isProviderConfigured,
-  listUserIntegrations,
-} from "@/lib/integrations/composio";
-import { INTEGRATION_PROVIDERS, isIntegrationProvider } from "@/lib/integrations/providers";
-import { getPlan } from "@/lib/plans";
+import { createConnectLink, isProviderConfigured } from "@/lib/integrations/composio";
+import { isIntegrationProvider } from "@/lib/integrations/providers";
+import { assertCanConnectApp, EntitlementError } from "@/lib/entitlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,21 +43,13 @@ export async function POST(request: Request) {
     );
   }
 
-  // Free plan allows 1 active integration; Pro allows all providers.
-  if (getPlan(user) !== "pro") {
-    const existing = await listUserIntegrations(user.id);
-    const current = await getUserIntegration(user.id, provider);
-    const otherConnected = existing.filter(
-      (row) => row.provider !== provider && row.status === "connected",
-    );
-    if (otherConnected.length >= 1 && current?.status !== "connected") {
-      return Response.json(
-        {
-          error: `Free plan includes 1 active integration (${INTEGRATION_PROVIDERS.find((p) => p.id === otherConnected[0].provider)?.name ?? otherConnected[0].provider} is already connected). Upgrade to Pro for unlimited integrations.`,
-        },
-        { status: 403 },
-      );
+  try {
+    await assertCanConnectApp(user.id, provider);
+  } catch (err) {
+    if (err instanceof EntitlementError) {
+      return Response.json({ error: err.message, code: err.code }, { status: err.status });
     }
+    throw err;
   }
 
   try {

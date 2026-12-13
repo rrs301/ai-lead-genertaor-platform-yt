@@ -10,6 +10,7 @@ import {
   type SourceResult,
   type ToolContext,
 } from "@/lib/ai/tools/shared";
+
 import { webSearch } from "@/lib/ai/tools/web-search";
 
 const DAY = 86_400;
@@ -79,13 +80,10 @@ export function redditSearch(
         });
       }
     }
-    // 3. Last resort: a site:reddit.com web search (snippets only, capped so Reddit cannot drain the web budget).
+    // 3. Last resort: a site:reddit.com web search. Reddit 403s this host's IP on every request, so
+    // this is the normal path here, not an edge case; it draws from the shared web budget instead
+    // of a separate 2-call cap that left most Reddit queries returning nothing.
     if (!data) {
-      if (ctx.redditWebFallbacks >= ctx.maxRedditWebFallbacks) {
-        log("reddit_search", `web fallback cap (${ctx.maxRedditWebFallbacks}) reached, skipping "${query}"`);
-        return [];
-      }
-      ctx.redditWebFallbacks++;
       const results = await webSearch(ctx, query, sub ? `reddit.com/r/${sub}` : "reddit.com");
       return results.filter((r) => r.platform === "reddit" && (/\/comments\//.test(r.url) || /\/r\/[^/]+\//.test(r.url)) && !/\/user\//.test(r.url));
     }

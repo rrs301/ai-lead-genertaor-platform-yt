@@ -8,20 +8,22 @@ import { clip } from "@/lib/ai/tools/shared";
 import { getDbUser } from "@/lib/businesses";
 import { DRAFT_TONES } from "@/lib/draft-tones";
 import { uuidRe } from "@/lib/leads";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  channel: z.enum(["replyComment", "directMessage", "coldEmail"]),
+  channel: z.enum(["replyComment", "directMessage", "coldEmail", "both"]),
   tone: z.enum(["helpful", "direct", "concise", "curious"]),
 });
 
-const textDraftSchema = z.object({ text: z.string().trim().min(1) });
-const emailDraftSchema = z.object({
-  subject: z.string().trim().min(1),
-  body: z.string().trim().min(1),
-});
+  const textDraftSchema = z.object({ text: z.string().trim().min(1) });
+  const bothDraftSchema = z.object({ replyComment: z.string().trim().min(1), directMessage: z.string().trim().min(1) });
+  const emailDraftSchema = z.object({
+    subject: z.string().trim().min(1),
+    body: z.string().trim().min(1),
+  });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getDbUser();
@@ -33,12 +35,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Choose a valid channel and tone." }, { status: 400 });
   const { channel, tone } = parsed.data;
+  const ownerId = await getWorkspaceOwnerId(user.id);
 
   const [row] = await db
     .select({ lead: leads, business: businesses })
     .from(leads)
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(and(eq(leads.id, id), eq(businesses.userId, user.id)))
+    .where(and(eq(leads.id, id), eq(businesses.userId, ownerId)))
     .limit(1);
   if (!row) return Response.json({ error: "Lead not found." }, { status: 404 });
   if (channel === "coldEmail" && !row.lead.email) {
@@ -90,6 +93,24 @@ ${brief}`;
         body: words(result.body, 160),
       },
     };
+  } else if (channel === "both") {
+    const system = `You write outreach drafts for ${row.business.name} (${row.business.website}) that a human reviews before posting manually.
+Tone: ${toneMeta.label} — ${toneMeta.instruction}
+Write a public reply to their post, max 80 words, no links unless essential, no emoji spam, and a short private direct message, max 60 words, referencing their post specifically.
+Write naturally in the language of the post.
+Reply with ONLY JSON: {"replyComment":string,"directMessage":string}
+
+${brief}`;
+    const result = await kimiJson(bothDraftSchema, system, `Lead:\n${context}`, {
+      signal: request.signal,
+      maxTokens: 1_500,
+    });
+    if (!result) return Response.json({ error: "Could not regenerate drafts. Please try again." }, { status: 502 });
+    nextDrafts = {
+      ...existing,
+      replyComment: words(result.replyComment, 80),
+      directMessage: words(result.directMessage, 60),
+    };
   } else {
     const limitWords = channel === "replyComment" ? 80 : 60;
     const channelInstruction =
@@ -124,7 +145,7 @@ ${brief}`;
       leadId: row.lead.id,
       userId: user.id,
       kind: "drafts",
-      detail: `Regenerated ${channel === "replyComment" ? "reply" : channel === "directMessage" ? "DM" : "email"} draft (${toneMeta.label} tone).`,
+      detail: `Regenerated ${channel === "replyComment" ? "reply" : channel === "directMessage" ? "DM" : channel === "both" ? "reply + DM" : "email"} draft (${toneMeta.label} tone).`,
     });
   });
 

@@ -1,7 +1,10 @@
 // Server-only module: uses next/headers and must never be imported from client components.
 import { cache } from "react";
+import { headers } from "next/headers";
 import { createNeonAuth } from "@neon/auth/next/server";
-import { db, users, type User } from "@/db";
+import { eq } from "drizzle-orm";
+import { billingCustomers, db, users, type User } from "@/db";
+import { sendBillingEmailOnce } from "@/lib/billing/emails";
 
 export const auth = createNeonAuth({
   baseUrl: process.env.NEON_AUTH_BASE_URL!,
@@ -33,6 +36,16 @@ export async function syncUser(authUser: AuthUser, provider: "email" | "google" 
       },
     })
     .returning();
+  await db
+    .update(billingCustomers)
+    .set({ email: row.email, name: row.name })
+    .where(eq(billingCustomers.userId, row.id))
+    .catch(() => {});
+  void sendBillingEmailOnce({
+    userId: row.id,
+    dedupeKey: `email:welcome:${row.id}`,
+    event: { type: "welcome", name: row.name },
+  }).catch(() => {});
   return row;
 }
 
@@ -54,6 +67,113 @@ export const getSignInMethods = cache(async (): Promise<{ hasPassword: boolean; 
   }
 });
 
+export type AccountSession = {
+  id: string;
+  current: boolean;
+  browser: string;
+  platform: string;
+  ipAddress: string | null;
+  createdAt: string | null;
+};
+
+type RawSession = {
+  id?: string | null;
+  createdAt?: string | Date | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+};
+
+/** Human-readable browser and platform from a session user agent. */
+function describeUserAgent(userAgent?: string | null) {
+  const ua = userAgent ?? "";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /OPR\//.test(ua)
+      ? "Opera"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Firefox\//.test(ua)
+          ? "Firefox"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Unknown browser";
+  const platform = /iPhone|iPad|iPod/.test(ua)
+    ? "iOS"
+    : /Android/.test(ua)
+      ? "Android"
+      : /Mac OS X|Macintosh/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "Unknown device";
+  return { browser, platform };
+}
+
+/**
+ * Sessions signed in to this account, shaped for display. Session tokens are
+ * never read or returned — only device, IP and creation metadata.
+ */
+export const getAccountSessions = cache(async (): Promise<AccountSession[]> => {
+  let current: RawSession | null = null;
+  try {
+    const result = (await auth.getSession()) as { data?: { session?: RawSession } } | null;
+    current = result?.data?.session ?? null;
+  } catch (cause) {
+    console.error("[auth] Could not read the current session", cause);
+  }
+
+  let userAgent = current?.userAgent ?? null;
+  if (!userAgent) {
+    try {
+      userAgent = (await headers()).get("user-agent");
+    } catch {
+      userAgent = null;
+    }
+  }
+
+  const entries: AccountSession[] = [];
+  if (current?.id) {
+    const { browser, platform } = describeUserAgent(userAgent);
+    entries.push({
+      id: current.id,
+      current: true,
+      browser,
+      platform,
+      ipAddress: current.ipAddress ?? null,
+      createdAt: current.createdAt ? new Date(current.createdAt).toISOString() : null,
+    });
+  }
+
+  try {
+    const listResult = (await auth.listSessions()) as { data?: unknown };
+    const list = listResult?.data;
+    const rows = (Array.isArray(list) ? list : []) as RawSession[];
+    for (const row of rows) {
+      if (!row?.id || row.id === current?.id) continue;
+      const { browser, platform } = describeUserAgent(row.userAgent);
+      entries.push({
+        id: row.id,
+        current: false,
+        browser,
+        platform,
+        ipAddress: row.ipAddress ?? null,
+        createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
+      });
+    }
+  } catch (cause) {
+    // Listing every session requires a freshly authenticated session. The current
+    // one is still accurate, so show it and keep the sign-out-elsewhere action.
+    console.warn(
+      "[auth] Other sessions unavailable:",
+      cause instanceof Error ? cause.message : cause,
+    );
+  }
+
+  return entries.sort((a, b) => Number(b.current) - Number(a.current));
+});
+
 /** The signed-in user (validated against Neon Auth), or null. Cached per request. */
 export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   const { data: session } = await auth.getSession();
@@ -63,3 +183,22 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   if (!user || user.emailVerified === false) return null;
   return user;
 });
+
+/**
+ * The signed-in user for public pages. A failed session read must not take a
+ * public page down, so a failure only means "no user". Cached per request.
+ */
+export const getOptionalUser = cache(async (): Promise<AuthUser | null> => {
+  try {
+    return await getCurrentUser();
+  } catch (cause) {
+    console.warn(
+      "[auth] Session read failed; treating the visitor as signed out:",
+      cause instanceof Error ? cause.message : cause,
+    );
+    return null;
+  }
+});
+
+/** Signed-in state for public pages, with the same fallback. Cached per request. */
+export const getSignedIn = cache(async (): Promise<boolean> => Boolean(await getOptionalUser()));

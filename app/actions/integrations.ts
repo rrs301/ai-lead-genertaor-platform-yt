@@ -10,6 +10,8 @@ import {
   updateIntegrationSettings,
 } from "@/lib/integrations/composio";
 import { isIntegrationProvider } from "@/lib/integrations/providers";
+import { canUseIntegrationProvider, resolveUserEntitlements } from "@/lib/entitlements";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import { syncLeadToProvider, testIntegrationProvider } from "@/lib/integrations/sync";
 import { createFlowmuseSpreadsheet, parseSpreadsheetId } from "@/lib/integrations/targets";
 import { uuidRe } from "@/lib/leads";
@@ -36,6 +38,11 @@ export async function saveIntegrationConfigAction(payload: unknown) {
   }
 
   const provider = parsed.data.provider;
+  const ent = await resolveUserEntitlements(await getWorkspaceOwnerId(user.id));
+  const access = canUseIntegrationProvider(ent, provider);
+  if (!access.allowed) {
+    return { error: access.reason || "Upgrade your plan to configure this integration." };
+  }
   const value = parsed.data;
   const existing = await getUserIntegration(user.id, provider);
   if (!existing || existing.status !== "connected") {
@@ -139,6 +146,12 @@ export async function syncLeadToIntegrationAction(leadId: string, provider: stri
   if (!user) return { error: "Please sign in again." };
   if (!uuidRe.test(leadId) || !isIntegrationProvider(provider)) {
     return { error: "Invalid sync request." };
+  }
+
+  const ent = await resolveUserEntitlements(await getWorkspaceOwnerId(user.id));
+  const access = canUseIntegrationProvider(ent, provider);
+  if (!access.allowed) {
+    return { error: access.reason || "Upgrade your plan to sync leads to this integration." };
   }
 
   try {

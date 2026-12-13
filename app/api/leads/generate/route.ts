@@ -1,6 +1,7 @@
 import { getDbUser } from "@/lib/businesses";
 import { computersConfigured } from "@/lib/computer/client";
 import { createLeadRun, getActiveRun, getOwnedBusiness } from "@/lib/leads";
+import { DEEP_SEARCH_COMING_SOON_MESSAGE, DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 import { quotaMessage } from "@/lib/plans";
 import { startLeadRun } from "@/lib/jobs/runner";
 
@@ -13,14 +14,22 @@ const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /**
  * POST { businessId, mode?: "quick" | "deep" } → { runId }. Returns the in-flight run instead of starting a second one.
- * "quick" = free public-web agent; "deep" = web phase + cloud computer phase (same run, counters and dedupe).
+ * "quick" = 1 credit; "deep" = 3 credits (Starter/Growth/Agency). Deep search is paused for
+ * launch (DEEP_SEARCH_ENABLED) and rejected here with a "coming soon" error.
  */
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return json(401, { error: "Please sign in again." });
 
   const body = (await request.json().catch(() => null)) as { businessId?: string; mode?: string; evergreen?: boolean } | null;
-  const mode = body?.mode === "deep" && computersConfigured() ? "deep" : "quick";
+  const requestedDeep = body?.mode === "deep";
+  if (requestedDeep && !DEEP_SEARCH_ENABLED) {
+    return json(403, { error: DEEP_SEARCH_COMING_SOON_MESSAGE, code: "DEEP_SEARCH_COMING_SOON" });
+  }
+  if (requestedDeep && !computersConfigured()) {
+    return json(503, { error: "Deep search cloud browser service is not configured on this server." });
+  }
+  const mode = requestedDeep ? "deep" : "quick";
   const evergreen = body?.evergreen === true && mode === "quick";
   const business = await getOwnedBusiness(user.id, body?.businessId);
   if (!business) return json(404, { error: "Business not found." });
@@ -36,14 +45,25 @@ export async function POST(request: Request) {
   const result = await createLeadRun({ userId: user.id, businessId: business.id, mode, evergreen, trigger: "manual" });
   if (result.kind === "active") return json(200, { runId: result.runId, existing: true });
   if (result.kind === "quota") {
-    return json(429, { error: quotaMessage(result.usage), code: "QUOTA_EXCEEDED", usage: result.usage });
+    return json(429, {
+      error: result.message || quotaMessage(result.usage, mode),
+      code: "QUOTA_EXCEEDED",
+      usage: result.usage,
+    });
+  }
+  if (result.kind === "forbidden") {
+    return json(403, {
+      error: result.reason ?? "Your current plan does not support this search mode.",
+      code: "code" in result ? result.code : "PLAN_UPGRADE_REQUIRED",
+      usage: "usage" in result ? result.usage : undefined,
+    });
   }
   if (result.kind !== "created") return json(409, { error: "This business is unavailable." });
 
   try {
     const runner = await startLeadRun(result.runId);
-    return json(202, { runId: result.runId, runner, mode });
+    return json(202, { runId: result.runId, runner, mode, creditsReserved: result.creditsReserved });
   } catch {
-    return json(503, { error: "The lead agent could not start. Please try again." });
+    return json(503, { error: "The lead agent could not start. Reserved credits were refunded." });
   }
 }

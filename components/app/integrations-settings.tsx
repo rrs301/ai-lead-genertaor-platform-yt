@@ -2,20 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
-  Database,
   ExternalLink,
-  FileSpreadsheet,
   Link2,
   Loader2,
-  Mail,
-  MessageSquare,
-  Plug,
   RefreshCw,
+  Search,
+  ShieldCheck,
   Sparkles,
   Unplug,
+  X,
 } from "lucide-react";
 import {
   createGoogleSheetAction,
@@ -24,56 +23,104 @@ import {
   saveIntegrationConfigAction,
   testIntegrationAction,
 } from "@/app/actions/integrations";
-import { Badge } from "@/components/ui/badge";
+import { ConnectorLogo } from "@/components/app/connector-logo";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { UserIntegration } from "@/db/schema";
 import {
+  CATEGORY_LABEL,
+  INTEGRATION_CATEGORIES,
   INTEGRATION_PROVIDERS,
+  type IntegrationCategory,
   type IntegrationProvider,
   type IntegrationProviderMeta,
 } from "@/lib/integrations/providers";
+import { PLAN_CATALOG, type Plan, type PlanFeatures } from "@/lib/plans-config";
 import { cn } from "@/lib/utils";
 
 type TargetOption = { id: string; name?: string; title?: string; isPrivate?: boolean };
+type StatusFilter = "all" | "connected" | "disconnected";
+type CategoryFilter = "all" | IntegrationCategory;
 
-const PROVIDER_ICON: Record<IntegrationProvider, typeof Plug> = {
-  hubspot: Database,
-  googlesheets: FileSpreadsheet,
-  notion: Database,
-  slack: MessageSquare,
-  gmail: Mail,
+const STATUS_LABEL: Record<string, string> = {
+  connected: "Connected",
+  pending: "Pending auth",
+  expired: "Reconnect needed",
+  error: "Needs attention",
+  disconnected: "Not connected",
 };
 
-function StatusBadge({ status }: { status: string }) {
-  if (status === "connected") {
-    return (
-      <Badge variant="default" className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600">
-        <CheckCircle2 className="size-3" />
-        Connected
-      </Badge>
-    );
-  }
-  if (status === "pending") {
-    return <Badge variant="secondary">Pending auth</Badge>;
-  }
-  if (status === "expired" || status === "error") {
-    return <Badge variant="destructive">Needs attention</Badge>;
-  }
-  return <Badge variant="outline">Not connected</Badge>;
+function StatusPill({ status }: { status: string }) {
+  const connected = status === "connected";
+  const needsAttention = status === "expired" || status === "error";
+
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium",
+        connected && "border-primary/40 bg-primary/10 text-primary",
+        needsAttention && "border-amber-500/30 bg-amber-500/10 text-amber-500 dark:text-amber-300",
+        status === "pending" && "border-border bg-muted text-muted-foreground",
+        !connected && !needsAttention && status !== "pending" && "border-border bg-transparent text-muted-foreground",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 rounded-full",
+          connected && "bg-primary",
+          needsAttention && "bg-amber-500",
+          status === "pending" && "bg-muted-foreground",
+          !connected && !needsAttention && status !== "pending" && "bg-muted-foreground/60",
+        )}
+      />
+      {STATUS_LABEL[status] ?? "Not connected"}
+    </span>
+  );
 }
 
-function IntegrationCard({
+function FilterChip({
+  active,
+  onClick,
+  children,
+  tone = "brand",
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  tone?: "brand" | "neutral";
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "h-8 shrink-0 rounded-full border px-3 text-[12.5px] font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        active
+          ? tone === "brand"
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-border-strong bg-surface-raised text-foreground"
+          : "border-border text-muted-foreground hover:border-border-strong hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ConnectorCard({
   meta,
   row,
   configured,
+  limitReached,
 }: {
   meta: IntegrationProviderMeta;
   row: UserIntegration | null;
   configured: boolean;
+  limitReached: boolean;
 }) {
   const router = useRouter();
-  const Icon = PROVIDER_ICON[meta.id];
   const connected = row?.status === "connected";
 
   const [connecting, setConnecting] = useState(false);
@@ -195,38 +242,52 @@ function IntegrationCard({
   }
 
   return (
-    <section className="flex flex-col justify-between overflow-hidden rounded-2xl border bg-card shadow-sm shadow-black/[0.03]">
-      <div className="space-y-4 p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3.5">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl border bg-secondary/70 text-foreground">
-              <Icon className="size-4.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold">{meta.name}</h2>
-                <StatusBadge status={row?.status ?? "disconnected"} />
-              </div>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{meta.description}</p>
+    <article className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 hover:border-border-strong">
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div className="flex items-start gap-3.5">
+          <ConnectorLogo src={meta.logo} name={meta.name} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="truncate text-[15px] leading-6 font-semibold tracking-[-0.01em]">{meta.name}</h2>
+              <StatusPill status={row?.status ?? "disconnected"} />
             </div>
+            <p className="mt-0.5 text-[10.5px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              {CATEGORY_LABEL[meta.category]}
+            </p>
           </div>
         </div>
 
+        <p className="text-[13px] leading-5 text-muted-foreground">{meta.description}</p>
+
+        <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted-foreground">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck aria-hidden="true" className="size-3.5 text-muted-foreground/70" />
+            <dt className="sr-only">Connection method</dt>
+            <dd>{meta.connectionMethod}</dd>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Link2 aria-hidden="true" className="size-3.5 text-muted-foreground/70" />
+            <dt className="sr-only">Destination</dt>
+            <dd>{meta.destination}</dd>
+          </div>
+        </dl>
+
         {!configured && !connected && (
-          <p className="rounded-xl border border-dashed bg-muted/30 px-3 py-2 text-[11px] leading-5 text-muted-foreground">
+          <p className="rounded-lg border border-dashed border-border px-3 py-2 text-[11px] leading-5 text-muted-foreground">
             Set <code className="font-mono text-foreground">COMPOSIO_API_KEY</code> in{" "}
             <code className="font-mono text-foreground">.env.local</code> to enable OAuth connections.
           </p>
         )}
 
-        {row?.lastError && (
-          <p className="rounded-xl border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">
+        {row?.lastError && !connected && (
+          <p className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[11.5px] leading-5 text-amber-600 dark:text-amber-300">
+            <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
             {row.lastError}
           </p>
         )}
 
         {connected && (
-          <div className="space-y-4 rounded-xl border bg-muted/20 p-4">
+          <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
             {meta.id === "slack" && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -353,7 +414,7 @@ function IntegrationCard({
             )}
 
             {meta.supportsAutoSync && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                 <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium">
                   <input
                     type="checkbox"
@@ -386,7 +447,8 @@ function IntegrationCard({
                 <Link href="/inbox" className="font-medium text-primary hover:underline">
                   Outreach inbox
                 </Link>{" "}
-                and click <strong>Save to Gmail Drafts</strong>—Flowmuse never sends cold emails automatically.
+                and click <strong className="font-semibold text-foreground">Save to Gmail Drafts</strong>—Flowmuse never
+                sends cold emails automatically.
               </p>
             )}
           </div>
@@ -396,16 +458,21 @@ function IntegrationCard({
           <p
             role="status"
             className={cn(
-              "text-xs",
-              feedback.error ? "text-destructive" : "text-emerald-600 dark:text-emerald-400",
+              "flex items-start gap-1.5 text-[11.5px] leading-5",
+              feedback.error ? "text-red-500 dark:text-red-400" : "text-primary",
             )}
           >
+            {feedback.error ? (
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            ) : (
+              <CheckCircle2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            )}
             {feedback.error ?? feedback.success}
           </p>
         )}
       </div>
 
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/15 px-5 py-3.5 sm:px-6">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/10 px-5 py-3.5">
         {connected ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -432,7 +499,9 @@ function IntegrationCard({
           </>
         ) : (
           <>
-            <span className="text-[11px] text-muted-foreground">One-click OAuth 2.0 connection</span>
+            <span className="text-[11px] text-muted-foreground">
+              {limitReached ? "Plan limit reached" : "One-click OAuth 2.0"}
+            </span>
             <div className="flex items-center gap-2">
               {(row?.status === "pending" || row?.status === "expired" || row?.status === "error") && (
                 <Button
@@ -459,32 +528,80 @@ function IntegrationCard({
           </>
         )}
       </footer>
-    </section>
+    </article>
   );
 }
 
 export function IntegrationsSettings({
   integrations,
   readiness,
-  isPro,
+  plan,
+  connectedLimit,
+  features,
   banner,
 }: {
   integrations: UserIntegration[];
   readiness: Record<IntegrationProvider, boolean>;
-  isPro: boolean;
+  plan: Plan;
+  connectedLimit: number | null;
+  features?: PlanFeatures;
   banner: { type: "success" | "error"; text: string } | null;
 }) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<CategoryFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>("all");
 
   const connectedCount = integrations.filter((i) => i.status === "connected").length;
+  const planName = PLAN_CATALOG[plan].name;
+  const effectiveFeatures = features ?? PLAN_CATALOG[plan].features;
+  const allowanceLabel =
+    connectedLimit === null
+      ? "Unlimited"
+      : connectedLimit === 0
+        ? "Upgrade required"
+        : `${connectedLimit} connected app${connectedLimit === 1 ? "" : "s"}`;
+  const limitReached = connectedLimit !== null && connectedCount >= connectedLimit;
+  const filtering = query.trim().length > 0 || category !== "all" || status !== "all";
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return INTEGRATION_PROVIDERS.filter((meta) => {
+      const row = integrations.find((item) => item.provider === meta.id) ?? null;
+      const isConnected = row?.status === "connected";
+      if (status === "connected" && !isConnected) return false;
+      if (status === "disconnected" && isConnected) return false;
+      if (category !== "all" && meta.category !== category) return false;
+      if (!needle) return true;
+      return [meta.name, meta.description, meta.destination, CATEGORY_LABEL[meta.category]]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [query, category, status, integrations]);
 
   function syncStatuses() {
+    setRefreshNote(null);
     startRefresh(async () => {
-      await refreshIntegrationsAction();
+      const result = await refreshIntegrationsAction();
+      if ("error" in result) setRefreshNote(result.error ?? "Could not refresh statuses.");
+      else setRefreshNote("Connection statuses are up to date.");
       router.refresh();
     });
   }
+
+  function resetFilters() {
+    setQuery("");
+    setCategory("all");
+    setStatus("all");
+  }
+
+  const progress =
+    connectedLimit === null
+      ? null
+      : Math.min(100, Math.round((connectedCount / Math.max(1, connectedLimit)) * 100));
 
   return (
     <div className="space-y-6">
@@ -492,55 +609,167 @@ export function IntegrationsSettings({
         <div
           role="status"
           className={cn(
-            "rounded-2xl border px-4 py-3 text-sm",
+            "flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm",
             banner.type === "error"
               ? "border-destructive/30 bg-destructive/[0.06] text-destructive"
-              : "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300",
+              : "border-primary/30 bg-primary/[0.07] text-foreground",
           )}
         >
-          {banner.text}
+          {banner.type === "error" ? (
+            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          ) : (
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+          )}
+          <span className="leading-6">{banner.text}</span>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card px-5 py-4">
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium">
-            {isPro
-              ? `Pro workspace · ${connectedCount} of ${INTEGRATION_PROVIDERS.length} apps connected`
-              : `Free plan · ${Math.min(connectedCount, 1)} of 1 connected app active`}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {isPro
-              ? "Connect any combination of CRMs, Slack alerts, and Gmail drafts."
-              : "Free includes 1 connected app. Upgrade to Pro to connect all apps."}
-          </p>
+      <section className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex h-6 items-center rounded-full bg-primary px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary-foreground">
+                {planName} plan
+              </span>
+              <span className="text-[11.5px] text-muted-foreground">Allowance: {allowanceLabel}</span>
+            </div>
+            <p className="mt-2 text-sm font-medium tabular-nums">
+              {connectedCount} active {connectedCount === 1 ? "integration" : "integrations"}
+              <span className="font-normal text-muted-foreground">
+                {" · "}
+                {INTEGRATION_PROVIDERS.length} available
+              </span>
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+              {effectiveFeatures.crmSync && effectiveFeatures.slack
+                ? `${planName} includes full CRM synchronization, Slack, and productivity integrations.`
+                : effectiveFeatures.basicIntegrations
+                  ? `${planName} includes up to ${connectedLimit ?? 2} basic integrations (Google Sheets, Notion, Gmail). Upgrade to Growth for HubSpot CRM sync and Slack.`
+                  : "Free includes basic lead management. Upgrade to Starter for basic integrations or Growth for HubSpot CRM & Slack."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={syncStatuses} disabled={refreshing}>
+              <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
+              Refresh status
+            </Button>
+            {(!effectiveFeatures.crmSync || !effectiveFeatures.slack) && (
+              <Link href="/billing" className={cn(buttonVariants({ size: "sm" }))}>
+                Upgrade plan
+              </Link>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={syncStatuses} disabled={refreshing}>
-            <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
-            Refresh status
-          </Button>
-          {!isPro && (
-            <Link href="/billing" className={cn(buttonVariants({ size: "sm" }))}>
-              Upgrade to Pro
-            </Link>
+
+        {progress !== null && (
+          <div className="h-px w-full bg-border" role="presentation">
+            <div
+              className="h-px bg-primary transition-[width] duration-300"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        )}
+        <p aria-live="polite" className="sr-only">
+          {refreshNote}
+        </p>
+      </section>
+
+      <div className="space-y-3" role="search">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative w-full sm:max-w-xs">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <label htmlFor="integration-search" className="sr-only">
+              Search integrations
+            </label>
+            <Input
+              id="integration-search"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search integrations…"
+              className="h-8 pl-8"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["all", "connected", "disconnected"] as const).map((value) => (
+              <FilterChip key={value} active={status === value} tone="neutral" onClick={() => setStatus(value)}>
+                {value === "all" ? "All apps" : value === "connected" ? "Connected" : "Not connected"}
+              </FilterChip>
+            ))}
+          </div>
+        </div>
+
+        <div className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 py-0.5">
+          <FilterChip active={category === "all"} onClick={() => setCategory("all")}>
+            All
+          </FilterChip>
+          {INTEGRATION_CATEGORIES.map((item) => (
+            <FilterChip key={item.id} active={category === item.id} onClick={() => setCategory(item.id)}>
+              {item.label}
+            </FilterChip>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-0.5">
+          <p aria-live="polite" className="text-[11.5px] text-muted-foreground tabular-nums">
+            {visible.length} of {INTEGRATION_PROVIDERS.length} integrations
+          </p>
+          {filtering && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-[11.5px] font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Clear filters
+            </button>
           )}
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        {INTEGRATION_PROVIDERS.map((meta) => {
-          const row = integrations.find((item) => item.provider === meta.id) ?? null;
-          return (
-            <IntegrationCard
-              key={`${meta.id}:${row?.status ?? "disconnected"}:${row?.connectedAccountId ?? "none"}`}
-              meta={meta}
-              row={row}
-              configured={readiness[meta.id]}
-            />
-          );
-        })}
-      </div>
+      {visible.length > 0 ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {visible.map((meta) => {
+            const row = integrations.find((item) => item.provider === meta.id) ?? null;
+            const featureBlocked =
+              meta.id === "hubspot"
+                ? !effectiveFeatures.crmSync
+                : meta.id === "slack"
+                  ? !effectiveFeatures.slack
+                  : !effectiveFeatures.basicIntegrations;
+            return (
+              <ConnectorCard
+                key={`${meta.id}:${row?.status ?? "disconnected"}:${row?.connectedAccountId ?? "none"}`}
+                meta={meta}
+                row={row}
+                configured={readiness[meta.id]}
+                limitReached={(limitReached || featureBlocked) && row?.status !== "connected"}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+          <p className="text-sm font-medium">No integrations match your filters</p>
+          <p className="mt-1 text-xs text-muted-foreground">Try another search, category, or connection status.</p>
+          <Button type="button" size="sm" variant="outline" className="mt-4" onClick={resetFilters}>
+            Clear filters
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

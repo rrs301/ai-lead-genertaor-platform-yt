@@ -1,10 +1,11 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { businesses, db } from "@/db";
 import { businessInputSchema } from "@/lib/business-schema";
 import { runBusinessAgent } from "@/lib/ai/business-agent";
 import { kimiConfig } from "@/lib/ai/kimi";
 import { getDbUser, toBusinessDetails } from "@/lib/businesses";
-import { getPlan, PLANS } from "@/lib/plans";
+import { assertCanAddBusiness, EntitlementError } from "@/lib/entitlements";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import type { AnalyzeEvent } from "@/lib/analyze-business";
 
 export const runtime = "nodejs";
@@ -16,6 +17,7 @@ const json = (status: number, error: string) => Response.json({ error }, { statu
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return json(401, "Please sign in again.");
+  const ownerId = await getWorkspaceOwnerId(user.id);
 
   try {
     kimiConfig();
@@ -35,21 +37,12 @@ export async function POST(request: Request) {
     const [existing] = await db
       .select({ id: businesses.id, status: businesses.status })
       .from(businesses)
-      .where(and(eq(businesses.userId, user.id), eq(businesses.website, input.website)))
+      .where(and(eq(businesses.userId, ownerId), eq(businesses.website, input.website)))
       .limit(1);
     if (existing?.status === "ready") return json(409, "You've already added this website.");
 
     if (!existing) {
-      const plan = getPlan(user);
-      const limit = PLANS[plan].businessesLimit;
-      const [totals] = await db
-        .select({ n: count() })
-        .from(businesses)
-        .where(and(eq(businesses.userId, user.id), eq(businesses.status, "ready")));
-      if ((totals?.n ?? 0) >= limit) {
-        const upgrade = plan === "free" ? " Upgrade to Pro for up to 10 businesses." : "";
-        return json(429, `You have reached the ${PLANS[plan].name} plan limit of ${limit} businesses.${upgrade}`);
-      }
+      await assertCanAddBusiness(ownerId);
     }
 
     // Create (or reset a previously failed row) as "scanning".
@@ -62,7 +55,7 @@ export async function POST(request: Request) {
       : await db
           .insert(businesses)
           .values({
-            userId: user.id,
+            userId: ownerId,
             name: input.name,
             website: input.website,
             description: input.description || null,
@@ -71,6 +64,9 @@ export async function POST(request: Request) {
           })
           .returning({ id: businesses.id });
   } catch (err) {
+    if (err instanceof EntitlementError) {
+      return json(err.status, err.message);
+    }
     console.error("[api/business] could not start the analysis:", err);
     return json(500, "We couldn't start the analysis just now. Please try again in a moment.");
   }

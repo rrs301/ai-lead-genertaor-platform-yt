@@ -14,14 +14,22 @@ import {
   users,
 } from "@/db";
 import { assertPublicUrl } from "@/lib/ai/crawler";
-import { getPlan } from "@/lib/plans";
+import { resolveUserEntitlements } from "@/lib/entitlements";
 
 type NotificationInput = {
   userId: number;
   businessId?: string | null;
   leadId?: string | null;
   runId?: string | null;
-  kind: "lead" | "run_succeeded" | "run_failed" | "schedule_issue" | "follow_up" | "billing_payment_failed" | "billing_payment_received";
+  kind:
+    | "lead"
+    | "run_succeeded"
+    | "run_failed"
+    | "schedule_issue"
+    | "follow_up"
+    | "billing_payment_failed"
+    | "billing_payment_received"
+    | "billing_notice";
   dedupeKey: string;
   title: string;
   body: string;
@@ -237,8 +245,8 @@ export async function createLeadAlert(leadId: string, userId: number) {
   });
 
   if (prefs.webhookEnabled && prefs.webhookUrl) {
-    const [owner] = await db.select({ plan: users.plan }).from(users).where(eq(users.id, userId)).limit(1);
-    if (owner && getPlan(owner) === "pro") {
+    const ent = await resolveUserEntitlements(userId);
+    if (ent.limits.features.webhooks && !ent.paidFeaturesRestricted && !ent.suspended) {
       const format = (prefs.webhookFormat === "slack" || prefs.webhookFormat === "discord" ? prefs.webhookFormat : "json") as WebhookFormat;
       await dispatchWebhook(prefs.webhookUrl, format, {
         event: "lead.qualified",
@@ -289,8 +297,8 @@ export async function createRunAlert(runId: string, status: "succeeded" | "faile
   });
 
   if (prefs.webhookEnabled && prefs.webhookUrl) {
-    const [owner] = await db.select({ plan: users.plan }).from(users).where(eq(users.id, run.userId)).limit(1);
-    if (owner && getPlan(owner) === "pro") {
+    const ent = await resolveUserEntitlements(run.userId);
+    if (ent.limits.features.webhooks && !ent.paidFeaturesRestricted && !ent.suspended) {
       const format = (prefs.webhookFormat === "slack" || prefs.webhookFormat === "discord" ? prefs.webhookFormat : "json") as WebhookFormat;
       await dispatchWebhook(prefs.webhookUrl, format, {
         event: status === "succeeded" ? "run.succeeded" : "run.failed",
@@ -367,7 +375,6 @@ function appUrl(path: string) {
   const base =
     process.env.APP_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    process.env.RENDER_EXTERNAL_URL ||
     "http://localhost:3000";
   try { return new URL(path, base).toString(); } catch { return `http://localhost:3000${path}`; }
 }

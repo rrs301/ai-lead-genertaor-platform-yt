@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { businesses, db, leads, outreachActivities } from "@/db";
 import { getDbUser } from "@/lib/businesses";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import { uuidRe } from "@/lib/leads";
 
 const STATUSES = ["new", "contacted", "replied", "ignored"] as const;
@@ -27,7 +28,8 @@ export async function saveLeadOutreachAction(id: string, payload: unknown) {
   const parsed = outreachSchema.safeParse(payload);
   if (!user || !uuidRe.test(id) || !parsed.success) return { error: "Check the lead details and try again." };
   const value = parsed.data;
-  const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, user.id));
+  const ownerId = await getWorkspaceOwnerId(user.id);
+  const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, ownerId));
   const [previous] = await db.select({
     status: leads.outreachStatus,
     notes: leads.outreachNotes,
@@ -69,12 +71,51 @@ export async function saveLeadOutreachAction(id: string, payload: unknown) {
   return { ok: true };
 }
 
+const LIFECYCLE = ["new", "drafted", "contacted", "replied", "won", "not_a_fit"] as const;
+type Lifecycle = (typeof LIFECYCLE)[number];
+
+/** Map the sales lifecycle onto the legacy status enum so older views keep working. */
+function legacyStatusFor(status: Lifecycle): Status {
+  if (status === "contacted") return "contacted";
+  if (status === "replied") return "replied";
+  if (status === "not_a_fit") return "ignored";
+  return "new";
+}
+
+/** Bulk move a selection through the outreach lifecycle. Ownership is enforced per business. */
+export async function bulkUpdateLeadLifecycleAction(ids: string[], status: string) {
+  const user = await getDbUser();
+  const valid = Array.isArray(ids) ? ids.filter((id) => uuidRe.test(id)).slice(0, 100) : [];
+  const next = LIFECYCLE.find((value) => value === status);
+  if (!user || !next || !valid.length) return { error: "Select a few leads and try again." };
+
+  const ownerId = await getWorkspaceOwnerId(user.id);
+  const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, ownerId));
+  const touched = next === "contacted" || next === "replied" || next === "won";
+  const rows = await db
+    .update(leads)
+    .set({
+      outreachStatus: next,
+      status: legacyStatusFor(next),
+      ...(touched ? { lastOutreachAt: new Date() } : {}),
+    })
+    .where(and(inArray(leads.id, valid), inArray(leads.businessId, owned)))
+    .returning({ id: leads.id });
+
+  if (!rows.length) return { error: "Those leads are no longer available." };
+  revalidatePath("/leads");
+  revalidatePath("/inbox");
+  revalidatePath("/dashboard");
+  return { ok: true as const, updated: rows.length };
+}
+
 /** Mark a lead as contacted / replied / ignored (the user posts manually — we only track it). */
 export async function updateLeadStatusAction(id: string, status: Status) {
   const user = await getDbUser();
   if (!user || !uuidRe.test(id) || !STATUSES.includes(status)) return { error: "Not allowed" };
 
-  const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, user.id));
+  const ownerId = await getWorkspaceOwnerId(user.id);
+  const owned = db.select({ id: businesses.id }).from(businesses).where(eq(businesses.userId, ownerId));
   const [row] = await db
     .update(leads)
     .set({ status, outreachStatus: status === "ignored" ? "not_a_fit" : status })

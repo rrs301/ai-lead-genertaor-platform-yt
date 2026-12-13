@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, notificationDeliveries, notificationPreferences, notifications } from "@/db";
 import { getDbUser } from "@/lib/businesses";
-import { getPlan } from "@/lib/plans";
+import { resolveUserEntitlements } from "@/lib/entitlements";
 import {
   deliverDailyDigest,
   deliverImmediateNotifications,
@@ -15,6 +15,7 @@ import {
   validateWebhookUrl,
 } from "@/lib/notifications";
 import { isResendConfigured, syncDigestSchedule } from "@/lib/notification-settings";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 const preferencesSchema = z.object({
   inAppEnabled: z.boolean(),
@@ -43,9 +44,10 @@ export async function saveNotificationPreferencesAction(payload: unknown) {
     return { error: "Email notifications need RESEND_API_KEY and RESEND_FROM_EMAIL configured on the server first." };
   }
 
-  const isPro = getPlan(user) === "pro";
-  if (value.webhookEnabled && !isPro) {
-    return { error: "Slack, Discord, and custom webhook alerts are available on the Pro plan." };
+  const ent = await resolveUserEntitlements(await getWorkspaceOwnerId(user.id));
+  const canUseWebhooks = ent.limits.features.webhooks && !ent.paidFeaturesRestricted && !ent.suspended;
+  if (value.webhookEnabled && !canUseWebhooks) {
+    return { error: "Slack, Discord, and custom webhook alerts are available on Growth and Agency plans." };
   }
 
   let cleanWebhookUrl: string | null = value.webhookUrl?.trim() || null;
@@ -78,7 +80,7 @@ export async function saveNotificationPreferencesAction(payload: unknown) {
     scheduleAlertsEnabled: value.scheduleAlertsEnabled,
     digestTime: value.digestTime,
     timezone: value.timezone,
-    webhookEnabled: isPro ? value.webhookEnabled : false,
+    webhookEnabled: canUseWebhooks ? value.webhookEnabled : false,
     webhookUrl: cleanWebhookUrl,
     webhookFormat: value.webhookFormat,
   };
@@ -130,8 +132,9 @@ export async function notificationAction(payload: unknown) {
       .where(eq(notificationDeliveries.id, delivery.id));
     await deliverNotificationEmail(delivery.id);
   } else if (parsed.data.type === "test-webhook") {
-    if (getPlan(user) !== "pro") {
-      return { error: "Slack, Discord, and webhook alerts require the Pro plan." };
+    const ent = await resolveUserEntitlements(await getWorkspaceOwnerId(user.id));
+    if (!ent.limits.features.webhooks || ent.paidFeaturesRestricted || ent.suspended) {
+      return { error: "Slack, Discord, and webhook alerts require Growth or Agency." };
     }
     try {
       await dispatchWebhook(parsed.data.url, parsed.data.format, {

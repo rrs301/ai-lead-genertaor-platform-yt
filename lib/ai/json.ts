@@ -5,6 +5,7 @@ import type {
   ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
+import { isAiBudgetExceeded, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
 
 /** Pulls the JSON object out of a model reply (tolerates code fences / stray prose). */
 export function extractJson(content: string): unknown {
@@ -40,14 +41,15 @@ export async function kimiJson<S extends z.ZodType>(
   ];
 
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (isAiBudgetExceeded(cost)) {
+      console.warn("[kimiJson] execution AI budget reached, stopping further calls");
+      return null;
+    }
     const params: ChatCompletionCreateParamsNonStreaming = { model, messages, max_tokens: maxTokens };
     if (isK3(model)) params.reasoning_effort = reasoningEffort;
     const res = await kimi().chat.completions.create(params, { signal });
-    if (cost) {
-      cost.kimiCalls += 1;
-      cost.kimiTokensIn += res.usage?.prompt_tokens ?? 0;
-      cost.kimiTokensOut += res.usage?.completion_tokens ?? 0;
-    }
+    recordAiUsage(cost, model, res.usage);
+    if (attempt > 0 && cost) cost.retryCount += 1;
     const message = res.choices[0]?.message;
     const content = message?.content ?? "";
 

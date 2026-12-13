@@ -1,5 +1,7 @@
 import { getBusinessSwitcherData, getDbUser } from "@/lib/businesses";
-import { exportLeadsForBusiness, getOwnedBusiness, type LeadFilterOptions } from "@/lib/leads";
+import { resolveUserEntitlements } from "@/lib/entitlements";
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
+import { exportLeadsByIds, exportLeadsForBusiness, getOwnedBusiness, type LeadFilterOptions } from "@/lib/leads";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +16,7 @@ function csvCell(value: string | number | boolean | null | undefined) {
 export async function GET(request: Request) {
   const user = await getDbUser();
   if (!user) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  const ownerId = await getWorkspaceOwnerId(user.id);
 
   const { searchParams } = new URL(request.url);
   const requestedBusinessId = searchParams.get("businessId");
@@ -21,18 +24,36 @@ export async function GET(request: Request) {
   const business = await getOwnedBusiness(user.id, businessId);
   if (!business) return Response.json({ error: "Business not found." }, { status: 404 });
 
+  const format = searchParams.get("format");
+  const isWhitelabel = format === "whitelabel";
+  if (isWhitelabel) {
+    const ent = await resolveUserEntitlements(ownerId);
+    if (!ent.limits.features.whiteLabelExports || ent.paidFeaturesRestricted || ent.suspended) {
+      return Response.json(
+        { error: "White-label exports are available on the Agency plan." },
+        { status: 403 }
+      );
+    }
+  }
+
   const tierParam = searchParams.get("tier");
   const tier: LeadFilterOptions["tier"] =
     tierParam === "hot" || tierParam === "warm" || tierParam === "cool" ? tierParam : undefined;
 
-  const rows = await exportLeadsForBusiness(business.id, {
-    query: searchParams.get("q") ?? undefined,
-    platform: searchParams.get("platform") ?? undefined,
-    tier,
-    stage: searchParams.get("stage") ?? undefined,
-    hasEmail: searchParams.get("email") === "1",
-    evergreen: searchParams.get("evergreen") === "1",
-  });
+  // An explicit selection wins: export exactly those rows, still scoped to this business.
+  const ids = (searchParams.get("ids") ?? "").split(",").filter(Boolean);
+  const freshness = searchParams.get("freshness");
+  const rows = ids.length
+    ? await exportLeadsByIds(business.id, ids)
+    : await exportLeadsForBusiness(business.id, {
+        query: searchParams.get("q") ?? undefined,
+        platform: searchParams.get("platform") ?? undefined,
+        tier,
+        stage: searchParams.get("stage") ?? undefined,
+        hasEmail: searchParams.get("email") === "1",
+        evergreen: searchParams.get("evergreen") === "1",
+        freshness: freshness === "today" || freshness === "7d" || freshness === "30d" ? freshness : undefined,
+      });
 
   const headers = [
     "Name",
@@ -87,7 +108,7 @@ export async function GET(request: Request) {
 
   const slug = business.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "leads";
   const date = new Date().toISOString().slice(0, 10);
-  const filename = `${slug}-leads-${date}.csv`;
+  const filename = isWhitelabel ? `${slug}-client-report-${date}.csv` : `${slug}-leads-${date}.csv`;
 
   return new Response(lines.join("\r\n"), {
     headers: {

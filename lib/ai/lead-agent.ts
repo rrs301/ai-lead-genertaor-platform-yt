@@ -29,7 +29,7 @@ import {
   type SourceResult,
   type ToolArgs,
 } from "@/lib/ai/tools";
-import { clip, hostOf, isLoginWalled, limiter, createRunCost, type RunCost } from "@/lib/ai/tools/shared";
+import { clip, hostOf, isAiBudgetExceeded, isLoginWalled, limiter, createRunCost, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
 import {
   HOT_SCORE,
   MAX_LEAD_AGE_DAYS,
@@ -48,18 +48,33 @@ import {
 import { releaseComputer, runDeepSearch } from "@/lib/ai/computer-agent";
 import { platformOfUrl } from "@/lib/social-platforms";
 import type { TargetSource } from "@/lib/targeting";
-import { freeCapNotice, PRO_MAX_LEADS_PER_RUN } from "@/lib/plans";
+import { freeCapNotice, getUsage, type Plan } from "@/lib/plans";
+import { DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
+import { EXECUTION_BUDGETS, persistRunCostRecord } from "@/lib/billing/costs";
+import { sendBillingEmailOnce } from "@/lib/billing/emails";
+import { settleRunReservation } from "@/lib/credits";
 import { createLeadAlert, createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
 import { syncRunLeadsToIntegrations } from "@/lib/integrations/pipeline";
 
 /* ---------- Limits ---------- */
 
 const MAX_PARALLEL_FETCHES = 5;
-const MAX_SEARCH_TURNS = 8;
+/**
+ * Search turns are ~12 s each (one Kimi round trip) and only gather candidates, which are free
+ * to qualify and expensive to miss. Few turns, many parallel tool calls per turn.
+ */
+const MAX_SEARCH_TURNS = 5;
+/**
+ * Candidate posts worth qualifying. Qualification is the cheap, high-yield phase (~1 lead per 6-8
+ * posts, ~$0.014 per 5-post call); searching is the expensive one (~$0.008 per web search plus a
+ * Kimi turn). Targeting 3x the lead cap made the search loop unreachable, so it always ran to its
+ * deadline and most collected posts were never even read.
+ */
+const MAX_CANDIDATES = 60;
 const DAY_MS = 86_400_000;
 
 /** Soft deadlines (ms since start) per phase; the hard stop aborts everything at ~4 minutes. */
-const BUDGET = { search: 100_000, enrich: 120_000, qualify: 185_000, email: 205_000, drafts: 228_000, hard: 240_000 };
+const BUDGET = { search: 60_000, enrich: 75_000, qualify: 180_000, email: 200_000, drafts: 225_000, hard: 240_000 };
 /** Deep runs: the web phase is capped at ~90 s; the cloud computer gets the rest of the run budget. */
 const DEEP_WEB_BUDGET = { search: 38_000, enrich: 46_000, qualify: 68_000, email: 76_000, drafts: 86_000, hard: 90_000 };
 type Budget = typeof BUDGET;
@@ -251,13 +266,22 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     return { status: "skipped", leadsFound: existing?.leadsFound ?? 0 };
   }
 
-  const deep = claimed.mode === "deep";
-  const leadCap = claimed.leadCap ?? PRO_MAX_LEADS_PER_RUN;
-  const deadline = Date.now() + RUN_BUDGET_MS;
-  const cost = createRunCost();
+  // Deep search is paused for launch: a queued deep run executes as quick-only
+  // (web phase, no cloud computer) and settlement refunds the deep surcharge.
+  const deep = claimed.mode === "deep" && DEEP_SEARCH_ENABLED;
+  const leadCap = claimed.leadCap ?? 5;
+  const budgetLimits = deep ? EXECUTION_BUDGETS.deep : EXECUTION_BUDGETS.quick;
+  const runStartedMs = Date.now();
+  const deadline = runStartedMs + budgetLimits.maxDurationMs;
+  const cost = createRunCost({
+    maxAiCalls: budgetLimits.maxAiCalls,
+    maxInputTokens: budgetLimits.maxInputTokens,
+    maxOutputTokens: budgetLimits.maxOutputTokens,
+  });
   const { state, phase, report, flush } = createReporter(runId);
   const hardStop = AbortSignal.timeout(deep ? DEEP_WEB_BUDGET.hard : BUDGET.hard);
   let computerUserId: number | null = null;
+  let deepComputerUsed = false;
 
   try {
     const [business] = await db.select().from(businesses).where(eq(businesses.id, claimed.businessId)).limit(1);
@@ -287,7 +311,10 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
       phase.step = null;
       if (state.leadsFound < leadCap) {
         const deepResult = await runDeepSearch(runId, { business, reporter: { state, phase, report, flush }, deadline, leadCap, cost });
-        if (deepResult.computerUsed) computerUserId = business.userId;
+        if (deepResult.computerUsed) {
+          computerUserId = business.userId;
+          deepComputerUsed = true;
+        }
         notice = deepResult.notice ?? notice;
         if (!state.leadsFound) {
           if (deepResult.error) throw deepResult.error;
@@ -297,9 +324,22 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     }
 
     if (claimed.leadCap !== null && state.leadsFound >= leadCap) {
-      notice = [notice, freeCapNotice(leadCap)].filter(Boolean).join(" ");
+      notice = [notice, freeCapNotice(leadCap, (claimed.planAtRun as Plan) || "free")].filter(Boolean).join(" ");
     }
     await flush();
+
+    const settlement = await settleRunReservation(runId, {
+      status: "succeeded",
+      mode: claimed.mode,
+      leadsFound: state.leadsFound,
+      deepComputerUsed,
+    });
+    if (settlement.creditsRefunded > 0 && claimed.mode === "deep" && !deepComputerUsed) {
+      notice = [notice, `Refunded ${settlement.creditsRefunded} deep-search credits because the cloud browser phase did not run.`]
+        .filter(Boolean)
+        .join(" ");
+    }
+
     await db
       .update(leadRuns)
       .set({
@@ -312,14 +352,52 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
         leadsFound: state.leadsFound,
         hotLeads: state.hotLeads,
         emailsFound: state.emailsFound,
+        creditsConsumed: settlement.creditsConsumed,
         finishedAt: new Date(),
       })
       .where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "running")));
+
+    await persistRunCostRecord({
+      runId,
+      userId: claimed.userId ?? null,
+      businessId: claimed.businessId,
+      searchMode: claimed.mode,
+      planSlug: claimed.planAtRun || "free",
+      creditsReserved: claimed.creditsReserved,
+      creditsConsumed: settlement.creditsConsumed,
+      cost,
+      executionDurationMs: Date.now() - runStartedMs,
+      leadsDiscovered: state.leadsFound,
+      qualifiedLeads: state.leadsFound,
+      runStatus: "succeeded",
+    }).catch((e) => console.error("[cost] Failed to persist run cost:", e));
+
     if (claimed.userId) {
       await createRunAlert(runId, "succeeded").catch((error) => console.error("[notifications] Could not create run alert:", error));
       await deliverImmediateNotifications(claimed.userId).catch((error) => console.error("[notifications] Could not send immediate alerts:", error));
       if (state.leadsFound > 0) {
         await syncRunLeadsToIntegrations(runId, claimed.userId).catch((error) => console.error("[integrations] Could not sync run leads:", error));
+      }
+      // Send low/exhausted credit alerts when balance crosses threshold
+      const updatedUsage = await getUsage(claimed.userId).catch(() => null);
+      if (updatedUsage) {
+        if (updatedUsage.creditsRemaining === 0) {
+          await sendBillingEmailOnce({
+            userId: claimed.userId,
+            dedupeKey: `email:credits-exhausted:${claimed.userId}:${updatedUsage.resetsAt.slice(0, 10)}`,
+            event: { type: "credits_exhausted", resetsAt: new Date(updatedUsage.resetsAt) },
+          }).catch(() => {});
+        } else if (updatedUsage.creditsRemaining <= 2 && updatedUsage.monthlyLimit > 3) {
+          await sendBillingEmailOnce({
+            userId: claimed.userId,
+            dedupeKey: `email:credits-low:${claimed.userId}:${updatedUsage.resetsAt.slice(0, 10)}`,
+            event: {
+              type: "credits_running_low",
+              creditsRemaining: updatedUsage.creditsRemaining,
+              monthlyLimit: updatedUsage.monthlyLimit,
+            },
+          }).catch(() => {});
+        }
       }
     }
     console.log("[cost] run", runId, "mode", claimed.mode, JSON.stringify(cost));
@@ -328,6 +406,22 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     console.error("[lead-agent] run failed:", err);
     const error = friendlyError(err);
     await flush();
+
+    const [latestRunRow] = await db
+      .select({ stopRequested: leadRuns.stopRequested })
+      .from(leadRuns)
+      .where(eq(leadRuns.id, runId))
+      .limit(1);
+
+    const settlement = await settleRunReservation(runId, {
+      status: "failed",
+      mode: claimed.mode,
+      leadsFound: state.leadsFound,
+      deepComputerUsed,
+      stopRequested: latestRunRow?.stopRequested ?? false,
+      failureReason: error,
+    }).catch(() => ({ creditsConsumed: 0, creditsRefunded: 0 }));
+
     await db
       .update(leadRuns)
       .set({
@@ -339,10 +433,28 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
         leadsFound: state.leadsFound,
         hotLeads: state.hotLeads,
         emailsFound: state.emailsFound,
+        creditsConsumed: settlement.creditsConsumed,
         finishedAt: new Date(),
       })
       .where(eq(leadRuns.id, runId))
       .catch((e) => console.error("[lead-agent] could not mark run failed:", e));
+
+    await persistRunCostRecord({
+      runId,
+      userId: claimed.userId ?? null,
+      businessId: claimed.businessId,
+      searchMode: claimed.mode,
+      planSlug: claimed.planAtRun || "free",
+      creditsReserved: claimed.creditsReserved,
+      creditsConsumed: settlement.creditsConsumed,
+      cost,
+      executionDurationMs: Date.now() - runStartedMs,
+      leadsDiscovered: state.leadsFound,
+      qualifiedLeads: state.leadsFound,
+      runStatus: "failed",
+      failureReason: error,
+    }).catch((e) => console.error("[cost] Failed to persist failed run cost:", e));
+
     if (claimed.userId) {
       await createRunAlert(runId, "failed", error).catch((e) => console.error("[notifications] Could not create failed run alert:", e));
       await deliverImmediateNotifications(claimed.userId).catch((e) => console.error("[notifications] Could not send immediate alerts:", e));
@@ -380,7 +492,7 @@ async function agentPipeline(run: LeadRun, business: Business, { report, state, 
     const source = QUICK_SOURCE_BY_TOOL[name];
     return !source || enabledSources.includes(source);
   });
-  const candidateTarget = Math.max(30, leadCap * 3);
+  const candidateTarget = Math.min(MAX_CANDIDATES, Math.max(24, leadCap * 2));
   const ownHost = hostOf(business.website);
   const competitorSlugs = business.competitors
     .map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, ""))
@@ -548,7 +660,8 @@ Rules:
 - For Hacker News: ALWAYS use hn_search and hn_thread (never web_search with site:news.ycombinator.com). When hn_search returns a promising story with comments, use hn_thread with its item ID to read the full comment thread — commenters often reveal buying intent, pain points and tool needs.
 - Use fetch_page only for a few promising selected-source results whose snippet is too short to judge. Do not fetch login-walled pages that cannot be read publicly.
 - Before each set of tool calls, write ONE short present-tense sentence (max 15 words) saying what you are doing, e.g. "Searching web forums and Bluesky for founders comparing CRM alternatives".
-- Call finish_search as soon as you have balanced coverage across your selected sources (~${candidateTarget} candidates total, or earlier once multiple sources have solid hits).
+- Front-load: in your FIRST two turns fire every planned query you can, several tool calls per turn — they run in parallel. Do not spend a turn on a single search.
+- Call finish_search as soon as you have balanced coverage across your selected sources (~${candidateTarget} candidates total, or earlier once multiple sources have solid hits). Candidates are cheap to qualify but useless if you stop gathering at one source, so keep turns few and wide.
 Search ONLY the selected sources listed in the business brief. If a selected source has no useful results, do not substitute another source. Public data only: never log in anywhere and never post anything.`,
       },
       {
@@ -557,7 +670,7 @@ Search ONLY the selected sources listed in the business brief. If a selected sou
       },
     ];
 
-    for (let turn = 0; turn < MAX_SEARCH_TURNS && before("search") && pool.size < candidateTarget; turn++) {
+    for (let turn = 0; turn < MAX_SEARCH_TURNS && before("search") && pool.size < candidateTarget && !isAiBudgetExceeded(cost); turn++) {
       const params: ChatCompletionCreateParamsNonStreaming = {
         model,
         messages,
@@ -567,11 +680,7 @@ Search ONLY the selected sources listed in the business brief. If a selected sou
       };
       if (isK3(model)) params.reasoning_effort = reasoningEffort;
       const res = await kimi().chat.completions.create(params, { signal });
-      if (cost) {
-        cost.kimiCalls += 1;
-        cost.kimiTokensIn += res.usage?.prompt_tokens ?? 0;
-        cost.kimiTokensOut += res.usage?.completion_tokens ?? 0;
-      }
+      recordAiUsage(cost, model, res.usage);
       const message = res.choices[0]?.message;
       if (!message) break;
 
@@ -650,6 +759,7 @@ Search ONLY the selected sources listed in the business brief. If a selected sou
     }
   }
   await report({ sources: [...sources], progress: 42, thinking: `Found ${pool.size} posts — filtering out noise` });
+  const searchMs = elapsed();
 
   /* 3. Pre-filter + enrich ------------------------------------------------------------------ */
   // Leads must be from the last month (unless Evergreen SEO mode is active).
@@ -828,7 +938,7 @@ ${brief}`;
   // Each wave sends at most one candidate per open slot, so parallel qualification never
   // pays for more candidates than it can save even if every candidate qualifies.
   for (let offset = 0; offset < candidates.length && reserved < leadCap && before("qualify");) {
-    const wave = candidates.slice(offset, offset + Math.min(15, leadCap - reserved));
+    const wave = candidates.slice(offset, offset + Math.min(20, leadCap - reserved));
     const pending: Promise<void>[] = [];
     for (let i = 0; i < wave.length; i += 5) pending.push(qualify(wave.slice(i, i + 5)));
     const results = await Promise.allSettled(pending);
@@ -836,6 +946,19 @@ ${brief}`;
     if (failure) throw failure.reason;
     offset += wave.length;
   }
+
+  console.log(
+    "[run] pipeline",
+    run.id,
+    JSON.stringify({
+      searchMs,
+      qualifyMs: elapsed() - searchMs,
+      pool: pool.size,
+      candidates: candidates.length,
+      qualified: checked,
+      saved: saved.length,
+    })
+  );
 
   if (!saved.length && !qualifyOk && kimiError && (candidates.length || !searchCompleted)) throw kimiError;
 
@@ -906,12 +1029,14 @@ ${brief}`;
   const draftBatches: SavedLead[][] = [];
   for (let i = 0; i < saved.length; i += 4) draftBatches.push(saved.slice(i, i + 4));
   let drafted = 0;
+  const draftedIds = new Set<string>();
   const kimiLimit = limiter(3);
 
+  // Drafts use their own (generous) abort signal so a slow run can't cancel them
+  // mid-call and leave a lead without a reply.
   await Promise.all(
     draftBatches.map((batch) =>
       kimiLimit(async () => {
-        if (!before("drafts")) return;
         await report({ thinking: `Drafting a reply for ${batch[0].personName ?? batch[0].username ?? "a lead"}…` });
         const user = batch
           .map((l, i) =>
@@ -929,10 +1054,10 @@ ${brief}`;
           .join("\n");
 
         let result: z.infer<typeof draftBatchSchema> | null = null;
+        const draftSignal = AbortSignal.timeout(60_000);
         try {
-          result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal, maxTokens: 6_000, cost });
+          result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 6_000, cost });
         } catch (err) {
-          if (signal.aborted) return;
           console.warn("[lead-agent] draft batch failed:", (err as Error).message);
         }
         for (const raw of result?.drafts ?? []) {
@@ -949,12 +1074,56 @@ ${brief}`;
                 : null,
           };
           await db.update(leads).set({ drafts }).where(eq(leads.id, lead.id));
+          draftedIds.add(lead.id);
         }
         drafted += batch.length;
         await report({ progress: 88 + (drafted / saved.length) * 11 });
       })
     )
   );
+
+  // Sweep: draft individually for any lead that a batch missed (partial/aborted
+  // response), so every qualified lead ends up with a reply.
+  const missing = saved.filter((l) => !draftedIds.has(l.id));
+  if (missing.length) {
+    await Promise.all(
+      missing.map((lead) =>
+        kimiLimit(async () => {
+          await report({ thinking: `Drafting a reply for ${lead.personName ?? lead.username ?? "a lead"}…` });
+          const user = JSON.stringify({
+            index: 0,
+            platform: lead.candidate.platform,
+            author: lead.personName ?? lead.username,
+            role: lead.role,
+            company: lead.company,
+            hasEmail: !!lead.email,
+            whyLead: lead.reason,
+            post: clip(`${lead.candidate.title}\n${lead.candidate.text}`, 1200),
+          });
+          const draftSignal = AbortSignal.timeout(60_000);
+          let result: z.infer<typeof draftBatchSchema> | null = null;
+          try {
+            result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 2_000, cost });
+          } catch (err) {
+            console.warn("[lead-agent] draft sweep failed:", (err as Error).message);
+          }
+          const item = (result?.drafts ?? [])[0];
+          const parsed = item ? draftItemSchema.safeParse(item) : null;
+          if (parsed?.success) {
+            const drafts: LeadDrafts = {
+              replyComment: words(parsed.data.replyComment, 80),
+              directMessage: words(parsed.data.directMessage, 60),
+              coldEmail:
+                lead.email && parsed.data.coldEmail
+                  ? { subject: clip(parsed.data.coldEmail.subject, 120), body: words(parsed.data.coldEmail.body, 160) }
+                  : null,
+            };
+            await db.update(leads).set({ drafts }).where(eq(leads.id, lead.id));
+          }
+        })
+      )
+    );
+  }
 
   await report({ thinking: "Wrapping up…", progress: 99 });
 }

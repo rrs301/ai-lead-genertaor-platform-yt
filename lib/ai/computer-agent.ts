@@ -42,6 +42,7 @@ import {
   stopUserComputer,
 } from "@/lib/computer/store";
 import { DATE_FILTERED_SEARCH, SOCIAL_CONFIG, platformOfUrl } from "@/lib/social-platforms";
+import { DEEP_SEARCH_COMING_SOON_MESSAGE, DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 
 /**
  * Phase 2 of a deep run — a structured, read-only browsing pipeline on the user's cloud computer:
@@ -216,6 +217,7 @@ export async function runDeepSearch(
   const skip = (notice: string): DeepSearchResult => ({ computerUsed: false, saved: 0, notice });
 
   if (userId == null) return skip("Connect a social account for deeper results.");
+  if (!DEEP_SEARCH_ENABLED) return skip(DEEP_SEARCH_COMING_SOON_MESSAGE);
   if (!computersConfigured()) return skip("Deep search is unavailable: the cloud computer service is not configured.");
   const selectedSocials = business.targetingPreferences.sources.filter((source): source is SocialPlatform =>
     ["x", "linkedin", "instagram", "reddit", "facebook"].includes(source)
@@ -239,6 +241,7 @@ export async function runDeepSearch(
   }
 
   const agent = new DeepAgent(runId, business, userId, computerId, platforms, reporter, deadline, leadCap - reporter.state.leadsFound, cost);
+  const browserStarted = Date.now();
   let error: unknown;
   try {
     await agent.run();
@@ -249,6 +252,9 @@ export async function runDeepSearch(
     await report({ thinking: "The cloud computer stopped early — keeping what was found" });
   }
   await agent.finish();
+  if (cost) {
+    cost.browserDurationMs += Math.max(0, Date.now() - browserStarted);
+  }
   await report({ extra: { needsHuman: false, humanReason: null, humanAction: null }, progress: 99, thinking: "Wrapping up…" });
   return { computerUsed: true, saved: agent.saved, notice: agent.notice, error };
 }
@@ -340,6 +346,7 @@ class DeepAgent {
         continue;
       }
       this.steps++;
+      if (this.cost) this.cost.browserSteps = this.steps;
       await this.report({ extra: { turns: this.steps }, progress: this.progress() });
       try {
         if (task.kind === "search") await this.doSearch(task.search);
@@ -783,6 +790,7 @@ ${this.brief}`,
       const result = await kimiJson(schema, system, user, {
         signal: AbortSignal.any([this.prospecting.signal, this.pageReadTimeout()]),
         maxTokens: 6_000,
+        cost: this.cost,
       });
       if (process.env.DEBUG_DEEP) console.log("[computer-agent] kimi picks:", JSON.stringify(result).slice(0, 1500));
       return result;
