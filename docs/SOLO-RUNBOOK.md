@@ -26,10 +26,51 @@ npm run build         # production build (CI also runs this)
 npm run db:migrate    # apply Drizzle migrations — check the target DB first!
 ```
 
-`CI` (`.github/workflows/ci.yml`) runs typecheck, lint, build, then the full
-DB test suite on a throwaway Postgres. Green CI ≠ deployed. Deploys happen by
-merging a reviewed branch to `main` (see `AGENTS.md` — never push straight to
-production without your own explicit approval).
+## CI/CD pipeline (automated — this is how shipping works now)
+
+```
+feature branch ──push──▶ Vercel Preview (auto)
+      │
+      └─open PR to main─▶ CI: check (tsc+lint) · test (PG+migrations+npm test) · build
+                                │  all green (branch protection enforces)
+                                ▼
+                          YOU click merge  ← the only manual step, and your approval
+                                │
+                                ▼
+                    push to main ─▶ Vercel Production deploy (auto)
+                                │
+                                ▼
+                    smoke job: poll /api/health until version == merged SHA,
+                    assert database+jobs+ai ok ──fail──▶ rollback job promotes
+                                │pass                previous prod deployment
+                                ▼                     (+ GitHub issue, always)
+                              SHIPPED
+```
+
+Daily flow: `git switch -c feat/x` → work → `npm run check && npm run doctor:prod`
+→ push → open PR (template reminds you about env vars/migrations) → CI runs →
+glance at preview → fix red CI → merge when green. That's the whole job.
+
+Rules that make it crash-proof:
+
+- **Never push directly to `main`** — branch protection requires the PR + green
+  `check`/`test`/`build`. Emergency exception: GitHub → Settings → Branches →
+  temporarily relax, fix, re-enable (and ask why next time).
+- **Smoke before you celebrate**: merging isn't "live" until the `smoke` job on
+  Actions passes. It polls `/api/health` (`version` = Vercel git SHA) so it
+  can't pass against the *previous* deployment by accident.
+- **Auto-rollback needs one secret** (optional but recommended): Vercel →
+  Settings → Tokens → create a token → GitHub repo → Settings → Secrets and
+  variables → Actions → add `VERCEL_TOKEN`. Without it the rollback job still
+  opens a GitHub issue on smoke failure, then prints a warning and stops —
+  you'd promote the previous deployment manually (Vercel → Deployments → ⋯ →
+  Promote). Project/team IDs are already hardcoded in the workflow (non-secret).
+- **Known soft spot**: `paymentsProducts` is warning-only in smoke until
+  `BACHS_WEBHOOK_SECRET` exists in production. Once set, move it to the hard
+  asserts in `.github/workflows/ci.yml`.
+- **Migrations ship expand-first**: additive SQL merges safely before/with code.
+  Destructive changes need the two-step dance (expand → deploy → contract PR).
+- Green CI ≠ deployed ≠ working. The three gates are independent on purpose.
 
 ## Environment variables
 
@@ -95,8 +136,11 @@ Console SMTP settings, *not* Resend env vars — different system.
 **Rollback**
 - Feature-level: flip `DEEP_SEARCH_ENABLED` in `lib/plans-config.ts` (relaunch
   also needs `ENABLE_CLOUD_COMPUTER=true` + `COMPUTERS_API_*`), redeploy.
-- Release-level: redeploy the previous Vercel deployment. DB migrations are
-  additive-first; never run a destructive migration without a backup plan.
+- Release-level: automatic — the CI `rollback` job promotes the previous
+  production deployment when smoke fails (needs `VERCEL_TOKEN`, see pipeline
+  above). Manual equivalent: Vercel → Deployments → ⋯ → Promote on the last
+  good one. DB migrations are additive-first; never run a destructive
+  migration without a backup plan.
 
 ## Don't-touch list (solo survival rules)
 
@@ -107,16 +151,12 @@ Console SMTP settings, *not* Resend env vars — different system.
 - Production env vars and `main` — per `AGENTS.md`, both need your explicit
   approval, every time. Branch → preview → verify → merge.
 
-## Current-tree warning (one-time cleanup)
+## Shipping cadence (what "done" meant for the launch cleanup)
 
-The working tree carries a large amount of uncommitted launch work (billing,
-workspaces, admin, pricing). Until it's committed in reviewed slices, every
-deploy decision is harder than it should be. Suggested order:
-
-1. Billing + migrations + tests → commit, push branch, Vercel preview.
-2. Workspaces/admin/settings → commit, preview.
-3. Landing/pricing polish → commit, preview.
-4. Deep-search pause (this change) → commit on its own branch.
-
-Each slice: `npm run check && npm run doctor:prod` locally, CI green, preview
-URL verified, *then* merge. Never one mega-commit of everything.
+The 154-file uncommitted launch tree was committed in four slices on
+`feat/launch-readiness` (billing → workspaces/admin → core app → landing),
+merged to `main`, and production env + CloudHike crons were verified live
+(reconcile returned 200 in prod). Repeat that shape for any big batch:
+small topic slices, each: `npm run check && npm run doctor:prod` locally,
+CI green on the PR, preview URL verified, *then* merge. Never one
+mega-commit of everything.

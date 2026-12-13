@@ -1,39 +1,101 @@
-name: CI
+name: CI/CD
+
+# Solo pipeline:
+#   PR to main        -> check + test + build        (required to merge)
+#   push to main      -> check + test + build + smoke (polls prod /api/health
+#                        until the new commit answers) + auto-rollback on
+#                        smoke failure (needs VERCEL_TOKEN secret, see runbook)
+# Vercel deploys preview on every branch push and production on merge to main.
 
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs can cancel; main-push runs (deploy + smoke) never cancel.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    name: Build & Checks
+  check:
+    name: check
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Type check
         run: npx tsc --noEmit
-
       - name: Lint
         run: npm run lint
 
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: flowmuse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
+      APP_URL: https://flowmuse.example.com
+      JOBS_API_URL: https://jobs.example.com
+      JOBS_API_KEY: ci-jobs-signing-key
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Apply migrations
+        run: npm run db:migrate
+      - name: Billing, workspace and job tests
+        run: npm test
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Build
         run: npm run build
         env:
@@ -50,48 +112,98 @@ jobs:
           NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL || 'https://flowmuse.app' }}
           APP_URL: ${{ secrets.APP_URL || 'https://flowmuse.app' }}
 
-  test:
-    name: Database & Access Tests
+  smoke:
+    name: smoke
+    # Only after a merge to main triggers the production deploy.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, test, build]
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: flowmuse
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
+    timeout-minutes: 20
     env:
-      NODE_ENV: test
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
-      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
-      APP_URL: https://flowmuse.example.com
-      JOBS_API_URL: https://jobs.example.com
-      JOBS_API_KEY: ci-jobs-signing-key
-
+      PROD_URL: https://ai-lead-genertaor-platform-yt-lyart.vercel.app
+      EXPECTED_SHA: ${{ github.sha }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Wait for the new production deployment to answer
+        run: |
+          for i in $(seq 1 30); do
+            body=$(curl -fsS --max-time 15 "$PROD_URL/api/health" 2>/dev/null || true)
+            ver=$(printf '%s' "$body" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("version") or "")' 2>/dev/null || true)
+            if [ "$ver" = "$EXPECTED_SHA" ]; then
+              printf '%s' "$body" > /tmp/health.json
+              echo "Production is serving $EXPECTED_SHA"
+              exit 0
+            fi
+            echo "attempt $i: serving=${ver:-unknown} expected=$EXPECTED_SHA"
+            sleep 20
+          done
+          echo "::error::Production did not reach the expected commit within ~10 minutes."
+          exit 1
+      - name: Assert critical health checks
+        run: |
+          python3 - <<'PY'
+          import json
+          h = json.load(open("/tmp/health.json"))
+          print(json.dumps(h, indent=2))
+          checks = h.get("checks", {})
+          hard = ["database", "jobs", "ai"]
+          soft = ["payments", "paymentsProducts", "auth", "email", "monitoring"]
+          # TODO tighten `soft` once BACHS_WEBHOOK_SECRET is set in production:
+          # paymentsProducts stays red until then and must not block deploys.
+          for name in hard:
+            assert checks.get(name, {}).get("ok") is True, f"critical check failed: {name} -> {checks.get(name)}"
+          for name in soft:
+            if checks.get(name, {}).get("ok") is not True:
+              print(f"::warning::{name} not ok: {checks.get(name, {}).get('reason')}")
+          assert h.get("ok") is True, "overall health ok != true"
+          print("Smoke test PASSED")
+          PY
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Apply migrations
-        run: npm run db:migrate
-
-      - name: Billing, workspace and job tests
-        run: npm test
+  rollback:
+    name: rollback
+    if: always() && needs.smoke.result == 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      EXPECTED_SHA: ${{ github.sha }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_PROJECT_ID: prj_kMIYv8ahEnieWsbFCUIuRVYAKTH
+      VERCEL_TEAM_ID: team_NWuXhdH47ncofSuxRHF6eE5m
+    steps:
+      - name: Open an issue so the failure is never silent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Production smoke test failed for $EXPECTED_SHA — check deploy" \
+            --body "The post-merge smoke job failed for commit $EXPECTED_SHA (run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Investigate /api/health on production, then fix forward or roll back manually. Auto-rollback (if VERCEL_TOKEN is configured) runs in the same workflow run." \
+          || echo "issue creation failed (non-fatal)"
+      - name: Promote the previous production deployment
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::warning::VERCEL_TOKEN secret is not set — skipping auto-rollback. See docs/SOLO-RUNBOOK.md to enable it."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token = os.environ["VERCEL_TOKEN"]
+          project = os.environ["VERCEL_PROJECT_ID"]
+          team = os.environ["VERCEL_TEAM_ID"]
+          expected = os.environ["EXPECTED_SHA"]
+          def call(method, url):
+              req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {token}"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode() or "{}")
+          listing = call("GET", f"https://api.vercel.com/v6/deployments?projectId={project}&teamId={team}&target=production&state=READY&limit=20")
+          candidates = [d for d in listing.get("deployments", []) if (d.get("meta") or {}).get("githubCommitSha") != expected]
+          if not candidates:
+              raise SystemExit("No previous READY production deployment found to roll back to.")
+          target = candidates[0]
+          print(f"Rolling back to deployment {target.get('uid')} ({target.get('url')}) commit {(target.get('meta') or {}).get('githubCommitSha')}")
+          result = call("POST", f"https://api.vercel.com/v10/projects/{project}/promote-deployment/{target['uid']}?teamId={team}")
+          print("Promoted:", json.dumps(result)[:300])
+          PY
