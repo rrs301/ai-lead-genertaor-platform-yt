@@ -235,9 +235,9 @@
 /* ---------- Footer ---------- */
 .footer { position: relative; overflow: hidden; border-top: 1px solid rgba(255,255,255,.08); background: #050505; padding-top: 52px; }
 .footer::after { position: absolute; z-index: 0; inset: 0; background: radial-gradient(ellipse at 48% 4%, rgba(255,255,255,.05), transparent 54%); content: ""; pointer-events: none; animation: footerTint 18s ease-in-out infinite alternate; }
-/* Oversized wordmark anchored to the footer's bottom edge and cropped —
-   the quiet, premium SaaS signature (no motion, no effects). */
-.footerWord { position: relative; z-index: 1; margin-top: 36px; transform: translateY(26%); text-align: center; font-family: var(--font-space), sans-serif; font-size: clamp(72px, 15vw, 224px); font-weight: 700; letter-spacing: -.055em; line-height: .78; background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 52%, rgba(255,255,255,0) 80%); background-clip: text; color: transparent; -webkit-background-clip: text; -webkit-text-fill-color: transparent; user-select: none; pointer-events: none; }
+/* Full-width oversized wordmark closing the footer — complete and fully
+   visible, spanning the footer edge to edge (no crop, no fade, no motion). */
+.footerWord { position: relative; z-index: 1; margin: 52px 0 18px; text-align: center; white-space: nowrap; font-family: var(--font-space), sans-serif; font-size: clamp(76px, 19.5vw, 320px); font-weight: 700; letter-spacing: -.045em; line-height: .95; background: linear-gradient(180deg, #ffffff 0%, rgba(255,255,255,.72) 100%); background-clip: text; color: transparent; -webkit-background-clip: text; -webkit-text-fill-color: transparent; user-select: none; pointer-events: none; }
 .footerLinks { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; padding-block: 0 35px; }
 .footerColumn h2 { margin: 0 0 12px; color: #e8e8e8; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .footerColumn ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
