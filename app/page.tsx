@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import { LandingPage } from "@/components/app/landing-page";
-import { getCurrentUser } from "@/lib/auth";
+import { getSignedIn } from "@/lib/auth";
 import { createPageMetadata } from "@/lib/seo/metadata";
 import { JsonLd } from "@/components/seo/json-ld";
 import { breadcrumbSchema } from "@/lib/seo/schema";
@@ -16,10 +16,10 @@ export const metadata: Metadata = createPageMetadata({
 });
 
 export default async function Page() {
-  const user = await getCurrentUser();
+  const signedIn = await getSignedIn();
   return (
     <div className={`${inter.variable} ${spaceGrotesk.variable}`}>
-      <LandingPage signedIn={!!user} />
+      <LandingPage signedIn={signedIn} />
       <JsonLd
         data={breadcrumbSchema([{ name: "Home", path: "/" }])}
       />

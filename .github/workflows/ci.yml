@@ -37,7 +37,7 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          # Provide dummy env vars for build-time (real ones are set in Vercel)
+          # Dummy values only: the production values are set in Vercel.
           NODE_ENV: production
           DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgres://build:build@localhost:5432/build' }}
           DIRECT_URL: ${{ secrets.DIRECT_URL || 'postgres://build:build@localhost:5432/build' }}
@@ -49,3 +49,49 @@ jobs:
           NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL || 'https://flowmuse.app' }}
           NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL || 'https://flowmuse.app' }}
           APP_URL: ${{ secrets.APP_URL || 'https://flowmuse.app' }}
+
+  test:
+    name: Database & Access Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: flowmuse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
+      APP_URL: https://flowmuse.example.com
+      JOBS_API_URL: https://jobs.example.com
+      JOBS_API_KEY: ci-jobs-signing-key
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply migrations
+        run: npm run db:migrate
+
+      - name: Billing, workspace and job tests
+        run: npm test

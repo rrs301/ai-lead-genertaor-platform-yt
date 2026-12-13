@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import type { ScheduleListItem } from "@/lib/jobs/scheduler";
+import { DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 import { scheduleFrequencies, scheduleSchema, weekdays, type ScheduleInput } from "@/lib/schedule-schema";
 
 type BusinessOption = { id: string; name: string };
@@ -48,13 +49,22 @@ function frequencyLabel(schedule: ScheduleListItem) {
 }
 
 export function ScheduleManager({
-  schedules, businesses, activeBusinessId, dailyLimit, activeLimit, localOnly,
+  schedules,
+  businesses,
+  activeBusinessId,
+  monthlyLimit,
+  creditsRemaining,
+  activeLimit,
+  allowedFrequencies,
+  localOnly,
 }: {
   schedules: ScheduleListItem[];
   businesses: BusinessOption[];
   activeBusinessId: string | null;
-  dailyLimit: number;
+  monthlyLimit: number;
+  creditsRemaining: number;
   activeLimit: number;
+  allowedFrequencies: ("daily" | "weekdays" | "weekly")[];
   localOnly: boolean;
 }) {
   const [editor, setEditor] = useState<{ schedule?: ScheduleListItem } | null>(null);
@@ -90,7 +100,10 @@ export function ScheduleManager({
 
   return (
     <>
-      <PageHeader title="Schedules" description={`Scheduled searches share your ${dailyLimit} searches per day. ${activeCount} of ${activeLimit} schedules enabled.`}>
+      <PageHeader
+        title="Schedules"
+        description={`Scheduled searches use your monthly search credits (${creditsRemaining} available of ${monthlyLimit} monthly). ${activeCount} of ${activeLimit} active schedule${activeLimit === 1 ? "" : "s"} enabled.`}
+      >
         <Button disabled={!businesses.length || activeCount >= activeLimit} onClick={() => { setError(null); setEditor({}); }}>
           <Plus /> New schedule
         </Button>
@@ -109,7 +122,7 @@ export function ScheduleManager({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-medium">{schedule.businessName}</h2>
-                    <Badge variant="outline">{schedule.mode === "deep" ? "Deep search" : "Quick search"}</Badge>
+                    <Badge variant="outline">{schedule.mode === "deep" ? (DEEP_SEARCH_ENABLED ? "Deep search" : "Deep search · Coming Soon") : "Quick search"}</Badge>
                   </div>
                   <p className="text-sm">{frequencyLabel(schedule)}</p>
                   <p className="text-sm text-muted-foreground">
@@ -142,6 +155,7 @@ export function ScheduleManager({
 
       {editor && (
         <ScheduleEditor schedule={editor.schedule} businesses={businesses} activeBusinessId={activeBusinessId}
+          allowedFrequencies={allowedFrequencies}
           pending={pending} error={error} onClose={() => setEditor(null)}
           onSubmit={(schedule) => change(
             editor.schedule ? { type: "edit", id: editor.schedule.id, schedule } : { type: "create", schedule },
@@ -174,17 +188,22 @@ export function ScheduleManager({
 const selectClass = "block h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-ring";
 
 function ScheduleEditor({
-  schedule, businesses, activeBusinessId, pending, error, onClose, onSubmit,
+  schedule, businesses, activeBusinessId, allowedFrequencies, pending, error, onClose, onSubmit,
 }: {
   schedule?: ScheduleListItem;
   businesses: BusinessOption[];
   activeBusinessId: string | null;
+  allowedFrequencies: ("daily" | "weekdays" | "weekly")[];
   pending: boolean;
   error: string | null;
   onClose: () => void;
   onSubmit: (value: ScheduleInput) => void;
 }) {
-  const [frequency, setFrequency] = useState<ScheduleListItem["frequency"]>(schedule?.frequency ?? "daily");
+  const defaultFrequency =
+    schedule?.frequency && allowedFrequencies.includes(schedule.frequency)
+      ? schedule.frequency
+      : allowedFrequencies[0] ?? "weekly";
+  const [frequency, setFrequency] = useState<ScheduleListItem["frequency"]>(defaultFrequency);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -220,6 +239,7 @@ function ScheduleEditor({
             <label className="space-y-1 text-sm">Search mode
               <select name="mode" className={selectClass} defaultValue="quick">
                 <option value="quick">Quick search (all selected sources)</option>
+                {!DEEP_SEARCH_ENABLED && <option value="deep" disabled>Deep search — coming soon</option>}
               </select>
             </label>
             <label className="space-y-1 text-sm">Frequency
@@ -227,9 +247,9 @@ function ScheduleEditor({
                 const value = scheduleFrequencies.find((item) => item === event.target.value);
                 if (value) setFrequency(value);
               }}>
-                <option value="daily">Daily</option>
-                <option value="weekdays">Weekdays</option>
-                <option value="weekly">Weekly</option>
+                {allowedFrequencies.includes("daily") && <option value="daily">Daily</option>}
+                {allowedFrequencies.includes("weekdays") && <option value="weekdays">Weekdays</option>}
+                {allowedFrequencies.includes("weekly") && <option value="weekly">Weekly</option>}
               </select>
             </label>
             <label className="space-y-1 text-sm">Time

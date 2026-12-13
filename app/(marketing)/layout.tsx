@@ -1,11 +1,13 @@
 import { LandingFooter, LandingNavbar } from "@/components/app/landing/landing-sections";
+import { getSignedIn } from "@/lib/auth";
 
-export default function MarketingLayout({ children }: { children: React.ReactNode }) {
+export default async function MarketingLayout({ children }: { children: React.ReactNode }) {
+  const signedIn = await getSignedIn();
   return (
     <div className="min-h-[100dvh] bg-background text-foreground">
-      <LandingNavbar signedIn={false} primaryHref="/sign-up" />
+      <LandingNavbar signedIn={signedIn} primaryHref={signedIn ? "/dashboard" : "/sign-up"} />
       <main>{children}</main>
-      <LandingFooter signedIn={false} />
+      <LandingFooter signedIn={signedIn} />
     </div>
   );
 }

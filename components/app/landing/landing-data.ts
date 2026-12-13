@@ -175,53 +175,7 @@ export const CAPABILITIES = [
   {
     tag: "Cadence",
     title: "Scheduled searches",
-    body: "On Pro, configure up to 5 active schedules to run daily, on weekdays, or weekly in your chosen time zone.",
-  },
-] as const;
-
-export const PRICING_PLANS = [
-  {
-    key: "free" as const,
-    name: "Free",
-    priceLabel: "$0",
-    cadenceNote: "No card required",
-    summary: "Test Flowmuse against your own website and inspect real public buyer conversations.",
-    limits: [
-      { label: "Searches per day", value: "2" },
-      { label: "Leads per search", value: "Up to 5" },
-      { label: "Active schedules", value: "Unavailable" },
-    ],
-    features: [
-      "Business profile & ICP extraction",
-      "Fresh 30-day & Evergreen SEO search modes",
-      "Intent & fit scoring with source links",
-      "AI-drafted replies, DMs & emails",
-    ],
-    ctaSignedOut: "Start free",
-    ctaSignedIn: "Open dashboard",
-    featured: false,
-  },
-  {
-    key: "pro" as const,
-    name: "Pro",
-    priceLabel: "$29/mo",
-    cadenceNote: "$24/mo billed yearly · Cancel anytime",
-    summary: "For founders and teams building a consistent, repeatable pipeline from buyer intent.",
-    limits: [
-      { label: "Searches per day", value: "10" },
-      { label: "Leads per search", value: "Unlimited*" },
-      { label: "Active schedules", value: "Up to 5" },
-    ],
-    features: [
-      "Everything in Free",
-      "5× daily search capacity",
-      "No 5-lead per-search cap",
-      "Slack, Discord & Webhook lead alerts",
-      "Daily, weekday, or weekly schedules in your time zone",
-    ],
-    ctaSignedOut: "Start with Pro",
-    ctaSignedIn: "Manage plan",
-    featured: true,
+    body: "Automate discovery on a weekly schedule on Starter, up to 5 active schedules on Growth, and up to 20 on Agency.",
   },
 ] as const;
 
@@ -247,8 +201,8 @@ export const FAQ_ITEMS = [
     a: "No. Flowmuse helps you find relevant, recent public conversations with genuine buying intent and prepare thoughtful outreach. Reply rates and conversions depend on your product, offer, timing, and how you follow up.",
   },
   {
-    q: "What happens when search limits are reached?",
-    a: "Daily search limits (2/day on Free, 10/day on Pro) reset at midnight UTC. If a search fails unexpectedly, its quota slot is released automatically. On Pro, scheduled searches share your daily search allowance.",
+    q: "What happens when search credits are exhausted?",
+    a: "Every plan includes a monthly search credit allowance (3 on Free, 10 on Starter, 30 on Growth, 75 on Agency). When monthly credits reach 0, runs pause with zero surprise overages—you can upgrade or buy a one-time 5-credit top-up ($19, valid 12 months).",
   },
   {
     q: "How is public contact information discovered?",

@@ -38,7 +38,7 @@ export const MARKETING_PAGES: MarketingPageData[] = [
     description: "Flowmuse goes beyond brand mentions by looking for public conversations where people express needs your product can solve. It helps sales teams prioritize discussions with real buying intent.",
     sections: [
       { title: "From mentions to opportunities", body: "Many social listening tools track keywords. Flowmuse focuses on buyer-intent discovery: people asking for recommendations, comparing alternatives, or describing problems.", bullets: ["Intent-focused discovery", "Multi-source public monitoring", "Lead qualification and scoring", "Outreach draft preparation"] },
-      { title: "Clear limits", body: "Flowmuse uses supported public sources and optional user-connected browser sessions for deep search. It does not claim unrestricted access to every private platform." },
+      { title: "Clear limits", body: "Flowmuse uses supported public sources. Deep search via user-connected browser sessions is coming soon. It does not claim unrestricted access to every private platform." },
     ],
   },
   {

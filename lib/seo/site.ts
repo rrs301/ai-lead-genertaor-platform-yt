@@ -11,7 +11,6 @@ const rawSiteUrl =
   process.env.NEXT_PUBLIC_SITE_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
   process.env.APP_URL ||
-  process.env.RENDER_EXTERNAL_URL ||
   "http://localhost:3000";
 
 export const SITE_URL = rawSiteUrl.replace(/\/+$/, "");

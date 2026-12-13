@@ -88,7 +88,11 @@ create schedules and test them with **Run now**. The UI shows the next scheduled
 last attempt, including attempts skipped because quota was exhausted or a search was in flight.
 [CloudHike recurring schedules documentation](https://cloudhike.dev/docs/jobs#recurring-schedules)
 
-## Deep search (cloud computer)
+## Deep search (cloud computer) — Coming Soon
+
+Deep search is paused for launch (`DEEP_SEARCH_ENABLED = false` in `lib/plans-config.ts`): the UI shows
+it as Coming Soon, the generate API rejects deep runs, existing deep schedules fall back to Quick search,
+and the cloud computer agent does not start. Flip the flag to `true` to relaunch.
 
 **Generate leads → Deep search** runs two phases in one run (shared counters, dedupe by post/profile URL,
 5-minute budget):

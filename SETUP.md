@@ -15,7 +15,7 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 | 8 | GitHub token | `GITHUB_TOKEN` | Optional | GitHub issue search hits rate limits sooner |
 | 9 | CloudHike Cloud Computer | `COMPUTERS_API_URL`, `COMPUTERS_API_KEY` | Optional | **Deep search** only runs the public-web phase |
 | 10 | CloudHike Jobs | `JOBS_API_URL`, `JOBS_API_KEY`, `APP_URL` | Production only | Schedules don't run on their own; runs stay in-process |
-| 11 | Bachs subscriptions | `BACHS_API_KEY`, `BACHS_PRO_MONTHLY_PRODUCT_ID`, `BACHS_PRO_YEARLY_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging for Pro | Checkout and subscription access are unavailable |
+| 11 | Bachs payments | `BACHS_API_KEY`, six plan product IDs, `BACHS_TOPUP_5_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging money | Card checkout, top-ups and mobile money are unavailable |
 | 12 | Composio | `COMPOSIO_API_KEY` (+ optional `COMPOSIO_WEBHOOK_SECRET`, `COMPOSIO_AUTH_CONFIG_*`) | Optional | Connected apps (`/apps`: HubSpot, Google Sheets, Notion, Slack, Gmail drafts) is unavailable |
 
 > **Security:** every key below is server-only. Put them in `.env.local` (already git-ignored).
@@ -221,27 +221,56 @@ In local dev the agent runs in-process and **ignores these values**. They're use
    - `POST /api/jobs/webhook` reports a run's outcome
 
 Without Jobs you can still create schedules on localhost and test them with **Run now**.
+`cloudhikeConfig()` also accepts `NEXT_PUBLIC_APP_URL` or `NEXT_PUBLIC_SITE_URL` when `APP_URL` is empty. It still rejects localhost. `GET /api/health` reports `checks.jobs` and the reason when jobs are off.
 Docs: <https://cloudhike.dev/docs/md/jobs>
 
 ---
 
-## Step 12: Bachs subscriptions (optional until charging for Pro)
+## Step 12: Bachs payments (plans, top-ups and mobile money)
 
-Bachs handles checkout and recurring billing. Flowmuse grants Pro only after a signed subscription webhook arrives; the checkout return page alone never changes a plan.
+Bachs handles card checkout, recurring billing and one-time mobile money payments. Flowmuse grants a plan or credits only after a signed webhook arrives; the checkout return page alone never changes a plan.
 
-1. In the Bachs developer portal, create a **sandbox** API key and keep it server-side in `BACHS_API_KEY`.
-2. Create two active recurring products in the sandbox: Pro monthly and Pro yearly. Put their product IDs in `BACHS_PRO_MONTHLY_PRODUCT_ID` and `BACHS_PRO_YEARLY_PRODUCT_ID`. Set the actual prices in Bachs; checkout displays them before payment.
-3. Run `npm run db:migrate` after configuring `DIRECT_URL` (or `DATABASE_URL`). This adds subscription state and webhook deduplication storage.
-4. Install the Bachs CLI, then forward the three subscription events to the local app:
+1. Install the CLI and sign in to your Bachs account:
+
+   ```bash
+   npm install -g @bachs/cli
+   bachs login
+   ```
+
+2. Create a **sandbox** API key in the Bachs developer portal and keep it server-side in `BACHS_API_KEY`. The key must include these scopes, or the matching call fails with `API key missing required scope: ...`: `payments:write` and `payments:read` for checkout, `products:read` for live prices, `subscriptions:read` and `subscriptions:write` for renewals and cancellation, and `customers:read` and `customers:write` for the customer portal.
+3. Create the seven products (Starter, Growth and Agency monthly and yearly, plus the one-time 5-credit top-up) and write their IDs to `.env.local`:
+
+   ```bash
+   npm run bachs:products
+   ```
+
+   The script `scripts/bachs-create-products.mjs` sets these prices: Starter $29/month or $276/year, Growth $79/month or $756/year, Agency $199/month or $1,908/year, and the 5-credit top-up $19 one-time. It is safe to run again: it reuses products it already made. To change a price, update the product in Bachs; checkout reads the live price. Legacy `BACHS_PRO_MONTHLY_PRODUCT_ID` and `BACHS_PRO_YEARLY_PRODUCT_ID` stay supported for grandfathered Pro accounts.
+4. Run `npm run db:migrate` after configuring `DIRECT_URL` (or `DATABASE_URL`). This adds subscription state and webhook deduplication storage.
+5. Forward the webhook events to the local app:
 
    ```bash
    bachs listen --forward-to localhost:3000/api/webhooks/bachs \
-     --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed
+     --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,payment.succeeded,collection.succeeded,collection.failed,checkout.completed
    ```
 
    Copy the CLI's `whsec_...` secret to `BACHS_WEBHOOK_SECRET` and restart the app.
-5. In **Plans**, choose Monthly or Yearly and complete the sandbox checkout. The webhook should activate Pro. **Manage billing** opens a newly created Bachs customer portal session.
-6. For a deployed app, configure those three webhook events at `https://your-domain/api/webhooks/bachs`, use that endpoint's signing secret, and switch to a live Bachs API key and live product IDs only after sandbox checkout and cancellation work. Set optional checkout return URLs to public HTTPS pages; leave them blank for local development.
+6. Test these flows in the sandbox before you take live money:
+   - Pay for Starter, Growth and Agency, monthly and yearly. The webhook must set the plan, limits and period end.
+   - Buy the 5-credit top-up. Credits must increase by 5, once only.
+   - Cancel at period end, then let the period end. The account must return to Free.
+   - Pay one plan period and one top-up with mobile money. Each is one-time and never renews.
+   - `GET /api/health` must show `checks.payments.ok: true`.
+7. For a deployed app, create the live webhook endpoint and copy its signing secret:
+
+   ```bash
+   bachs endpoints create --url https://your-domain/api/webhooks/bachs \
+     --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,payment.succeeded,collection.succeeded,collection.failed,checkout.completed
+   ```
+
+   The command prints a `whsec_...` secret. Put it in `BACHS_WEBHOOK_SECRET` on the server. Use the endpoint's signing secret.
+
+   Cards must be switched on for the account, and the checkout settings toggle alone is not enough. Run `bachs accounts get-my-organization` and check `enabled_capabilities`. `USD_CARD` and `USD_CARD` collection must appear there. If `USD_CARD` is missing, a checkout limited to `USD_CARD` fails with `CHECKOUT_RESTRICTION_LEAVES_NO_PAYMENT_METHOD`, and `NGN_CARD` can still pass. Only card payment for one-time charges works on `NGN_CARD`; subscriptions need a USD card. Ask <support@bachs.io> to enable USD card collection. Until then a plan checkout returns 503 with a clear message, and mobile money prepaid periods still work. Switch to a live API key and live product IDs only after every sandbox test above passes. Keep return URLs blank locally; in production set `BACHS_CHECKOUT_SUCCESS_URL` and `BACHS_CHECKOUT_CANCEL_URL`, or a public `APP_URL`.
+8. **Mobile money** needs no product. In Bachs, turn on the mobile money corridors and Adaptive Pricing. Customers pay one prepaid month or year, or the 5-credit top-up pack, with M-Pesa, MTN MoMo, Airtel Money or Orange Money. Only cards renew. The `/billing` page shows a **Pay with mobile money** panel and a mobile money top-up button after `BACHS_API_KEY` is set. The webhook events in step 5 activate the plan or credits. A customer who pays again for the same plan and interval gets the new months added to the period they already paid for, so no paid days are lost.
 
 Before enabling live charges, confirm Flowmuse's public-source lead discovery and contact enrichment use case with Bachs and describe it accurately during merchant onboarding. Do not market or sell a database of lead contact information.
 
@@ -308,21 +337,36 @@ REQUESTY_MODEL=moonshot/kimi-k3.1-pro
 
 ---
 
-## Deploying the Web App on Render
+## Deploying the web app on Vercel
 
-The repository includes [`render.yaml`](./render.yaml) and [`.node-version`](./.node-version) (`22`) for hosting the Next.js web application on Render without provisioning a Render database or separate backend worker services.
+Flowmuse uses Next.js App Router SSR, Server Actions, cookies and `/api/*` routes, so it requires a Next.js deployment with server-side runtime support. Postgres, auth, AI, email, payments and scheduled jobs are external services.
 
-> **Service type note:** Because Flowmuse uses Next.js App Router SSR, Server Actions, cookie/session middleware, and `/api/*` BFF routes, deploy it on Render as a **Node Web Service** (`runtime: node`), not a static site. Your managed data and external APIs (Neon Postgres, Neon Auth, Requesty AI, Tavily, Hunter, Resend, Bachs, UserJot, and optional CloudHike Jobs) remain external.
+1. Connect this repository to the Flowmuse Vercel project and use the Next.js framework preset. Keep production environment variables configured in Vercel; CI does not deploy.
+2. Set the environment variables listed in `.env.example` for the environments where each feature is enabled, including `DATABASE_URL`, `DIRECT_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, `REQUESTY_API_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `BACHS_*`, `JOBS_*`, `COMPOSIO_*` and `SENTRY_*`.
+3. Run the migrations against production before deploying schema changes:
 
-1. In the Render dashboard, choose **New + -> Blueprint** (or connect the Git repository as a Web Service with `runtime: node`).
-2. Confirm the root/build/start settings from `render.yaml`:
-   - **Build Command:** `npm ci && npm run build`
-   - **Start Command:** `npm run start`
-   - **Health Check Path:** `/api/health`
-3. Set the required secret environment variables marked `sync: false` in `render.yaml` (`DATABASE_URL`, `DIRECT_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, `REQUESTY_API_KEY`, plus any optional keys you use such as `TAVILY_API_KEY`, `HUNTER_API_KEY`, `RESEND_API_KEY`, `BACHS_*`, `NEXT_PUBLIC_USERJOT_*`, `USERJOT_PROJECT_SECRET`).
-4. Run `npm run db:migrate` against your production `DIRECT_URL` (for example from CI or locally with production credentials) before or right after the first deploy so all Drizzle migrations including `0008` are applied.
-5. Once Render assigns your live HTTPS URL (or custom domain):
-   - Set `NEXT_PUBLIC_APP_URL`, `APP_URL`, and `NEXT_PUBLIC_SITE_URL` to your `https://...` URL (without them, Flowmuse automatically falls back to Render's built-in `RENDER_EXTERNAL_URL`).
-   - Add your live origin to **Neon Auth -> Trusted Domains**.
-   - If using Bachs subscriptions, point your live webhook to `https://your-domain/api/webhooks/bachs` and update optional checkout return URLs.
+   ```bash
+   DIRECT_URL='<production direct URL>' npm run db:migrate
+   ```
+
+   Run this for every release that adds a file in `drizzle/`, following the production migration review and approval workflow.
+4. Set the public URLs to the Vercel domain or your custom domain: `APP_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SITE_URL`. Then:
+   - Add the origin to **Neon Auth → Trusted Domains**.
+   - Set the Bachs webhook to `https://your-domain/api/webhooks/bachs` (step 12).
+   - Set the Composio webhook to `https://your-domain/api/webhooks/composio` if you use it.
+5. Rollback: use the Vercel project’s deployment history to restore the last good deployment. Database migrations are not reverted by a code rollback, so make each migration backward compatible (add columns first, remove them in a later release).
+6. After each deploy, open `/api/health`. `checks.database.ok` must be true. Check `checks.jobs`, `checks.payments`, `checks.email` and `checks.monitoring` to see which feature is off.
+
+---
+
+## Release checklist
+
+Run this before you call a release done.
+
+1. `npx tsc --noEmit`, `npm run lint`, `npm run build` and `npm test` pass. `npm test` needs a database; CI runs it on a fresh Postgres.
+2. In staging, run these flows: sign-up and password reset, business setup, quick and deep lead search, Connected apps, schedules (create, **Run now**, automatic run), invite a member, change roles, remove a member, plan change, top-up, mobile money payment, account deletion.
+3. Check that a removed member loses access at once, and that a member of workspace A cannot read workspace B through any page, action or export.
+4. `GET /api/health` shows the expected state, and Sentry receives a test error.
+5. A failed provider call, a missed job and a failed webhook all appear in the logs or Sentry.
+6. Privacy, retention and deletion are agreed: lead data comes from public sources, emails stay user-reviewed drafts, and account deletion removes workspace data. Your Bachs merchant onboarding must describe this use case accurately.
 

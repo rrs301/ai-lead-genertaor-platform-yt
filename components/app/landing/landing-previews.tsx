@@ -84,12 +84,6 @@ export function HeroWorkspacePreview() {
 
   return (
     <figure className="relative mx-auto w-full max-w-2xl lg:max-w-none">
-      {/* Ambient branded glow behind frosted workspace shell */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-4 -z-10 rounded-3xl bg-[radial-gradient(60%_55%_at_65%_28%,color-mix(in_srgb,var(--brand)_22%,transparent),transparent_72%)] blur-2xl dark:bg-[radial-gradient(60%_55%_at_65%_28%,color-mix(in_srgb,var(--brand)_18%,transparent),transparent_72%)]"
-      />
-
       <div className="content-enter content-enter-delay-1 mb-3 flex items-center justify-between px-1 text-[11px] text-foreground/65">
         <span className="inline-flex items-center gap-2 font-mono uppercase tracking-[0.14em]">
           <span className="relative flex size-2" aria-hidden="true">
@@ -105,7 +99,7 @@ export function HeroWorkspacePreview() {
 
       <div className="relative">
         {/* 1. Main frosted glass application shell */}
-        <div className="hero-scale-enter content-enter-delay-2 glass-panel overflow-hidden rounded-2xl border border-border/80 dark:border-white/12">
+        <div className="hero-scale-enter content-enter-delay-2 overflow-hidden rounded-lg border border-white/10 bg-[#090a0b] shadow-[0_32px_100px_-48px_rgba(0,0,0,0.9)]">
           {/* Translucent application header */}
           <div className="flex h-11 items-center justify-between border-b border-border/70 bg-background/45 px-3.5 backdrop-blur-md sm:px-4 dark:border-white/10 dark:bg-white/[0.03]">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -331,7 +325,7 @@ export function StageDiscoveryPreview() {
         ))}
       </div>
       <div className="border-t border-border/60 bg-background/35 px-4 py-2.5 text-[11px] text-foreground/65 dark:border-white/10 dark:bg-white/[0.02]">
-        Deep Search can also inspect additional public results via a connected browser.
+        Coming soon: Deep Search will also inspect additional public results via a connected browser.
       </div>
     </div>
   );

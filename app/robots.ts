@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: ["/", "/opengraph-image"],
-        disallow: ["/api/", "/dashboard", "/leads", "/schedules", "/connect", "/billing", "/inbox", "/notifications", "/settings", "/sign-in", "/sign-up", "/forgot-password", "/reset-password"],
+        disallow: ["/api/", "/dashboard", "/leads", "/schedules", "/connect", "/apps", "/billing", "/inbox", "/notifications", "/settings", "/admin", "/invite", "/sign-in", "/sign-up", "/forgot-password", "/reset-password"],
       },
       // AI search/retrieval crawlers: allow public marketing pages, block private app/API paths.
       { userAgent: "OAI-SearchBot", allow: "/", disallow: ["/api/", "/dashboard", "/leads", "/schedules", "/connect", "/billing", "/inbox", "/notifications", "/settings"] },
