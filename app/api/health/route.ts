@@ -83,6 +83,9 @@ export async function GET() {
     {
       ok: databaseOk,
       status: databaseOk ? "healthy" : "unhealthy",
+      // Commit serving this response (set by Vercel). CI smoke tests poll this
+      // to prove the new deployment — not the previous one — is answering.
+      version: process.env.VERCEL_GIT_COMMIT_SHA?.trim() || null,
       timestamp: new Date().toISOString(),
       checks,
     },

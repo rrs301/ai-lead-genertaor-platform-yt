@@ -31,10 +31,11 @@ These repository-wide rules are mandatory for every AI agent and contributor. Re
 4. Run linting, type checks, and relevant tests.
 5. Check for regressions in existing functionality; exercise the affected flow when practical. A successful build alone is insufficient.
 6. Commit only the changes made for this task, with a descriptive commit message. Do not stage or commit unrelated user changes.
-7. Push the task branch to GitHub and allow Vercel to create a Preview Deployment.
+7. Push the task branch to GitHub and open a PR to `main`. CI (`.github/workflows/ci.yml`) runs typecheck, lint, DB tests, and build; Vercel creates a Preview Deployment.
 8. Report the Preview URL and verify the deployed behavior when a preview is available.
 9. Report remaining issues and provide a rollback plan for changes that affect deployed behavior or data.
-10. Wait for the user's explicit approval before merging into `main` or releasing to production.
+10. Merge into `main` only via PR with green CI — the merge click is the explicit approval. Never push directly to `main`.
+11. After merge, CI re-runs on `main`, Vercel deploys production automatically, and the `smoke` job polls `/api/health` until the new commit answers. If smoke fails, the `rollback` job promotes the previous production deployment (requires the `VERCEL_TOKEN` repo secret; without it, it opens an issue instead).
 
 ### Database migration changes
 
@@ -42,4 +43,8 @@ Before running any migration, explain its data and availability risks and propos
 
 ### Production releases
 
-Only explicitly approved changes may enter `main`. Production deployments must be traceable to reviewed commits. Verify deployment health after an approved release and retain a rollback plan. Never change production configuration or deploy to production without the user's explicit approval.
+Only explicitly approved changes may enter `main` (approval = merging a green-CI PR). Production deployments must be traceable to reviewed commits. Verify deployment health after an approved release and retain a rollback plan. Never change production configuration or deploy to production without the user's explicit approval.
+
+### Automated pipeline (CI/CD)
+
+See `docs/SOLO-RUNBOOK.md` → "CI/CD pipeline". Summary: branch → PR → CI (`check`/`test`/`build` required) → Vercel preview → merge → auto production deploy → `smoke` health gate → auto-rollback on failure. Do not bypass it with direct `main` pushes or manual `vercel --prod`.
