@@ -114,9 +114,13 @@ export async function deleteAccountAction(
   // Never delete an account that is still paying: the subscription has to be
   // cancelled first, otherwise Bachs would keep charging a deleted customer.
   const status = user.bachsSubscriptionStatus ?? "";
-  if (["active", "trialing", "past_due"].includes(status) && !user.bachsCancelAtPeriodEnd) {
+  if (
+    (["active", "trialing", "past_due", "unpaid"].includes(status) ||
+      ["active", "past_due", "payment_failed"].includes(user.subscriptionState)) &&
+    !user.bachsCancelAtPeriodEnd
+  ) {
     return {
-      error: "Cancel your Pro subscription in Manage billing first, then delete your account.",
+      error: "Cancel your active subscription in Billing settings first, then delete your account.",
     };
   }
 
