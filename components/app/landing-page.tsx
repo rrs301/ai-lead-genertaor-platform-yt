@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import styles from "@/components/app/landing/stitch-landing.module.css";
 import {
@@ -16,7 +17,12 @@ import {
 
 type LandingPageProps = { signedIn: boolean };
 
-const sources = ["Reddit", "Hacker News", "Bluesky", "GitHub"];
+const sources = [
+  { label: "Reddit", logo: "/brands/reddit.svg" },
+  { label: "Hacker News", logo: "/brands/hackernews.svg" },
+  { label: "Bluesky", logo: "/brands/bluesky.svg" },
+  { label: "GitHub", logo: "/brands/github.svg" },
+];
 
 const leads = [
   { source: "Reddit", intent: "High intent", quote: "Anyone using something lighter than Asana for client approvals?", age: "2 days ago", selected: true },
@@ -100,9 +106,11 @@ export function LandingPage({ signedIn }: LandingPageProps) {
         <section id="sources" className={styles.sourcesSection}>
           <div className={`${styles.container} ${styles.sourcesInner}`}>
             <div><p className={styles.label}>Sources</p><h2 className={styles.sourcesTitle}>Searches supported public sources.</h2></div>
-            <div className={styles.sourceChips}>
-              {sources.map((source) => <span className={styles.sourceChip} key={source}><span className={styles.logoSlot} aria-hidden="true" />{source}</span>)}
-              <span className={styles.sourceChip}><span className={styles.logoSlot} aria-hidden="true" />The wider web</span>
+            <div className={styles.sourceViewport} aria-label="Supported public sources">
+              <div className={styles.sourceTrack}>
+                <SourceLogoGroup />
+                <SourceLogoGroup duplicate />
+              </div>
             </div>
             <p className={styles.sourceNote}>Coverage differs by source and depends on what search surfaces. Flowmuse never reads private content.</p>
           </div>
@@ -277,4 +285,18 @@ function SiteFooter() {
 
 function FooterColumn({ title, links }: { title: string; links: [string, string][] }) {
   return <div className={styles.footerColumn}><h2>{title}</h2><ul>{links.map(([label, href]) => <li key={label}><Link href={href}>{label}</Link></li>)}</ul></div>;
+}
+
+function SourceLogoGroup({ duplicate = false }: { duplicate?: boolean }) {
+  return (
+    <div className={styles.sourceGroup} aria-hidden={duplicate || undefined}>
+      {sources.map((source) => (
+        <span className={styles.sourceChip} key={source.label}>
+          <span className={styles.sourceLogo} aria-hidden="true"><Image src={source.logo} alt="" width={15} height={15} unoptimized /></span>
+          {source.label}
+        </span>
+      ))}
+      <span className={`${styles.sourceChip} ${styles.plainSourceChip}`}>The wider web</span>
+    </div>
+  );
 }

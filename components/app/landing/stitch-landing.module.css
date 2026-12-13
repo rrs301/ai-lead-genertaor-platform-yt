@@ -94,9 +94,14 @@
 .sourcesSection { border-block: 1px solid rgba(255,255,255,.055); background: #0b0c0b; }
 .sourcesInner { display: grid; grid-template-columns: 1fr 1.4fr; align-items: center; gap: 17px 40px; padding-block: 29px; }
 .sourcesTitle { margin: 5px 0 0; font-size: 17px; letter-spacing: -.015em; }
-.sourceChips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.sourceChip { display: inline-flex; min-height: 39px; align-items: center; gap: 9px; border: 1px solid #272b25; border-radius: 999px; padding: 0 13px 0 7px; color: #d3d7cc; font-size: 11px; }
-.logoSlot { width: 23px; height: 23px; border: 1px solid #2a2f28; border-radius: 50%; }
+.sourceViewport { min-width: 0; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.sourceTrack { display: flex; width: max-content; animation: sourcesMarquee 32s linear infinite; }
+.sourceViewport:hover .sourceTrack, .sourceViewport:focus-within .sourceTrack { animation-play-state: paused; }
+.sourceGroup { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; padding-right: 8px; }
+.sourceChip { display: inline-flex; min-height: 39px; flex: 0 0 auto; align-items: center; gap: 9px; border: 1px solid #272b25; border-radius: 999px; padding: 0 13px 0 7px; color: #d3d7cc; font-size: 11px; white-space: nowrap; }
+.sourceLogo { display: inline-grid; width: 23px; height: 23px; flex: 0 0 23px; place-items: center; border: 1px solid #2a2f28; border-radius: 50%; background: #11130f; }
+.sourceLogo img { display: block; width: 14px; height: 14px; object-fit: contain; }
+.plainSourceChip { padding-inline: 13px; }
 .sourceNote { grid-column: 1 / -1; margin: 0; color: var(--faint); font-size: 11px; }
 
 .section { padding-block: 104px; }
@@ -196,8 +201,10 @@
 @keyframes waveDrift { to { transform: translateX(3%) skewX(-5deg); } }
 @keyframes streak { 0% { transform: translateX(0); opacity: 0; } 12% { opacity: .8; } 90% { opacity: .4; } 100% { transform: translateX(1000%); opacity: 0; } }
 @keyframes letterSwell { 0%, 8%, 100% { transform: translateY(0) skewX(0); -webkit-text-stroke-color: rgba(198,244,50,.14); } 15% { transform: translateY(-5px) skewX(-7deg); -webkit-text-stroke-color: rgba(198,244,50,.72); } 23% { transform: translateY(0) skewX(0); -webkit-text-stroke-color: rgba(198,244,50,.14); } }
+@keyframes sourcesMarquee { to { transform: translateX(-50%); } }
 
 @media (max-width: 800px) {
+  .sourcesInner { grid-template-columns: 1fr; gap: 13px; }
   .nav { gap: 12px; }
   .navLinks { gap: 13px; }
   .navLinks a { font-size: 11px; }
@@ -244,9 +251,9 @@
   .detailMeta { gap: 8px; }
   .detailBlock { margin-top: 17px; }
   .sourcesInner { grid-template-columns: 1fr; gap: 13px; padding-block: 24px; }
-  .sourceChips { justify-content: flex-start; gap: 6px; }
   .sourceChip { min-height: 34px; padding-right: 10px; font-size: 10px; }
-  .logoSlot { width: 20px; height: 20px; }
+  .sourceLogo { width: 20px; height: 20px; flex-basis: 20px; }
+  .sourceLogo img { width: 13px; height: 13px; }
   .sourceNote { grid-column: auto; line-height: 1.6; }
   .section { padding-block: 76px; }
   .heading { font-size: clamp(30px, 8vw, 38px); }
@@ -291,4 +298,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .site *, .site *::before, .site *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .sourceViewport { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+  .sourceTrack { width: 100%; animation: none; }
+  .sourceGroup { flex-wrap: wrap; padding-right: 0; }
+  .sourceGroup[aria-hidden="true"] { display: none; }
 }
