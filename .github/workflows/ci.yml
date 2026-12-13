@@ -65,8 +65,9 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
       APP_URL: https://flowmuse.example.com
-      JOBS_API_URL: https://jobs.example.com
-      JOBS_API_KEY: ci-jobs-signing-key
+      # JOBS_API_URL/JOBS_API_KEY deliberately unset: cloudhikeConfig() must stay
+      # null so schedule sync skips (a fake public JOBS url makes it try to fetch
+      # jobs.example.com and fail). jobs-config tests set their own env vars.
     steps:
       - name: Checkout
         uses: actions/checkout@v4
