@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import styles from "@/components/app/landing/stitch-landing.module.css";
+import { SOURCES } from "@/components/app/landing/landing-data";
 import {
   ANNUAL_DISCOUNT_PERCENT,
   formatUsdCents,
@@ -17,12 +18,22 @@ import {
 
 type LandingPageProps = { signedIn: boolean };
 
-const sources = [
-  { label: "Reddit", logo: "/brands/reddit.svg" },
-  { label: "Hacker News", logo: "/brands/hackernews.svg" },
-  { label: "Bluesky", logo: "/brands/bluesky.svg" },
-  { label: "GitHub", logo: "/brands/github.svg" },
-];
+const sourceLogos: Record<(typeof SOURCES)[number]["platform"], string | null> = {
+  reddit: "/brands/reddit.svg",
+  hackernews: "/brands/hackernews.svg",
+  x: "/brands/x.svg",
+  linkedin: null,
+  bluesky: "/brands/bluesky.svg",
+  github: "/brands/github.svg",
+  instagram: "/brands/instagram.svg",
+  facebook: "/brands/facebook.svg",
+  web: null,
+};
+
+const sources = SOURCES.map(({ platform, label }) => ({
+  label: platform === "web" ? "The wider web" : label,
+  logo: sourceLogos[platform],
+}));
 
 const leads = [
   { source: "Reddit", intent: "High intent", quote: "Anyone using something lighter than Asana for client approvals?", age: "2 days ago", selected: true },
@@ -292,7 +303,7 @@ function SourceLogoGroup({ duplicate = false }: { duplicate?: boolean }) {
     <div className={styles.sourceGroup} aria-hidden={duplicate || undefined}>
       {sources.map((source) => (
         <span className={styles.sourceChip} key={source.label}>
-          <span className={styles.sourceLogo} aria-hidden="true"><Image src={source.logo} alt="" width={15} height={15} unoptimized /></span>
+          <span className={styles.sourceLogo} aria-hidden="true">{source.logo ? <Image src={source.logo} alt="" width={20} height={20} unoptimized /> : <span className={styles.linkedinMark}>in</span>}</span>
           {source.label}
         </span>
       ))}
