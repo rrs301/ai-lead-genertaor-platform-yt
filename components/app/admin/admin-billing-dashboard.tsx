@@ -139,7 +139,7 @@ export function AdminBillingDashboard({
         </p>
       )}
       {statusMsg?.ok && (
-        <p role="status" className="rounded-xl border border-[#C3F432]/40 bg-[#C3F432]/10 px-4 py-3 text-sm">
+        <p role="status" className="rounded-xl border border-[#A3E635]/40 bg-[#A3E635]/10 px-4 py-3 text-sm">
           {statusMsg.ok}
         </p>
       )}
@@ -232,7 +232,7 @@ export function AdminBillingDashboard({
       {/* Auditable Admin Controls */}
       <section className="rounded-2xl border bg-card p-6">
         <div className="flex items-center gap-2">
-          <Wrench className="size-4 text-[#C3F432]" />
+          <Wrench className="size-4 text-[#A3E635]" />
           <h2 className="text-base font-semibold">Auditable Billing Controls</h2>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">

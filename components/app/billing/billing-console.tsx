@@ -311,7 +311,7 @@ export function BillingConsole({
       )}
 
       {isTrialing && usage.trialExpiresAt && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#C3F432]/40 bg-[#C3F432]/[0.08] p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#A3E635]/40 bg-[#A3E635]/[0.08] p-4 text-sm">
           <div>
             <p className="font-semibold">7-day Growth trial active</p>
             <p className="mt-0.5 text-muted-foreground">
@@ -319,7 +319,7 @@ export function BillingConsole({
               {dateFmt.format(new Date(usage.trialExpiresAt))}. No automatic paid conversion.
             </p>
           </div>
-          <Badge className="bg-[#C3F432] text-black">Trialing Growth</Badge>
+          <Badge className="bg-[#A3E635] text-black">Trialing Growth</Badge>
         </div>
       )}
 
@@ -339,7 +339,7 @@ export function BillingConsole({
             "rounded-xl border px-4 py-3 text-sm",
             notice.type === "error"
               ? "border-destructive/40 bg-destructive/5 text-destructive"
-              : "border-[#C3F432]/40 bg-[#C3F432]/10 text-foreground"
+              : "border-[#A3E635]/40 bg-[#A3E635]/10 text-foreground"
           )}
         >
           {notice.text}
@@ -430,7 +430,7 @@ export function BillingConsole({
               <Button
                 onClick={startTrial}
                 disabled={busy !== null}
-                className="gap-1.5 bg-[#C3F432] text-black hover:bg-[#b5e628]"
+                className="gap-1.5 bg-[#A3E635] text-black hover:bg-[#84CC16]"
               >
                 <Sparkles className="size-3.5" />
                 {busy === "trial" ? "Activating trial…" : "Start 7-day Growth trial (10 credits, no card)"}
@@ -461,7 +461,7 @@ export function BillingConsole({
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary">
                   <div
-                    className="h-full rounded-full bg-[#C3F432] transition-[width] duration-300"
+                    className="h-full rounded-full bg-[#A3E635] transition-[width] duration-300"
                     style={{
                       width: `${Math.min(100, Math.round((usage.monthlyRemaining / Math.max(1, usage.monthlyLimit)) * 100))}%`,
                     }}
@@ -511,7 +511,7 @@ export function BillingConsole({
               disabled={busy !== null || !topupConfigured}
               onClick={buyTopup}
             >
-              <Zap className="size-3.5 text-[#C3F432]" />
+              <Zap className="size-3.5 text-[#A3E635]" />
               {busy === "topup"
                 ? "Opening checkout…"
                 : `Buy ${TOPUP_PACK.credits} credits — ${formatUsdCents(topupPriceCents)}`}
@@ -527,7 +527,7 @@ export function BillingConsole({
               disabled={busy !== null || !mobileMoneyEnabled}
               onClick={buyTopupWithMobileMoney}
             >
-              <Smartphone className="size-3.5 text-[#C3F432]" />
+              <Smartphone className="size-3.5 text-[#A3E635]" />
               {busy === "topup-mobile"
                 ? "Opening checkout…"
                 : `Buy ${TOPUP_PACK.credits} credits with mobile money`}
@@ -559,7 +559,7 @@ export function BillingConsole({
                 onClick={() => setCadence(option)}
                 className={cn(
                   "rounded-full px-3.5 py-1.5 font-medium transition-colors",
-                  cadence === option ? "bg-[#C3F432] text-black" : "text-muted-foreground hover:text-foreground"
+                  cadence === option ? "bg-[#A3E635] text-black" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 {option === "yearly" ? "Annual (20% off)" : "Monthly"}
@@ -625,7 +625,7 @@ export function BillingConsole({
             return (
               <div
                 key={slug}
-                className={cn("relative flex flex-col border-t pt-5", isCurrent && "border-[#C3F432]", slug === "growth" && !isCurrent && "border-primary/50")}
+                className={cn("relative flex flex-col border-t pt-5", isCurrent && "border-[#A3E635]", slug === "growth" && !isCurrent && "border-primary/50")}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -640,7 +640,7 @@ export function BillingConsole({
                       </p>
                     )}
                   </div>
-                  {isCurrent && <Badge className="bg-[#C3F432] text-black">Current</Badge>}
+                  {isCurrent && <Badge className="bg-[#A3E635] text-black">Current</Badge>}
                 </div>
 
                 <dl className="mt-5 flex-1 space-y-2.5 border-t pt-4 text-xs">
@@ -702,7 +702,7 @@ export function BillingConsole({
                         />
                       ) : (
                         <Button
-                          className={slug === "growth" ? "w-full bg-[#C3F432] text-black hover:bg-[#b5e628]" : "w-full"}
+                          className={slug === "growth" ? "w-full bg-[#A3E635] text-black hover:bg-[#84CC16]" : "w-full"}
                           variant={slug === "growth" ? "default" : "outline"}
                           disabled={!mobileMoneyEnabled || busy !== null || (subscription.hasSubscription && isPaidActive)}
                           onClick={() => startMobileMoneyCheckout(slug)}
@@ -728,7 +728,7 @@ export function BillingConsole({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <KeyRound className="size-4 text-brand-ink dark:text-[#C3F432]" />
+              <KeyRound className="size-4 text-brand-ink dark:text-[#A3E635]" />
               <h2 className="text-base font-semibold">API Access</h2>
               <Badge variant="outline">Growth &amp; Agency</Badge>
             </div>
@@ -753,7 +753,7 @@ export function BillingConsole({
             </div>
 
             {newRawKey && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C3F432]/50 bg-[#C3F432]/10 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A3E635]/50 bg-[#A3E635]/10 p-3 text-xs">
                 <div>
                   <p className="font-semibold">Copy your API key now — it won&apos;t be shown again:</p>
                   <code className="mt-1 block font-mono text-foreground">{newRawKey}</code>
@@ -872,7 +872,7 @@ export function BillingConsole({
                   <span
                     className={cn(
                       "shrink-0 font-mono text-xs font-semibold tabular-nums",
-                      entry.amount > 0 ? "text-emerald-600 dark:text-[#C3F432]" : "text-muted-foreground"
+                      entry.amount > 0 ? "text-emerald-600 dark:text-[#A3E635]" : "text-muted-foreground"
                     )}
                   >
                     {entry.amount > 0 ? `+${entry.amount}` : entry.amount}
