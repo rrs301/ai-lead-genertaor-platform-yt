@@ -133,6 +133,7 @@ Manual items only you can close:
 
 | Item | Action | Until then |
 | --- | --- | --- |
+| Signups paused (deliberate, while site changes) | `SIGNUPS_ENABLED=false` in Vercel Production+Preview + Neon "Sign-up with Email" OFF + code gates (`lib/site-gate.ts`, proxy redirect, auth API 403, `getDbUser` no-create). Reopen: set env `true` + redeploy + Neon toggle on | Existing users unaffected; new email/Google identities get no app account |
 | ~~`BACHS_WEBHOOK_SECRET`~~ ✅ done (Dec 14) | Endpoint `whe_GPgF7heICesUoRiY` created via API (`POST /v1/webhooks/endpoints`, 22 events), secret stored in Vercel Production, verified live: unsigned probe → `400 Invalid webhook signature` | — |
 | Vercel token rotation | Create new project-scoped token → paste into GitHub `VERCEL_TOKEN` secret yourself → revoke the old token (it passed through chat once) | Rollback works; rotate for hygiene |
 | Branch protection | GitHub Pro ($4/mo) enables required-PR + green-checks enforcement on private `main` | Process-based: PR + CI + your merge click (AGENTS.md) |

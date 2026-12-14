@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
+import { signupsEnabled } from "@/lib/site-gate";
 
 // Page protection lives in app/(app)/layout.tsx. That layout wraps the whole
 // app folder, so every page added under it needs a session by default. Pages
@@ -41,6 +42,11 @@ async function refreshPageSession(request: NextRequest) {
 
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // Signup pause: /sign-up bounces to sign-in; the API route and getDbUser
+  // enforce the same gate for direct/provider signups (see lib/site-gate.ts).
+  if (pathname === "/sign-up" && !signupsEnabled()) {
+    return NextResponse.redirect(new URL("/sign-in", request.url));
+  }
   if (!withPrefix(pathname, "/api")) return refreshPageSession(request);
   if (PUBLIC_API_PREFIXES.some((prefix) => withPrefix(pathname, prefix))) {
     return NextResponse.next();
