@@ -169,7 +169,7 @@ function PlanFeatureBullets({ slug }: { slug: PublicPlanSlug }) {
     <ul className="mt-6 flex-1 space-y-2.5 border-t border-border pt-5 text-sm">
       {bullets.map((item) => (
         <li key={item} className="flex items-start gap-2.5">
-          <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#C3F432]" />
+          <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#A3E635]" />
           <span className="text-foreground/90">{item}</span>
         </li>
       ))}
@@ -263,7 +263,7 @@ export function PricingExperience({
           return (
             <section
               key={slug}
-              className={cn("relative flex flex-col border-b border-border p-6 last:border-b-0 md:border-b-0 md:border-r xl:last:border-r-0", isGrowth && "bg-[#C3F432]/[0.045]")}
+              className={cn("relative flex flex-col border-b border-border p-6 last:border-b-0 md:border-b-0 md:border-r xl:last:border-r-0", isGrowth && "bg-[#A3E635]/[0.045]")}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -271,7 +271,7 @@ export function PricingExperience({
                   <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
                 </div>
                 {isGrowth && (
-                  <span className="shrink-0 rounded-full bg-[#C3F432] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-black">
+                  <span className="shrink-0 rounded-full bg-[#A3E635] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-black">
                     Most popular
                   </span>
                 )}
@@ -312,7 +312,7 @@ export function PricingExperience({
                 href={href}
                 className={cn(
                   "mt-6 inline-flex h-10 w-full items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors",
-                  isGrowth ? "bg-[#C3F432] text-black hover:bg-[#b5e628]" : "border border-border bg-transparent hover:bg-muted"
+                  isGrowth ? "bg-[#A3E635] text-black hover:bg-[#84CC16]" : "border border-border bg-transparent hover:bg-muted"
                 )}
               >
                 {signedIn
@@ -365,11 +365,11 @@ export function PricingExperience({
               </p>
               <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#C3F432]" />
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
                   Returns cleanly to Free on expiry
                 </li>
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#C3F432]" />
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
                   Preserves all businesses &amp; leads
                 </li>
               </ul>
@@ -385,11 +385,11 @@ export function PricingExperience({
               </p>
               <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#C3F432]" />
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
                   Monthly credits are consumed first
                 </li>
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#C3F432]" />
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
                   Valid for {TOPUP_PACK.expiryMonths} months from purchase
                 </li>
               </ul>
@@ -414,7 +414,7 @@ export function PricingExperience({
                         key={slug}
                         className={cn(
                           "px-4 py-3.5 font-semibold",
-                          slug === "growth" && "text-brand-ink dark:text-[#C3F432]"
+                          slug === "growth" && "text-brand-ink dark:text-[#A3E635]"
                         )}
                       >
                         {PLAN_CATALOG[slug].name}
