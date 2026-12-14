@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MotionConfig, motion } from "motion/react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import {
+  MotionConfig,
+  animate,
+  motion,
+  useInView,
+  useMotionTemplate,
+  useMotionValue,
+  useScroll,
+  useSpring,
+} from "motion/react";
 import { cn } from "@/lib/utils";
 
 /* ---------- Motion Tokens ---------- */
@@ -111,6 +120,186 @@ export function MotionButtonWrap({
       className={cn("inline-flex", className)}
     >
       {children}
+    </motion.div>
+  );
+}
+
+/* ---------- Scroll progress bar ---------- */
+
+let reducedMotionQuery: MediaQueryList | null = null;
+function getReducedMotionQuery() {
+  if (typeof window === "undefined") return null;
+  reducedMotionQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+  return reducedMotionQuery;
+}
+
+export function usePrefersReducedMotion() {
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      const mq = getReducedMotionQuery();
+      mq?.addEventListener("change", onStoreChange);
+      return () => mq?.removeEventListener("change", onStoreChange);
+    },
+    () => getReducedMotionQuery()?.matches ?? false,
+    () => false
+  );
+}
+
+export function ScrollProgress() {
+  const reduced = usePrefersReducedMotion();
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.35, restDelta: 0.001 });
+  if (reduced) return null;
+  return (
+    <motion.div
+      aria-hidden="true"
+      style={{ scaleX }}
+      className="fixed inset-x-0 top-0 z-[60] h-[2px] origin-left bg-gradient-to-r from-lime-300 via-lime-400 to-lime-300 opacity-90"
+    />
+  );
+}
+
+/* ---------- Animated counters ---------- */
+
+export function CountUp({ value, className }: { value: string; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-40px" });
+  const reduced = usePrefersReducedMotion();
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    if (!inView || reduced) return;
+    const targets = [...value.matchAll(/\d+/g)].map((m) => parseInt(m[0], 10));
+    if (!targets.length) return;
+    const controls = animate(0, 1, {
+      duration: 1.4,
+      ease: [0.16, 1, 0.3, 1],
+      onUpdate: (p) => {
+        let i = 0;
+        setDisplay(value.replace(/\d+/g, () => String(Math.round(targets[i++] * p))));
+      },
+    });
+    return () => controls.stop();
+  }, [inView, reduced, value]);
+
+  return (
+    <span ref={ref} className={className}>
+      {display}
+    </span>
+  );
+}
+
+/* ---------- Card spotlight (cursor-following glow) ---------- */
+
+export function useSpotlight() {
+  const mx = useMotionValue(-400);
+  const my = useMotionValue(-400);
+  const background = useMotionTemplate`radial-gradient(280px circle at ${mx}px ${my}px, rgba(163,230,53,0.10), transparent 65%)`;
+  const onMouseMove = (e: MouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    mx.set(e.clientX - rect.left);
+    my.set(e.clientY - rect.top);
+  };
+  return { background, onMouseMove };
+}
+
+/* ---------- 3D tilt scene (fake-3D depth over the product window) ----------
+   No WebGL, no new dependencies: CSS perspective + Motion springs.
+   The wrapper tilts toward the pointer (fine pointers only); DepthLayer
+   children sit at translateZ depths and drift at different rates while
+   scrolling, so cards in front of the window separate from it in 3D. */
+
+const TiltSceneContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+export function Tilt3D({
+  children,
+  className,
+  maxTilt = 6,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Maximum tilt in degrees at the scene edges. */
+  maxTilt?: number;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const mx = useMotionValue(0);
+  const my = useMotionValue(0);
+  const spring = { stiffness: 150, damping: 22, mass: 0.45, restDelta: 0.001 };
+  // Fresh transforms each render would re-subscribe springs; memoize via useTransform on the raw values.
+  const rotateY = useSpring(useTransform(mx, [-0.5, 0.5], [-maxTilt, maxTilt]), spring);
+  const rotateX = useSpring(useTransform(my, [-0.5, 0.5], [maxTilt, -maxTilt]), spring);
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (reduced || e.pointerType !== "mouse") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    mx.set((e.clientX - rect.left) / rect.width - 0.5);
+    my.set((e.clientY - rect.top) / rect.height - 0.5);
+  };
+  const onPointerLeave = () => {
+    mx.set(0);
+    my.set(0);
+  };
+
+  return (
+    <TiltSceneContext.Provider value={sceneRef}>
+      <div ref={sceneRef} className={className} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        <motion.div
+          className="relative h-full [transform-style:preserve-3d]"
+          style={reduced ? undefined : { rotateX, rotateY, transformPerspective: 1400 }}
+        >
+          {children}
+        </motion.div>
+      </div>
+    </TiltSceneContext.Provider>
+  );
+}
+
+export function DepthLayer({
+  children,
+  className,
+  depth = 50,
+  /** Scroll drift in px across the scene's trip through the viewport. */
+  drift = 14,
+  float = false,
+  floatDelay = 0,
+  decorative = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** translateZ depth in px (positive = toward the viewer). */
+  depth?: number;
+  drift?: number;
+  /** Gentle idle bobbing loop. */
+  float?: boolean;
+  floatDelay?: number;
+  /** Mark aria-hidden (content decorative / duplicated elsewhere on the page). */
+  decorative?: boolean;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const sceneRef = useContext(TiltSceneContext);
+  const { scrollYProgress } = useScroll({
+    target: sceneRef ?? undefined,
+    offset: ["start end", "end start"],
+  });
+  const y = useTransform(scrollYProgress, [0, 1], [-drift, drift]);
+
+  return (
+    <motion.div
+      aria-hidden={decorative || undefined}
+      className={className}
+      style={reduced ? { z: depth } : { z: depth, y }}
+      initial={reduced ? false : { opacity: 0 }}
+      whileInView={{ opacity: 1 }}
+      viewport={{ once: true, margin: "-60px" }}
+      transition={{ duration: 0.7, delay: floatDelay, ease: MOTION_EASE }}
+    >
+      <motion.div
+        animate={float && !reduced ? { y: [0, -7, 0] } : undefined}
+        transition={{ duration: 5.5, repeat: Infinity, ease: "easeInOut", delay: floatDelay }}
+      >
+        {children}
+      </motion.div>
     </motion.div>
   );
 }
