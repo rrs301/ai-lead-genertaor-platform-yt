@@ -32,11 +32,7 @@
 .site *::after { box-sizing: border-box; }
 .container { width: min(1160px, calc(100% - 48px)); margin-inline: auto; }
 
-/* ---------- Announcement bar + Header ---------- */
-.announceBar { position: relative; z-index: 21; display: flex; align-items: center; justify-content: center; gap: 10px; border-bottom: 1px solid rgba(255,255,255,.08); background: #0a0a0a; padding: 9px 16px; color: #c8c8c8; font-size: 12px; font-weight: 500; text-align: center; }
-.announceBar p { margin: 0; }
-.announceBar a { color: var(--lime-text); font-weight: 600; text-decoration: none; }
-.announceBar a:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* ---------- Header ---------- */
 .header { position: sticky; z-index: 20; top: 0; border-bottom: 1px solid rgba(255,255,255,.07); background: rgba(5,5,5,.78); backdrop-filter: saturate(160%) blur(16px); -webkit-backdrop-filter: saturate(160%) blur(16px); }
 .nav { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 28px; }
 /* Header brand lockup: the real <Logo /> component (tile + mark + wordmark). */
@@ -55,9 +51,15 @@
 .secondaryButton { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: var(--text); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .secondaryButton:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.07); color: #fff; }
 .button:focus-visible, .secondaryButton:focus-visible, .ghostButton:focus-visible, .navLinks a:focus-visible, .footer a:focus-visible, .draftActions button:focus-visible, .detailMeta a:focus-visible, .faqItem summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.button:active, .secondaryButton:active { transform: translateY(0) scale(.98); }
+.site ::selection { background: var(--lime); color: var(--ink); }
+:global(html) { scrollbar-width: thin; scrollbar-color: #2a2a2a #050505; }
+:global(::-webkit-scrollbar) { width: 10px; }
+:global(::-webkit-scrollbar-thumb) { background: #262626; border: 2px solid #050505; border-radius: 8px; }
+:global(::-webkit-scrollbar-thumb:hover) { background: #4d7c0f; }
 
 /* ---------- Hero ---------- */
-.hero { position: relative; isolation: isolate; padding: 74px 0 36px; text-align: center; }
+.hero { position: relative; isolation: isolate; padding: 60px 0 36px; text-align: center; }
 .hero::before { position: absolute; z-index: -1; top: -320px; left: 50%; width: 900px; height: 560px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(ellipse at center, rgba(255,255,255,.075) 0%, transparent 65%); content: ""; pointer-events: none; }
 .heroGrid { position: absolute; z-index: -1; inset: 0 0 6%; opacity: .5; background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px); background-size: 64px 64px; -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 72%); mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 72%); animation: gridDrift 34s linear infinite; }
 .heroContent { display: flex; align-items: center; flex-direction: column; }
@@ -66,7 +68,7 @@
 .pulseDot::after { position: absolute; inset: -4px; border: 1px solid rgba(198,244,50,.58); border-radius: inherit; content: ""; animation: pulse 2s ease-out infinite; }
 .heroTitle, .heading, .sourcesTitle { background: linear-gradient(180deg, #ffffff 0%, #b8b8b8 100%); background-clip: text; color: transparent; font-family: var(--font-space), var(--font-geist), sans-serif; font-weight: 600; letter-spacing: -.035em; text-wrap: balance; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 .heroTitle { max-width: 920px; margin: 22px auto 0; font-size: clamp(42px, 6vw, 74px); line-height: 1.04; animation: fadeUp .65s .08s both; }
-.heroTitle span { background: none; color: var(--lime-text); -webkit-text-fill-color: var(--lime-text); }
+.heroTitle span { background: none; color: var(--lime-text); -webkit-text-fill-color: var(--lime-text); font-family: var(--font-display), "Instrument Serif", serif; font-style: italic; font-weight: 400; letter-spacing: -.01em; font-size: 1.06em; }
 .heroLead { max-width: 640px; margin: 24px auto 0; color: var(--muted); font-size: 17.5px; line-height: 1.7; text-wrap: balance; animation: fadeUp .65s .18s both; }
 .heroActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; margin-top: 30px; }
 .heroActions .button, .heroActions .secondaryButton { min-height: 48px; padding-inline: 26px; font-size: 14px; }
@@ -328,7 +330,6 @@
   .heroActions { gap: 8px; }
   .heroActions > a { flex: 1; }
   .segmentedCta { width: 100%; }
-  .announceBar { font-size: 11px; padding-inline: 12px; }
   .productSection { padding-bottom: 70px; }
   .productFrame { border-radius: 16px; }
   .productTopbar { min-height: 52px; padding-inline: 12px; }
