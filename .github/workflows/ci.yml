@@ -121,7 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      PROD_URL: https://ai-lead-genertaor-platform-yt-lyart.vercel.app
+      PROD_URL: https://flowmuse.app
       EXPECTED_SHA: ${{ github.sha }}
     steps:
       - name: Wait for the new production deployment to answer
