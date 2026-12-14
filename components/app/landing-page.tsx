@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Image from "next/image";
+import { motion } from "motion/react";
+import { CountUp, ScrollProgress, usePrefersReducedMotion, useSpotlight } from "@/components/app/landing/motion-system";
 import Link from "next/link";
 import { siFacebook, siInstagram } from "simple-icons/icons";
 import styles from "@/components/app/landing/stitch-landing.module.css";
@@ -20,6 +22,34 @@ import {
 } from "@/lib/plans-config";
 
 type LandingPageProps = { signedIn: boolean };
+
+/** One word of the hero headline, rising in with a soft blur-to-sharp settle. */
+function HeroWord({ children, delay, accent = false }: { children: ReactNode; delay: number; accent?: boolean }) {
+  const reduced = usePrefersReducedMotion();
+  return (
+    <motion.span
+      className="inline-block"
+      initial={reduced ? false : { opacity: 0, y: 16, filter: "blur(6px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      transition={{ duration: 0.65, delay, ease: [0.16, 1, 0.3, 1] }}
+      style={
+        accent
+          ? {
+              fontFamily: "var(--font-display), 'Instrument Serif', serif",
+              fontStyle: "italic",
+              fontWeight: 400,
+              letterSpacing: "-0.01em",
+              fontSize: "1.06em",
+              color: "#BEF264",
+              WebkitTextFillColor: "#BEF264",
+            }
+          : { fontFamily: "inherit", fontStyle: "normal", WebkitTextFillColor: "transparent" }
+      }
+    >
+      {children}
+    </motion.span>
+  );
+}
 
 const sourceLogos: Record<(typeof SOURCES)[number]["platform"], string | null> = {
   reddit: "/brands/reddit.svg",
@@ -143,9 +173,11 @@ export function LandingPage({ signedIn }: LandingPageProps) {
   const [cadence, setCadence] = useState<BillingInterval>("monthly");
   const [activeSignal, setActiveSignal] = useState(0);
   const activeSignalData = signalTabs[activeSignal];
+  const signalSpotlight = useSpotlight();
 
   return (
     <div className={styles.site}>
+      <ScrollProgress />
       <header className={styles.header}>
         <nav className={`${styles.container} ${styles.nav}`} aria-label="Main navigation">
           <Link href="/" className={styles.wordmark} aria-label="Flowmuse home"><Logo /></Link>
@@ -164,7 +196,17 @@ export function LandingPage({ signedIn }: LandingPageProps) {
           <div className={styles.heroGrid} aria-hidden="true" />
           <div className={`${styles.container} ${styles.heroContent}`}>
             <p className={`${styles.eyebrowPill} ${styles.enterOne}`}><span className={styles.pulseDot} aria-hidden="true" />Buyer-intent research from public conversations</p>
-            <h1 className={`${styles.heroTitle} ${styles.enterTwo}`}>Find the people <span>already asking</span> for what you sell.</h1>
+            <h1 className={styles.heroTitle} style={{ animation: "none" }}>
+              <HeroWord delay={0.05}>Find</HeroWord>{" "}
+              <HeroWord delay={0.12}>the</HeroWord>{" "}
+              <HeroWord delay={0.19}>people</HeroWord>{" "}
+              <HeroWord delay={0.26} accent>already</HeroWord>{" "}
+              <HeroWord delay={0.33} accent>asking</HeroWord>{" "}
+              <HeroWord delay={0.4}>for</HeroWord>{" "}
+              <HeroWord delay={0.47}>what</HeroWord>{" "}
+              <HeroWord delay={0.54}>you</HeroWord>{" "}
+              <HeroWord delay={0.61}>sell.</HeroWord>
+            </h1>
             <p className={`${styles.heroLead} ${styles.enterThree}`}>Flowmuse searches public discussions for buying signals, keeps the original quote and source attached to every lead, and drafts a reply for you to review and send yourself.</p>
             <div className={`${styles.heroActions} ${styles.segmentedCta} ${styles.enterFour}`}>
               <Link className={styles.button} href={startHref}>{startLabel}</Link>
@@ -208,7 +250,7 @@ export function LandingPage({ signedIn }: LandingPageProps) {
           <div className={`${styles.container} ${styles.statsGrid}`}>
             {stats.map((stat) => (
               <div className={styles.stat} key={stat.label}>
-                <p className={styles.statValue}>{stat.value}</p>
+                <p className={styles.statValue}><CountUp value={stat.value} /></p>
                 <p className={styles.statLabel}>{stat.label}</p>
               </div>
             ))}
@@ -251,7 +293,8 @@ export function LandingPage({ signedIn }: LandingPageProps) {
                 </button>
               ))}
             </div>
-            <div className={styles.signalPanel} role="tabpanel">
+            <div className={`${styles.signalPanel} group relative`} role="tabpanel" onMouseMove={signalSpotlight.onMouseMove}>
+              <motion.div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-hover:opacity-100" style={{ background: signalSpotlight.background }} />
               <div className={styles.signalPanelMeta}><span className={styles.sourcePill}>{activeSignalData.source}</span><span>{activeSignalData.age}</span></div>
               <p className={styles.signalQuoteBig}>&ldquo;{activeSignalData.quote}&rdquo;</p>
               <p className={styles.label}>Why it sounds like a buyer</p>
@@ -396,6 +439,7 @@ function Signal({ label, value, reason }: { label: string; value: string; reason
 }
 
 function PlanCard({ slug, cadence, signedIn }: { slug: PublicPlanSlug; cadence: BillingInterval; signedIn: boolean }) {
+  const spotlight = useSpotlight();
   const plan = PLAN_CATALOG[slug];
   const isFree = slug === "free";
   const featured = plan.featured;
@@ -417,7 +461,8 @@ function PlanCard({ slug, cadence, signedIn }: { slug: PublicPlanSlug; cadence: 
   ].filter((feature): feature is string => Boolean(feature));
 
   return (
-    <article className={`${styles.planCard} ${featured ? styles.featuredPlan : ""}`}>
+    <article className={`${styles.planCard} ${featured ? styles.featuredPlan : ""} group relative overflow-hidden`} onMouseMove={spotlight.onMouseMove}>
+      <motion.div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" style={{ background: spotlight.background }} />
       <div className={styles.planTitleRow}><div><p className={styles.label}>{plan.name}</p><p className={styles.planTagline}>{plan.tagline}</p></div>{featured && <span className={styles.popularTag}>Most popular</span>}</div>
       <div className={styles.planPriceBlock}>
         <p className={styles.planPrice}>{priceLabel}<span>/month</span></p>
