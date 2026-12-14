@@ -171,7 +171,7 @@ jobs:
     env:
       EXPECTED_SHA: ${{ github.sha }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_PROJECT_ID: prj_kMIYv8ahEnieWsbFCUIuRVYAKTH
+      VERCEL_PROJECT_ID: prj_kMIYv8ahEnieWsbFCUIuRVYqAKTH
       VERCEL_TEAM_ID: team_NWuXhdH47ncofSuxRHF6eE5m
     steps:
       - name: Open an issue so the failure is never silent
@@ -195,8 +195,12 @@ jobs:
           project = os.environ["VERCEL_PROJECT_ID"]
           team = os.environ["VERCEL_TEAM_ID"]
           expected = os.environ["EXPECTED_SHA"]
-          def call(method, url):
-              req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {token}"})
+          def call(method, url, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              headers = {"Authorization": f"Bearer {token}"}
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, method=method, headers=headers)
               with urllib.request.urlopen(req, timeout=30) as r:
                   return json.loads(r.read().decode() or "{}")
           listing = call("GET", f"https://api.vercel.com/v6/deployments?projectId={project}&teamId={team}&target=production&state=READY&limit=20")
@@ -205,6 +209,6 @@ jobs:
               raise SystemExit("No previous READY production deployment found to roll back to.")
           target = candidates[0]
           print(f"Rolling back to deployment {target.get('uid')} ({target.get('url')}) commit {(target.get('meta') or {}).get('githubCommitSha')}")
-          result = call("POST", f"https://api.vercel.com/v10/projects/{project}/promote-deployment/{target['uid']}?teamId={team}")
+          result = call("POST", f"https://api.vercel.com/v10/projects/{project}/promote/{target['uid']}?teamId={team}", body={})
           print("Promoted:", json.dumps(result)[:300])
           PY
