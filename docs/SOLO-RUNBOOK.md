@@ -133,7 +133,7 @@ Manual items only you can close:
 
 | Item | Action | Until then |
 | --- | --- | --- |
-| `BACHS_WEBHOOK_SECRET` unset | Bachs dashboard → create webhook `https://flowmuse.app/api/webhooks/bachs` (all events) → set secret in Vercel Production | Checkout works; upgrades sync via hourly reconcile instead of instantly |
+| ~~`BACHS_WEBHOOK_SECRET`~~ ✅ done (Dec 14) | Endpoint `whe_GPgF7heICesUoRiY` created via API (`POST /v1/webhooks/endpoints`, 22 events), secret stored in Vercel Production, verified live: unsigned probe → `400 Invalid webhook signature` | — |
 | Vercel token rotation | Create new project-scoped token → paste into GitHub `VERCEL_TOKEN` secret yourself → revoke the old token (it passed through chat once) | Rollback works; rotate for hygiene |
 | Branch protection | GitHub Pro ($4/mo) enables required-PR + green-checks enforcement on private `main` | Process-based: PR + CI + your merge click (AGENTS.md) |
 | Preview parity | Previews lack Bachs vars + Neon trusted domains (by design — no live charges/stable auth on throwaway URLs) | Email sign-in + previews fine; Google sign-in/checkout production-only |
