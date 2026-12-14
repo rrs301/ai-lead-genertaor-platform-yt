@@ -146,10 +146,6 @@ export function LandingPage({ signedIn }: LandingPageProps) {
 
   return (
     <div className={styles.site}>
-      <div className={styles.announceBar}>
-        <span className={styles.pulseDot} aria-hidden="true" />
-        <p>Buyer-intent signals from 9 public sources — <a href="#plans">start on the free plan</a></p>
-      </div>
       <header className={styles.header}>
         <nav className={`${styles.container} ${styles.nav}`} aria-label="Main navigation">
           <Link href="/" className={styles.wordmark} aria-label="Flowmuse home"><Logo /></Link>
