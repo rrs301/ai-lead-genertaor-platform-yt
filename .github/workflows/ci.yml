@@ -158,6 +158,33 @@ jobs:
           assert h.get("ok") is True, "overall health ok != true"
           print("Smoke test PASSED")
           PY
+      - name: Verify search/AI discoverability endpoints
+        run: |
+          for path in robots.txt sitemap.xml llms.txt; do
+            curl -fsS --max-time 20 "$PROD_URL/$path" -o "/tmp/$path" || { echo "::error::$path not reachable"; exit 1; }
+          done
+          grep -q "Sitemap: https://flowmuse.app/sitemap.xml" /tmp/robots.txt || { echo "::error::robots.txt missing canonical sitemap"; exit 1; }
+          grep -q "<loc>https://flowmuse.app/pricing</loc>" /tmp/sitemap.xml || { echo "::error::sitemap missing /pricing"; exit 1; }
+          grep -qi "flowmuse" /tmp/llms.txt || { echo "::error::llms.txt looks wrong"; exit 1; }
+          echo "Discoverability endpoints OK (robots.txt, sitemap.xml, llms.txt)"
+      - name: Submit URLs to IndexNow (Bing/Yandex fast indexing)
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request
+          key = "4347d5c8db2c930e210e3d3d64fd0af1"
+          sitemap = urllib.request.urlopen("https://flowmuse.app/sitemap.xml", timeout=20).read().decode()
+          urls = re.findall(r"<loc>([^<]+)</loc>", sitemap)
+          payload = json.dumps({
+              "host": "flowmuse.app",
+              "key": key,
+              "keyLocation": f"https://flowmuse.app/{key}.txt",
+              "urlList": urls,
+          }).encode()
+          req = urllib.request.Request("https://api.indexnow.org/indexnow", data=payload, headers={"Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              print(f"IndexNow accepted {len(urls)} URLs -> HTTP {r.status}")
+          PY
 
   rollback:
     name: rollback

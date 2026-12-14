@@ -1,3 +1,4 @@
+import { PLAN_CATALOG, PUBLIC_PLAN_SLUGS } from "@/lib/plans-config";
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "./site";
 
 type FaqItem = { question: string; answer: string };
@@ -44,23 +45,18 @@ export function softwareApplicationSchema() {
     operatingSystem: "Web",
     url: SITE_URL,
     description: SITE_DESCRIPTION,
-    offers: [
-      {
+    // Generated from the live plan catalog so search/AI engines never see stale limits.
+    offers: PUBLIC_PLAN_SLUGS.map((slug) => {
+      const plan = PLAN_CATALOG[slug];
+      return {
         "@type": "Offer",
-        name: "Free",
-        price: "0",
+        name: plan.name,
+        price: String(plan.monthlyPriceCents / 100),
         priceCurrency: "USD",
-        description: "2 searches per day, up to 5 leads per search, no active schedules.",
+        description: `${plan.monthlyCredits} search credits per month, up to ${plan.maxLeadsPerSearch} leads per search.`,
         url: absoluteUrl("/pricing"),
-      },
-      {
-        "@type": "Offer",
-        name: "Pro",
-        priceCurrency: "USD",
-        description: "Paid plan with 10 searches per day, unlimited leads per search (technical ceiling applies), and up to 5 active schedules. Exact price shown in checkout.",
-        url: absoluteUrl("/pricing"),
-      },
-    ],
+      };
+    }),
   };
 }
 

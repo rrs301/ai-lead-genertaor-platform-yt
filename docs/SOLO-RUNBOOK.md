@@ -90,6 +90,38 @@ Everything else is optional enhancement (Tavily, Hunter, Composio, Sentry…).
 truth is at `GET /api/health` → `checks.{database,jobs,payments,paymentsProducts,auth,ai,email,monitoring}`
 (names only, no secrets). Only `database` can fail the health status.
 
+## Being found (SEO + AI crawlers)
+
+Already automated — you don't touch these per release:
+
+- `app/robots.ts` allows Google/Bing + all major AI crawlers (GPTBot,
+  ChatGPT-User, OAI-SearchBot, ClaudeBot family, PerplexityBot/User,
+  Google-Extended, Applebot-Extended, Meta-ExternalAgent/Fetcher, cohere-ai,
+  Amazonbot, DuckAssistBot, YouBot, MistralAI-User, CCBot, IAArchiver) on
+  public pages, blocks private/app/API paths for everyone, and points at the
+  sitemap. The CI `smoke` job fails the deploy if robots/sitemap/llms break.
+- `app/sitemap.ts` lists every public route (`lib/seo/site.ts:PUBLIC_ROUTES`)
+  + blog posts. **New marketing page? Add its path to `PUBLIC_ROUTES`** or it
+  won't be in the sitemap.
+- `/llms.txt` is generated from the live plan catalog + public routes — keep
+  AI-facing facts there accurate.
+- JSON-LD (Organization/WebSite/SoftwareApplication, offers generated from
+  `PLAN_CATALOG`) ships in the root layout.
+- **IndexNow**: after each prod deploy, CI submits every sitemap URL to
+  `api.indexnow.org` (Bing/Yandex pick them up in minutes). Key file:
+  `public/<key>.txt` — never delete/rotate without updating `.github/workflows/ci.yml`.
+
+One-time manual steps (yours, ~5 min):
+
+1. **Google Search Console** (search.google.com/search-console): add property
+   `flowmuse.app`, verify via HTML meta tag — copy the token into Vercel env
+   `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` (Production), redeploy via any PR
+   merge. Then Sitemaps → submit `https://flowmuse.app/sitemap.xml`.
+2. **Bing Webmaster Tools**: same with `NEXT_PUBLIC_BING_SITE_VERIFICATION`
+   (or import from GSC — one click). IndexNow covers Bing indexing after that.
+3. After domain cutovers, re-check Google OAuth redirect URIs include the new
+   domain if Google sign-in is offered.
+
 ## Background jobs — who calls what
 
 All live under `/api/jobs/*`. CloudHike Jobs signs calls with

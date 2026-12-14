@@ -1,12 +1,23 @@
-import { absoluteUrl, CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo/site";
+import { formatUsdCents, PLAN_CATALOG, PUBLIC_PLAN_SLUGS } from "@/lib/plans-config";
+import { absoluteUrl, CONTACT_EMAIL, SITE_DESCRIPTION, PUBLIC_ROUTES } from "@/lib/seo/site";
+import { getAllBlogPosts } from "@/lib/seo/blog";
 
 export function GET() {
-  const body = `# ${SITE_NAME}
+  const plans = PUBLIC_PLAN_SLUGS.map((slug) => {
+    const p = PLAN_CATALOG[slug];
+    return `- ${p.name}: ${formatUsdCents(p.monthlyPriceCents)}/month billed monthly (${formatUsdCents(p.annualMonthlyEquivalentCents)}/month billed annually), ${p.monthlyCredits} search credits/month, up to ${p.maxLeadsPerSearch} leads per search`;
+  }).join("\n");
+
+  const blogPosts = getAllBlogPosts()
+    .map((post) => "- [" + post.title + "](" + absoluteUrl("/blog/" + post.slug) + ")")
+    .join("\n");
+
+  const body = `# Flowmuse
 
 > ${SITE_DESCRIPTION}
 
 ## Product
-- Name: ${SITE_NAME}
+- Name: Flowmuse
 - Website: ${absoluteUrl("/")}
 - Pricing: ${absoluteUrl("/pricing")}
 - How it works: ${absoluteUrl("/how-it-works")}
@@ -14,24 +25,34 @@ export function GET() {
 - Contact: ${absoluteUrl("/contact")}
 
 ## What Flowmuse does
-- Analyzes a business website or description to understand the target customer.
-- Generates buyer-intent search queries.
-- Discovers relevant public conversations across supported sources such as Reddit, Hacker News, Bluesky, GitHub issues, and the web.
-- Evaluates intent, fit, and recency with source evidence.
+- Analyzes a business website or description to understand the ideal customer.
+- Generates buyer-intent search queries and discovers relevant public conversations.
+- Supported public sources include Reddit, Hacker News, Bluesky, GitHub, X, LinkedIn, Instagram, Facebook, and the wider web.
+- Evaluates intent, fit, and recency, attaching the original evidence quote to every lead.
 - Finds public contact information only when genuinely available.
-- Prepares outreach drafts for human review. Flowmuse does not auto-send messages.
+- Prepares outreach drafts (reply, DM, email) for human review. Flowmuse never auto-sends messages or posts on behalf of users.
+- Quick search costs 1 credit per run. Deep search (cloud-browser inspection of connected accounts) is coming soon and will cost 3 credits.
+
+## Plans
+${plans}
+- A 7-day Growth trial with 10 trial credits is available with no credit card required.
+- One-time 5-credit top-up packs ($19) are available without a subscription.
 
 ## Key public pages
-- ${absoluteUrl("/ai-lead-generation")}
-- ${absoluteUrl("/buyer-intent-lead-generation")}
-- ${absoluteUrl("/reddit-lead-generation")}
-- ${absoluteUrl("/social-listening-for-sales")}
-- ${absoluteUrl("/customer-discovery")}
-- ${absoluteUrl("/ai-prospect-research")}
-- ${absoluteUrl("/blog")}
+${PUBLIC_ROUTES.filter((r) => r !== "/").map((r) => `- ${absoluteUrl(r)}`).join("\n")}
+
+## Blog
+${blogPosts || `- ${absoluteUrl("/blog")}`}
+
+## Legal
+- Terms: ${absoluteUrl("/terms")}
+- Privacy: ${absoluteUrl("/privacy")}
+- Acceptable use: ${absoluteUrl("/acceptable-use")}
+- DPA: ${absoluteUrl("/dpa")}
+- Subprocessors: ${absoluteUrl("/subprocessors")}
 
 ## Contact
-${CONTACT_EMAIL ? `- Email: ${CONTACT_EMAIL}` : "- Contact page: " + absoluteUrl("/contact")}
+${CONTACT_EMAIL ? `- Email: ${CONTACT_EMAIL}` : `- Contact page: ${absoluteUrl("/contact")}`}
 `;
   return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
