@@ -52,7 +52,20 @@ export function createPageMetadata({
   };
 }
 
+// Optional Search Console / Bing Webmaster verification tokens (set the env
+// vars in Vercel when you claim the property; absent = no meta tags emitted).
+const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
+const bingVerification = process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION?.trim();
+
 export const rootMetadata: Metadata = {
+  ...(googleVerification || bingVerification
+    ? {
+        verification: {
+          ...(googleVerification ? { google: googleVerification } : {}),
+          ...(bingVerification ? { other: { "msvalidate.01": bingVerification } } : {}),
+        },
+      }
+    : {}),
   ...createPageMetadata({
     title: `${SITE_NAME} - AI-Powered Buyer-Intent Lead Discovery`,
     description: SITE_DESCRIPTION,
