@@ -3,6 +3,7 @@ import { businesses, db } from "@/db";
 import { businessInputSchema } from "@/lib/business-schema";
 import { runBusinessAgent } from "@/lib/ai/business-agent";
 import { kimiConfig } from "@/lib/ai/kimi";
+import { isSuspendedUser } from "@/lib/auth";
 import { getDbUser, toBusinessDetails } from "@/lib/businesses";
 import { assertCanAddBusiness, EntitlementError } from "@/lib/entitlements";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
@@ -17,6 +18,7 @@ const json = (status: number, error: string) => Response.json({ error }, { statu
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return json(401, "Please sign in again.");
+  if (isSuspendedUser(user)) return json(403, "Your account is suspended. Contact support.");
   const ownerId = await getWorkspaceOwnerId(user.id);
 
   try {
@@ -40,10 +42,10 @@ export async function POST(request: Request) {
       .where(and(eq(businesses.userId, ownerId), eq(businesses.website, input.website)))
       .limit(1);
     if (existing?.status === "ready") return json(409, "You've already added this website.");
+    if (existing?.status === "scanning") return json(409, "This website is already being analyzed.");
 
-    if (!existing) {
-      await assertCanAddBusiness(ownerId);
-    }
+    // Entitlement/limit applies to re-runs of failed rows too, not only new rows.
+    await assertCanAddBusiness(ownerId);
 
     // Create (or reset a previously failed row) as "scanning".
     [row] = existing
@@ -130,8 +132,13 @@ export async function POST(request: Request) {
             logoUrl: profile.logoUrl,
             rawPages: result.pages,
           })
-          .where(eq(businesses.id, businessId))
+          .where(and(eq(businesses.id, businessId), eq(businesses.status, "scanning")))
           .returning();
+
+        if (!saved) {
+          send({ event: "error", data: { message: "This analysis was superseded by a newer one.", businessId } });
+          return;
+        }
 
         send({
           event: "done",
@@ -146,7 +153,7 @@ export async function POST(request: Request) {
         await db
           .update(businesses)
           .set({ status: "failed", error: message })
-          .where(eq(businesses.id, businessId))
+          .where(and(eq(businesses.id, businessId), eq(businesses.status, "scanning")))
           .catch(() => {});
         send({ event: "error", data: { message, businessId } });
       } finally {

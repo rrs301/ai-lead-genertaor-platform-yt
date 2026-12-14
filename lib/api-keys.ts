@@ -1,12 +1,14 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { apiKeys, db } from "@/db";
 import { EntitlementError, resolveUserEntitlements } from "@/lib/entitlements";
 
 export function hashApiKey(rawKey: string): string {
   return createHash("sha256").update(rawKey).digest("hex");
 }
+
+export const MAX_ACTIVE_API_KEYS = 20;
 
 export async function createUserApiKey(userId: number, name: string) {
   const ent = await resolveUserEntitlements(userId);
@@ -16,6 +18,17 @@ export async function createUserApiKey(userId: number, name: string) {
       "PLAN_UPGRADE_REQUIRED",
       403,
       "growth"
+    );
+  }
+  const [{ total: activeCount }] = await db
+    .select({ total: count() })
+    .from(apiKeys)
+    .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)));
+  if (activeCount >= MAX_ACTIVE_API_KEYS) {
+    throw new EntitlementError(
+      `You already have ${MAX_ACTIVE_API_KEYS} active API keys. Revoke one before creating another.`,
+      "LIMIT_REACHED",
+      429
     );
   }
   const cleanName = name.trim().slice(0, 60) || "Default API key";
@@ -44,6 +57,8 @@ export async function createUserApiKey(userId: number, name: string) {
 }
 
 export async function listUserApiKeys(userId: number) {
+  // Active keys only: revoked rows must not occupy list slots and hide a
+  // still-valid key from the revocation UI. The create cap bounds this list.
   return db
     .select({
       id: apiKeys.id,
@@ -54,9 +69,9 @@ export async function listUserApiKeys(userId: number) {
       createdAt: apiKeys.createdAt,
     })
     .from(apiKeys)
-    .where(eq(apiKeys.userId, userId))
+    .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
     .orderBy(desc(apiKeys.createdAt))
-    .limit(20);
+    .limit(100);
 }
 
 export async function revokeUserApiKey(userId: number, id: string) {
@@ -64,6 +79,15 @@ export async function revokeUserApiKey(userId: number, id: string) {
     .update(apiKeys)
     .set({ revokedAt: new Date() })
     .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)));
+}
+
+export async function revokeAllUserApiKeys(userId: number) {
+  const rows = await db
+    .update(apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
+    .returning({ id: apiKeys.id });
+  return rows.length;
 }
 
 export async function authenticateApiKey(authHeader: string | null) {
@@ -82,6 +106,11 @@ export async function authenticateApiKey(authHeader: string | null) {
   if (ent.suspended || !ent.limits.features.apiAccess || ent.paidFeaturesRestricted) {
     return { allowed: false as const, entitlements: ent };
   }
-  await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, row.id));
+  const touched = await db
+    .update(apiKeys)
+    .set({ lastUsedAt: new Date() })
+    .where(and(eq(apiKeys.id, row.id), isNull(apiKeys.revokedAt)))
+    .returning({ id: apiKeys.id });
+  if (touched.length === 0) return null;
   return { allowed: true as const, userId: row.userId, entitlements: ent };
 }

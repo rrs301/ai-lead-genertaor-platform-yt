@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, leadRuns } from "@/db";
 import { verifyCloudhikeSignature } from "@/lib/jobs/runner";
+import { settleRunReservation } from "@/lib/credits";
 import { createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
 
 export const runtime = "nodejs";
@@ -47,7 +48,18 @@ export async function POST(request: Request) {
           }
     )
     .where(and(eq(leadRuns.jobRunId, jobRunId), inArray(leadRuns.status, ["queued", "running"])))
-    .returning({ id: leadRuns.id, userId: leadRuns.userId });
+    .returning({ id: leadRuns.id, userId: leadRuns.userId, mode: leadRuns.mode, leadsFound: leadRuns.leadsFound, stopRequested: leadRuns.stopRequested });
+  if (run) {
+    // Settle the credit reservation like every other finalizing path; a
+    // terminalized run would otherwise strand its reserved credits forever.
+    await settleRunReservation(run.id, {
+      status: succeeded ? "succeeded" : "failed",
+      mode: run.mode,
+      leadsFound: run.leadsFound,
+      stopRequested: run.stopRequested,
+      failureReason: succeeded ? undefined : job.error || "The background job ended without finishing the run.",
+    }).catch((error) => console.error("[jobs/webhook] Reservation settlement failed:", error));
+  }
   if (run?.userId) {
     await createRunAlert(run.id, succeeded ? "succeeded" : "failed", job.error).catch((error) => console.error("[notifications] Could not create CloudHike result alert:", error));
     await deliverImmediateNotifications(run.userId).catch((error) => console.error("[notifications] Could not deliver CloudHike result alert:", error));

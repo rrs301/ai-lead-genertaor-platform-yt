@@ -1,6 +1,8 @@
 import { getDbUser } from "@/lib/businesses";
-import { getPreviewUrl } from "@/lib/computer/client";
+import { computersConfigured, getPreviewUrl } from "@/lib/computer/client";
 import { computerErrorResponse, getRunningComputer } from "@/lib/computer/store";
+import { resolveUserEntitlements } from "@/lib/entitlements";
+import { DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +14,10 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  const ent = await resolveUserEntitlements(user.id);
+  if (!DEEP_SEARCH_ENABLED || !computersConfigured() || !ent.limits.features.deepSearch || ent.suspended || ent.paidFeaturesRestricted) {
+    return Response.json({ error: "Deep search is not available on your plan." }, { status: 403 });
+  }
   const body = ((await request.json().catch(() => null)) ?? {}) as { viewOnly?: unknown; fresh?: unknown };
   const row = await getRunningComputer(user.id);
   if (!row) return Response.json({ error: "Your cloud computer is not running.", state: "stopped" }, { status: 409 });

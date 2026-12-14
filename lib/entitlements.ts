@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import {
   businesses,
   db,
@@ -104,7 +104,10 @@ export function parseAdminEmails(): Set<string> {
   );
 }
 
-export function isAdminUser(user: Pick<User, "role" | "email">): boolean {
+export function isAdminUser(
+  user: Pick<User, "role" | "email"> & { suspendedAt?: User["suspendedAt"]; subscriptionState?: User["subscriptionState"] }
+): boolean {
+  if (user.suspendedAt != null || user.subscriptionState === "suspended") return false;
   if (user.role === "admin") return true;
   return parseAdminEmails().has(user.email.toLowerCase());
 }
@@ -376,10 +379,12 @@ export async function assertCanAddBusiness(userId: number, connection: DbOrTx = 
   if (ent.suspended) {
     throw new EntitlementError("Your account is suspended. Contact support.", "SUSPENDED", 403);
   }
+  // Count every non-failed row: scanning/pending rows reserve a slot too, so
+  // parallel in-progress analyses cannot exceed maxBusinesses.
   const [{ total }] = await connection
     .select({ total: count() })
     .from(businesses)
-    .where(and(eq(businesses.userId, userId), eq(businesses.status, "ready")));
+    .where(and(eq(businesses.userId, userId), ne(businesses.status, "failed")));
 
   if (total >= ent.limits.maxBusinesses) {
     const nextPlan: Plan | undefined =

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lt } from "drizzle-orm";
 import { checkoutSessions, db } from "@/db";
 import { isBachsConfigured } from "@/lib/billing/bachs";
 import { recordPaymentHistory } from "@/lib/billing/payment-history";
@@ -68,8 +68,20 @@ export type CheckoutCheckResult = {
  * Asks Bachs for the real status of one stored checkout and applies it safely.
  * Grants an entitlement only through the verified fulfilment path.
  */
+const CHECKOUT_CHECK_COOLDOWN_MS = 10_000;
+
 export async function checkCheckout(row: PendingCheckoutRow): Promise<CheckoutCheckResult> {
   const checkoutRef = row.bachsCheckoutId;
+  // Cooldown: repeated status polls must not each hit the provider API.
+  if (row.lastCheckedAt && Date.now() - row.lastCheckedAt.getTime() < CHECKOUT_CHECK_COOLDOWN_MS) {
+    return {
+      checkoutId: row.bachsCheckoutId ?? row.id,
+      state: row.status as PaymentState,
+      changed: false,
+      recovered: false,
+      message: describePaymentState(row.status as PaymentState) ?? "Payment status pending.",
+    };
+  }
   if (!checkoutRef || !isBachsConfigured()) {
     return {
       checkoutId: row.bachsCheckoutId ?? row.id,
@@ -105,18 +117,26 @@ export async function checkCheckout(row: PendingCheckoutRow): Promise<CheckoutCh
   // verified fulfilment path, exactly once.
   if (nextState === "succeeded" && row.status !== "succeeded") {
     await processBachsWebhookEvent(recoveredEvent(row, fetched));
+    const [fresh] = await db
+      .select({ status: checkoutSessions.status })
+      .from(checkoutSessions)
+      .where(eq(checkoutSessions.id, row.id))
+      .limit(1);
+    const recovered = fresh?.status === "succeeded";
     return {
       checkoutId: checkoutRef,
       state: "succeeded",
-      changed: true,
-      recovered: true,
-      message: "Payment confirmed. Your plan is active.",
+      changed: recovered,
+      recovered,
+      message: recovered
+        ? "Payment confirmed. Your plan is active."
+        : "Payment confirmed at the provider; applying it may take a moment.",
     };
   }
 
   if (canTransition(row.status as PaymentState, nextState) && nextState !== row.status) {
-    await db.transaction(async (tx) => {
-      await tx
+    const applied = await db.transaction(async (tx) => {
+      const [updated] = await tx
         .update(checkoutSessions)
         .set({
           status: nextState,
@@ -124,7 +144,9 @@ export async function checkCheckout(row: PendingCheckoutRow): Promise<CheckoutCh
           paymentStatus: snapshot.paymentStatus,
           lastCheckedAt: new Date(),
         })
-        .where(eq(checkoutSessions.id, row.id));
+        .where(and(eq(checkoutSessions.id, row.id), eq(checkoutSessions.status, row.status)))
+        .returning({ id: checkoutSessions.id });
+      if (!updated) return false;
       await recordPaymentHistory(tx, {
         entityType: "checkout",
         entityId: row.id,
@@ -135,11 +157,12 @@ export async function checkCheckout(row: PendingCheckoutRow): Promise<CheckoutCh
         reason: "Status refreshed from the payment provider.",
         dedupeKey: `checkout:${row.id}:${nextState}:${snapshot.paymentId ?? snapshot.providerStatus ?? "none"}`,
       });
+      return true;
     });
     return {
       checkoutId: checkoutRef,
       state: nextState,
-      changed: true,
+      changed: applied === true,
       recovered: false,
       message: describePaymentState(nextState),
     };
@@ -188,7 +211,9 @@ export async function reconcilePendingCheckouts(options: {
         ...(options.userId ? [eq(checkoutSessions.userId, options.userId)] : [])
       )
     )
-    .orderBy(desc(checkoutSessions.createdAt))
+    // Oldest first: a newest-first window can be starved by one user's fresh
+    // abandoned sessions, leaving older tenants' payments unrecovered.
+    .orderBy(asc(checkoutSessions.createdAt))
     .limit(options.limit ?? 50);
 
   let recovered = 0;

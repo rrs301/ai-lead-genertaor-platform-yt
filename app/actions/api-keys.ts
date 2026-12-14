@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getDbUser } from "@/lib/businesses";
-import { createUserApiKey, revokeUserApiKey } from "@/lib/api-keys";
+import { createUserApiKey, revokeAllUserApiKeys, revokeUserApiKey } from "@/lib/api-keys";
 import { EntitlementError } from "@/lib/entitlements";
 
 export async function createApiKeyAction(name: string) {
@@ -26,6 +26,15 @@ export async function createApiKeyAction(name: string) {
     if (err instanceof EntitlementError) return { error: err.message };
     return { error: "Could not create API key." };
   }
+}
+
+export async function revokeAllApiKeysAction() {
+  const user = await getDbUser();
+  if (!user) return { error: "Please sign in again." };
+  const revoked = await revokeAllUserApiKeys(user.id);
+  revalidatePath("/billing");
+  revalidatePath("/settings");
+  return { ok: true, revoked };
 }
 
 export async function revokeApiKeyAction(id: string) {

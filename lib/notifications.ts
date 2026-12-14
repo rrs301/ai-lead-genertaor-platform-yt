@@ -13,7 +13,22 @@ import {
   notifications,
   users,
 } from "@/db";
-import { assertPublicUrl } from "@/lib/ai/crawler";
+import { assertPublicUrl, fetchPinned, resolvePublicUrl } from "@/lib/ai/crawler";
+
+/** Slack mrkdwn escaping for untrusted lead-derived text. */
+export function escapeSlackMrkdwn(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function safeHttpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 import { resolveUserEntitlements } from "@/lib/entitlements";
 
 type NotificationInput = {
@@ -102,19 +117,21 @@ export async function dispatchWebhook(
 
   let body: unknown;
   if (format === "slack") {
+    const esc = escapeSlackMrkdwn;
     const leadFields = payload.lead
       ? [
-          { type: "mrkdwn", text: `*Business:*\n${payload.lead.businessName}` },
-          { type: "mrkdwn", text: `*Platform:*\n${payload.lead.platform}` },
+          { type: "mrkdwn", text: `*Business:*\n${esc(payload.lead.businessName)}` },
+          { type: "mrkdwn", text: `*Platform:*\n${esc(payload.lead.platform)}` },
           { type: "mrkdwn", text: `*Score:*\n${payload.lead.score}/100` },
-          { type: "mrkdwn", text: `*Email:*\n${payload.lead.email ?? "Not found"}` },
+          { type: "mrkdwn", text: `*Email:*\n${esc(payload.lead.email ?? "Not found")}` },
         ]
       : null;
+    const safePostUrl = safeHttpUrl(payload.lead?.postUrl);
     body = {
-      text: `${payload.title} — ${payload.body}`,
+      text: `${esc(payload.title)} — ${esc(payload.body)}`,
       blocks: [
         { type: "header", text: { type: "plain_text", text: payload.title.slice(0, 150) } },
-        { type: "section", text: { type: "mrkdwn", text: payload.body } },
+        { type: "section", text: { type: "mrkdwn", text: esc(payload.body) } },
         ...(leadFields ? [{ type: "section", fields: leadFields }] : []),
         {
           type: "actions",
@@ -124,12 +141,12 @@ export async function dispatchWebhook(
               text: { type: "plain_text", text: "Open in Flowmuse" },
               url: fullUrl,
             },
-            ...(payload.lead?.postUrl
+            ...(safePostUrl
               ? [
                   {
                     type: "button",
                     text: { type: "plain_text", text: "View Source Post" },
-                    url: payload.lead.postUrl,
+                    url: safePostUrl,
                   },
                 ]
               : []),
@@ -170,15 +187,15 @@ export async function dispatchWebhook(
     };
   }
 
-  const response = await fetch(safeUrl, {
+  const target = await resolvePublicUrl(safeUrl);
+  const response = await fetchPinned(target, {
     method: "POST",
-    redirect: "manual",
-    cache: "no-store",
     signal: AbortSignal.timeout(8_000),
     headers: { "content-type": "application/json", "user-agent": "Flowmuse-Webhook/1.0" },
     body: JSON.stringify(body),
+    maxBytes: 65_536,
   });
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(`Webhook returned HTTP ${response.status}.`);
   }
 }
@@ -247,6 +264,10 @@ export async function createLeadAlert(leadId: string, userId: number) {
   if (prefs.webhookEnabled && prefs.webhookUrl) {
     const ent = await resolveUserEntitlements(userId);
     if (ent.limits.features.webhooks && !ent.paidFeaturesRestricted && !ent.suspended) {
+      // Re-read prefs at dispatch time: a rotation/disable during alert
+      // creation must not send lead data to the previous destination.
+      const freshPrefs = await getNotificationPreferences(userId);
+      if (!freshPrefs.webhookEnabled || freshPrefs.webhookUrl !== prefs.webhookUrl || freshPrefs.webhookFormat !== prefs.webhookFormat) return;
       const format = (prefs.webhookFormat === "slack" || prefs.webhookFormat === "discord" ? prefs.webhookFormat : "json") as WebhookFormat;
       await dispatchWebhook(prefs.webhookUrl, format, {
         event: "lead.qualified",
@@ -299,6 +320,8 @@ export async function createRunAlert(runId: string, status: "succeeded" | "faile
   if (prefs.webhookEnabled && prefs.webhookUrl) {
     const ent = await resolveUserEntitlements(run.userId);
     if (ent.limits.features.webhooks && !ent.paidFeaturesRestricted && !ent.suspended) {
+      const freshPrefs = await getNotificationPreferences(run.userId);
+      if (!freshPrefs.webhookEnabled || freshPrefs.webhookUrl !== prefs.webhookUrl || freshPrefs.webhookFormat !== prefs.webhookFormat) return;
       const format = (prefs.webhookFormat === "slack" || prefs.webhookFormat === "discord" ? prefs.webhookFormat : "json") as WebhookFormat;
       await dispatchWebhook(prefs.webhookUrl, format, {
         event: status === "succeeded" ? "run.succeeded" : "run.failed",

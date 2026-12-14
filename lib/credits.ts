@@ -251,13 +251,22 @@ export async function syncCreditBalanceInTx(
   // 3. Advance monthly billing cycle if the current period ended
   if (now.getTime() >= balance.monthlyPeriodEnd.getTime()) {
     const prevRemaining = balance.monthlyCreditsRemaining;
+    // Never shorten the cycle by adopting anchor bounds that end at or before
+    // the stored period end (that double-grants inside one paid month after a
+    // mid-cycle anchor shift). Advance one month from the stored period.
+    let nextStart = bounds.start;
+    let nextEnd = bounds.end;
+    if (nextEnd.getTime() <= balance.monthlyPeriodEnd.getTime()) {
+      nextStart = balance.monthlyPeriodEnd;
+      nextEnd = addUtcMonths(nextStart, 1);
+    }
     [balance] = await tx
       .update(creditBalances)
       .set({
         monthlyCreditsLimit: targetMonthlyLimit,
         monthlyCreditsRemaining: targetMonthlyLimit,
-        monthlyPeriodStart: bounds.start,
-        monthlyPeriodEnd: bounds.end,
+        monthlyPeriodStart: nextStart,
+        monthlyPeriodEnd: nextEnd,
       })
       .where(eq(creditBalances.userId, userId))
       .returning();
@@ -271,7 +280,7 @@ export async function syncCreditBalanceInTx(
         amount: targetMonthlyLimit - prevRemaining,
         balanceAfter: totalAvailableFromRow(balance),
         reason: `Monthly search credit reset (${PLAN_CATALOG[ent.effectivePlan].name}: ${targetMonthlyLimit} credits).`,
-        idempotencyKey: `monthly-reset:${userId}:${bounds.start.toISOString()}`,
+        idempotencyKey: `monthly-reset:${userId}:${nextStart.toISOString()}`,
       })
       .onConflictDoNothing();
   } else if (balance.monthlyCreditsLimit !== targetMonthlyLimit) {
@@ -288,6 +297,10 @@ export async function syncCreditBalanceInTx(
       .set({
         monthlyCreditsLimit: targetMonthlyLimit,
         monthlyCreditsRemaining: nextRemaining,
+        // Migrate the stored cycle onto the subscription anchor clock at plan
+        // change (no grant): otherwise the reset fires on the old calendar
+        // period end and double-grants inside the first anchored month.
+        ...(anchor ? { monthlyPeriodStart: bounds.start, monthlyPeriodEnd: bounds.end } : {}),
       })
       .where(eq(creditBalances.userId, userId))
       .returning();
@@ -547,7 +560,7 @@ async function refundReservationBuckets(
       if (restoreTopupLeft <= 0) break;
       const restore = Math.min(restoreTopupLeft, alloc.amount);
       const [pack] = await tx.select().from(topupPurchases).where(eq(topupPurchases.id, alloc.topupId)).limit(1);
-      if (pack && pack.expiresAt.getTime() > now.getTime()) {
+      if (pack && pack.status !== "refunded" && pack.expiresAt.getTime() > now.getTime()) {
         await tx
           .update(topupPurchases)
           .set({
@@ -584,7 +597,11 @@ async function refundReservationBuckets(
       .where(eq(trials.id, trialRow.id));
   }
 
-  const nextMonthly = Math.min(balance.monthlyCreditsLimit, balance.monthlyCreditsRemaining + toMonthly);
+  // A reservation from a prior monthly cycle must not regenerate credits in
+  // the new cycle (the cycle already reset to the full new limit).
+  const monthlyRestore =
+    reservation.createdAt.getTime() >= balance.monthlyPeriodStart.getTime() ? toMonthly : 0;
+  const nextMonthly = Math.min(balance.monthlyCreditsLimit, balance.monthlyCreditsRemaining + monthlyRestore);
   const nextTrial = balance.trialCreditsRemaining + actualTrialRefund;
   const nextPurchased = balance.purchasedCreditsRemaining + toTopup;
   const totalRefunded = toTopup + actualTrialRefund + (nextMonthly - balance.monthlyCreditsRemaining);

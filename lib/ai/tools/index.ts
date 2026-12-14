@@ -3,7 +3,7 @@ import type { ChatCompletionFunctionTool } from "openai/resources/chat/completio
 import { blueskySearch, githubSearch, hnSearch, hnThread, hnUserProfile, redditSearch } from "@/lib/ai/tools/community";
 import { fetchPageTool } from "@/lib/ai/tools/fetch-page";
 import { webSearch } from "@/lib/ai/tools/web-search";
-import { platformForUrl, type SourceResult, type ToolContext } from "@/lib/ai/tools/shared";
+import { log, platformForUrl, type SourceResult, type ToolContext } from "@/lib/ai/tools/shared";
 
 export { createToolContext, type SourceResult, type ToolContext } from "@/lib/ai/tools/shared";
 export { findEmail, cleanDomain, type EmailHit } from "@/lib/ai/tools/find-email";
@@ -186,8 +186,15 @@ export async function runSearchTool(ctx: ToolContext, name: string, args: ToolAr
       return query ? socialWebSearch(ctx, "instagram", query, ["instagram.com"]) : [];
     case "facebook_search":
       return query ? socialWebSearch(ctx, "facebook", query, ["facebook.com"]) : [];
-    case "fetch_page":
-      return args.url ? fetchPageTool(ctx, String(args.url)) : [];
+    case "fetch_page": {
+      if (!args.url) return [];
+      if (ctx.fetchPages >= ctx.maxFetchPages) {
+        log("fetch_page", `per-run fetch budget of ${ctx.maxFetchPages} reached, skipping ${String(args.url)}`);
+        return [];
+      }
+      ctx.fetchPages += 1;
+      return fetchPageTool(ctx, String(args.url));
+    }
     default:
       return [];
   }

@@ -8,6 +8,11 @@ import { PLAN_CATALOG } from "@/lib/plans-config";
 
 export type WorkspaceRole = "owner" | "admin" | "member";
 
+async function actorIsSuspended(actorId: number, connection: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) {
+  const [row] = await connection.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, actorId)).limit(1);
+  return Boolean(row?.suspendedAt);
+}
+
 export async function ensureWorkspace(userId: number, name?: string | null) {
   let [membership] = await db.select({ workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
     .from(workspaceMembers).where(and(eq(workspaceMembers.userId, userId), eq(workspaceMembers.role, "owner"))).limit(1);
@@ -106,6 +111,7 @@ export async function createWorkspaceInvitation(actorId: number, emailInput: str
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) return { error: "Enter a valid email address." };
   const context = await getWorkspaceContext(actorId);
   if (!context.canManage) return { error: "You do not have permission to invite and manage members." };
+  if (await actorIsSuspended(actorId, db)) return { error: "Your account is suspended. Contact support." };
   const role = roleInput === "admin" && context.isOwner ? "admin" : "member";
   const existingMembers = await db.select({ email: users.email }).from(workspaceMembers)
     .innerJoin(users, eq(users.id, workspaceMembers.userId)).where(eq(workspaceMembers.workspaceId, context.workspaceId));
@@ -117,8 +123,18 @@ export async function createWorkspaceInvitation(actorId: number, emailInput: str
   const token = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  let authorityLost = false;
   const reserved = await db.transaction(async (tx) => {
     await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, context.workspaceId)).for("update");
+    // Recheck authority under the workspace lock: a removal/demotion that
+    // committed after the pre-check must not be bypassed by this request.
+    const [actorMembership] = await tx.select({ role: workspaceMembers.role }).from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, actorId))).limit(1);
+    const stillManages = actorMembership && (actorMembership.role === "owner" || actorMembership.role === "admin");
+    if (!stillManages || (await actorIsSuspended(actorId, tx))) {
+      authorityLost = true;
+      return false;
+    }
     const [freshMembers] = await tx.select({ value: count() }).from(workspaceMembers).where(eq(workspaceMembers.workspaceId, context.workspaceId));
     const [freshInvites] = await tx.select({ value: count() }).from(workspaceInvitations).where(and(
       eq(workspaceInvitations.workspaceId, context.workspaceId), eq(workspaceInvitations.status, "pending"), gt(workspaceInvitations.expiresAt, new Date()), ne(workspaceInvitations.email, email),
@@ -129,6 +145,7 @@ export async function createWorkspaceInvitation(actorId: number, emailInput: str
     await tx.insert(workspaceInvitations).values({ workspaceId: context.workspaceId, email, role, tokenHash, invitedByUserId: actorId, expiresAt });
     return inviter?.name || "Your teammate";
   });
+  if (authorityLost) return { error: "You do not have permission to invite and manage members." };
   if (!reserved) return { error: `All ${seatState.seats} seats are in use. Remove a member or upgrade your plan.` };
 
   const base = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
@@ -144,8 +161,9 @@ export async function createWorkspaceInvitation(actorId: number, emailInput: str
 export async function acceptWorkspaceInvitation(userId: number, token: string) {
   if (token.length < 30 || token.length > 100) return { error: "This invitation link is invalid." };
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+  const [user] = await db.select({ email: users.email, suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, userId)).limit(1);
   if (!user) return { error: "Sign in before accepting this invitation." };
+  if (user.suspendedAt) return { error: "Your account is suspended. Contact support." };
   const result = await db.transaction(async (tx) => {
     const [invite] = await tx.select().from(workspaceInvitations).where(eq(workspaceInvitations.tokenHash, tokenHash)).for("update").limit(1);
     if (!invite || invite.status !== "pending" || invite.expiresAt <= new Date()) return { error: "This invitation has expired or was already used." };
@@ -155,6 +173,21 @@ export async function acceptWorkspaceInvitation(userId: number, token: string) {
     const [workspace] = await tx.select().from(workspaces).where(eq(workspaces.id, invite.workspaceId)).limit(1);
     if (!workspace) return { error: "This workspace no longer exists." };
     await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, invite.workspaceId)).for("update");
+    // The issuing admin must still hold invite authority: an invitation issued
+    // before that admin was removed/demoted must not admit its holder now.
+    const [inviterMembership] = invite.invitedByUserId
+      ? await tx.select({ role: workspaceMembers.role }).from(workspaceMembers)
+          .where(and(eq(workspaceMembers.workspaceId, invite.workspaceId), eq(workspaceMembers.userId, invite.invitedByUserId))).limit(1)
+      : [];
+    const [inviterRow] = invite.invitedByUserId
+      ? await tx.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, invite.invitedByUserId)).limit(1)
+      : [];
+    const inviterIsOwner = invite.invitedByUserId === workspace.ownerUserId && inviterMembership?.role === "owner";
+    const inviterStillAuthorized = Boolean(
+      inviterMembership && !inviterRow?.suspendedAt &&
+      (inviterIsOwner || (inviterMembership.role === "admin" && invite.role !== "admin"))
+    );
+    if (!inviterStillAuthorized) return { error: "This invitation is no longer valid. Ask the workspace owner for a new invitation." };
     const entitlements = await resolveUserEntitlements(workspace.ownerUserId, tx);
     if (entitlements.paidFeaturesRestricted) return { error: "The workspace subscription needs attention before this invitation can be accepted." };
     const [members] = await tx.select({ value: count() }).from(workspaceMembers).where(eq(workspaceMembers.workspaceId, invite.workspaceId));
@@ -173,17 +206,37 @@ export async function updateWorkspaceMember(actorId: number, targetUserId: numbe
   if (action !== "remove" && action !== "admin" && action !== "member") return { error: "Choose a valid member action." };
   const context = await getWorkspaceContext(actorId);
   if (!context.canManage || targetUserId === actorId) return { error: "You do not have permission to manage workspace members." };
-  const [target] = await db.select({ id: workspaceMembers.id, role: workspaceMembers.role }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, targetUserId), ne(workspaceMembers.role, "owner"))).limit(1);
-  if (!target) return { error: "Workspace member not found." };
-  if (!context.isOwner && (action !== "remove" || target.role !== "member")) return { error: "Admins can remove members but cannot manage other admins." };
-  if (action === "remove") await db.delete(workspaceMembers).where(eq(workspaceMembers.id, target.id));
-  else await db.update(workspaceMembers).set({ role: action }).where(eq(workspaceMembers.id, target.id));
-  return { ok: true as const };
+  if (await actorIsSuspended(actorId, db)) return { error: "Your account is suspended. Contact support." };
+
+  return db.transaction(async (tx) => {
+    await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, context.workspaceId)).for("update");
+    const [actorMembership] = await tx.select({ role: workspaceMembers.role }).from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, actorId))).limit(1);
+    const isOwner = context.workspace.ownerUserId === actorId && actorMembership?.role === "owner";
+    if (!actorMembership || (!isOwner && actorMembership.role !== "admin") || (await actorIsSuspended(actorId, tx))) {
+      return { error: "You do not have permission to manage workspace members." };
+    }
+    const [target] = await tx.select({ id: workspaceMembers.id, role: workspaceMembers.role }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, targetUserId), ne(workspaceMembers.role, "owner"))).limit(1);
+    if (!target) return { error: "Workspace member not found." };
+    if (!isOwner && (action !== "remove" || target.role !== "member")) return { error: "Admins can remove members but cannot manage other admins." };
+    if (action === "remove") await tx.delete(workspaceMembers).where(eq(workspaceMembers.id, target.id));
+    else await tx.update(workspaceMembers).set({ role: action }).where(eq(workspaceMembers.id, target.id));
+    if (action === "remove" || action === "member") {
+      // A removed/demoted member's pending invitations lose their authority.
+      await tx.update(workspaceInvitations).set({ status: "revoked" }).where(and(
+        eq(workspaceInvitations.workspaceId, context.workspaceId),
+        eq(workspaceInvitations.invitedByUserId, targetUserId),
+        eq(workspaceInvitations.status, "pending")
+      ));
+    }
+    return { ok: true as const };
+  });
 }
 
 export async function revokeWorkspaceInvitation(actorId: number, invitationId: string) {
   const context = await getWorkspaceContext(actorId);
   if (!context.canManage) return { error: "You do not have permission to manage invitations." };
+  if (await actorIsSuspended(actorId, db)) return { error: "Your account is suspended. Contact support." };
   const [updated] = await db.update(workspaceInvitations).set({ status: "revoked" }).where(and(eq(workspaceInvitations.id, invitationId), eq(workspaceInvitations.workspaceId, context.workspaceId), eq(workspaceInvitations.status, "pending"))).returning({ id: workspaceInvitations.id });
   return updated ? { ok: true as const } : { error: "Invitation not found." };
 }

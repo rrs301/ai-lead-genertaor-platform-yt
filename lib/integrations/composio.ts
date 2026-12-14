@@ -161,6 +161,8 @@ function pickBestAccount<T extends { status: string }>(matches: T[]): T | undefi
 /** Reconciles Composio's live connected accounts for a user into `user_integrations`. */
 export async function reconcileUserConnections(userId: number, onlyProvider?: IntegrationProvider) {
   if (!isComposioConfigured()) return;
+  const { canUseIntegrationProvider, resolveUserEntitlements } = await import("@/lib/entitlements");
+  const ent = await resolveUserEntitlements(userId).catch(() => null);
   const composio = getComposioClient();
   const toolkitSlugs = onlyProvider ? [TOOLKIT_SLUG[onlyProvider]] : INTEGRATION_PROVIDERS.map((p) => TOOLKIT_SLUG[p.id]);
   const response = await composio.connectedAccounts.list({
@@ -188,7 +190,20 @@ export async function reconcileUserConnections(userId: number, onlyProvider?: In
       continue;
     }
 
-    const nextStatus = mapComposioStatus(best.status);
+    const [existingRow] = await db
+      .select({ status: userIntegrations.status, connectedAccountId: userIntegrations.connectedAccountId })
+      .from(userIntegrations)
+      .where(and(eq(userIntegrations.userId, userId), eq(userIntegrations.provider, provider)))
+      .limit(1);
+    // Never resurrect an explicitly disconnected row from a remote listing;
+    // reconnecting creates a fresh pending row first.
+    if (existingRow?.status === "disconnected" && !existingRow.connectedAccountId) continue;
+    let nextStatus = mapComposioStatus(best.status);
+    // Completion-time entitlement recheck: a downgrade/suspension between
+    // link creation and OAuth completion must not leave the app connected.
+    if (nextStatus === "connected" && ent && !canUseIntegrationProvider(ent, provider).allowed) {
+      nextStatus = "disconnected";
+    }
     await db
       .insert(userIntegrations)
       .values({
@@ -283,6 +298,7 @@ export async function disconnectUserIntegration(userId: number, provider: Integr
     const idsToDelete = new Set<string>();
     if (existing?.connectedAccountId) idsToDelete.add(existing.connectedAccountId);
 
+    let remoteFailures = 0;
     try {
       const response = await composio.connectedAccounts.list({
         userIds: [composioUserId(userId)],
@@ -292,15 +308,30 @@ export async function disconnectUserIntegration(userId: number, provider: Integr
         if (item.id) idsToDelete.add(item.id);
       }
     } catch (err) {
+      remoteFailures += 1;
       console.warn(`[integrations] Could not list remote Composio accounts for ${provider}:`, err);
     }
-
     for (const id of idsToDelete) {
       try {
         await composio.connectedAccounts.delete(id);
       } catch (err) {
+        remoteFailures += 1;
         console.warn(`[integrations] Could not delete remote Composio account ${id}:`, err);
       }
+    }
+    if (remoteFailures > 0) {
+      // Fail closed: keep the row visibly connected/in-error instead of
+      // marking it disconnected while the remote account may still be live.
+      await db
+        .update(userIntegrations)
+        .set({
+          status: "error",
+          autoSync: false,
+          lastError: "Remote disconnect failed; the provider account may still be connected. Try again.",
+          updatedAt: new Date(),
+        })
+        .where(and(eq(userIntegrations.userId, userId), eq(userIntegrations.provider, provider)));
+      throw new Error("Could not disconnect the provider account remotely. It may still be connected — try again.");
     }
   }
 

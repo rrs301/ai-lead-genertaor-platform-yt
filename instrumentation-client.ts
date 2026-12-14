@@ -2,6 +2,21 @@ import * as Sentry from "@sentry/nextjs";
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
+/** Strip credential-bearing query/path segments from a recorded replay URL. */
+function scrubReplayUrl(raw: string): string {
+  try {
+    const url = new URL(raw, window.location.origin);
+    for (const key of [...url.searchParams.keys()]) {
+      if (/token|code|secret|key|verifier|signature/i.test(key)) url.searchParams.set(key, "[redacted]");
+    }
+    if (url.hash && /token|code|secret/i.test(url.hash)) url.hash = "";
+    url.pathname = url.pathname.replace(/^\/invite\/[^/]+/, "/invite/[redacted]");
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return raw;
+  }
+}
+
 Sentry.init({
   dsn,
   enabled: Boolean(dsn),
@@ -10,8 +25,17 @@ Sentry.init({
   tunnel: true,
 
   integrations: [
-    // Session Replay (text and inputs are masked by default).
-    Sentry.replayIntegration(),
+    // Session Replay (text and inputs are masked by default). Scrub recorded
+    // URLs so password-reset/invitation tokens never leave the browser.
+    Sentry.replayIntegration({
+      beforeAddRecordingEvent(event) {
+        const meta = event as unknown as { data?: { href?: unknown } };
+        if (meta?.data && typeof meta.data.href === "string") {
+          meta.data.href = scrubReplayUrl(meta.data.href);
+        }
+        return event;
+      },
+    }),
 
     // The feedback form is opened from the app's own Feedback entry points, so the
     // default floating launcher button is not injected.

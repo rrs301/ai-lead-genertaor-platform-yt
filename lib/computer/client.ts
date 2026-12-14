@@ -150,6 +150,14 @@ export async function getPreviewUrl(id: string, viewOnly: boolean, { fresh = fal
   if (!fresh && hit && hit.expires > Date.now()) return hit.url;
   const { url } = await api<{ url: string }>(`/computers/${enc(id)}/preview`, { viewOnly }, 30_000);
   if (!url) throw new ComputerError("No preview url", 502, userMessageFor(502, ""));
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      throw new Error("preview url not https");
+    }
+  } catch {
+    throw new ComputerError("Invalid preview url", 502, userMessageFor(502, ""));
+  }
   previewCache.set(key, { url, expires: Date.now() + PREVIEW_TTL_MS });
   return url;
 }

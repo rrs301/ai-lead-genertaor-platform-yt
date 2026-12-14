@@ -5,8 +5,10 @@ import { kimiJson } from "@/lib/ai/json";
 import { kimiConfig } from "@/lib/ai/kimi";
 import { businessBrief, words } from "@/lib/ai/lead-common";
 import { clip } from "@/lib/ai/tools/shared";
+import { isSuspendedUser } from "@/lib/auth";
 import { getDbUser } from "@/lib/businesses";
 import { DRAFT_TONES } from "@/lib/draft-tones";
+import { resolveUserEntitlements } from "@/lib/entitlements";
 import { uuidRe } from "@/lib/leads";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
@@ -25,9 +27,23 @@ const bodySchema = z.object({
     body: z.string().trim().min(1),
   });
 
+const DRAFT_RATE_LIMIT = 20;
+const DRAFT_RATE_WINDOW_MS = 60_000;
+const draftTimestamps = new Map<number, number[]>();
+
+function draftRateLimited(ownerId: number): boolean {
+  const now = Date.now();
+  const stamps = (draftTimestamps.get(ownerId) ?? []).filter((t) => now - t < DRAFT_RATE_WINDOW_MS);
+  draftTimestamps.set(ownerId, stamps);
+  if (stamps.length >= DRAFT_RATE_LIMIT) return true;
+  stamps.push(now);
+  return false;
+}
+
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getDbUser();
   if (!user) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  if (isSuspendedUser(user)) return Response.json({ error: "Your account is suspended. Contact support." }, { status: 403 });
 
   const { id } = await params;
   if (!uuidRe.test(id)) return Response.json({ error: "Invalid lead id." }, { status: 400 });
@@ -36,6 +52,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.success) return Response.json({ error: "Choose a valid channel and tone." }, { status: 400 });
   const { channel, tone } = parsed.data;
   const ownerId = await getWorkspaceOwnerId(user.id);
+  const ent = await resolveUserEntitlements(ownerId);
+  if (ent.suspended || ent.paidFeaturesRestricted) {
+    return Response.json({ error: "Draft generation is unavailable while the workspace subscription needs attention." }, { status: 403 });
+  }
+  if (draftRateLimited(ownerId)) {
+    return Response.json({ error: "Too many draft requests. Please wait a moment and try again." }, { status: 429 });
+  }
 
   const [row] = await db
     .select({ lead: leads, business: businesses })
@@ -136,11 +159,26 @@ ${brief}`;
   }
 
   const nextOutreachStatus = row.lead.outreachStatus === "new" ? "drafted" : row.lead.outreachStatus;
+  let writeAborted = false;
   await db.transaction(async (tx) => {
+    // Recheck ownership at write time: membership may have been revoked while
+    // the (slow) generation call was in flight.
+    const stillOwned = await getWorkspaceOwnerId(user.id).catch(() => -1) === ownerId
+      ? await tx
+          .select({ id: leads.id })
+          .from(leads)
+          .innerJoin(businesses, eq(businesses.id, leads.businessId))
+          .where(and(eq(leads.id, row.lead.id), eq(businesses.userId, ownerId)))
+          .limit(1)
+      : [];
+    if (!stillOwned.length) {
+      writeAborted = true;
+      return;
+    }
     await tx
       .update(leads)
       .set({ drafts: nextDrafts, outreachStatus: nextOutreachStatus })
-      .where(eq(leads.id, row.lead.id));
+      .where(and(eq(leads.id, row.lead.id), eq(leads.businessId, row.lead.businessId)));
     await tx.insert(outreachActivities).values({
       leadId: row.lead.id,
       userId: user.id,
@@ -148,6 +186,9 @@ ${brief}`;
       detail: `Regenerated ${channel === "replyComment" ? "reply" : channel === "directMessage" ? "DM" : channel === "both" ? "reply + DM" : "email"} draft (${toneMeta.label} tone).`,
     });
   });
+  if (writeAborted) {
+    return Response.json({ error: "This lead is no longer in your workspace." }, { status: 403 });
+  }
 
   return Response.json({ drafts: nextDrafts, outreachStatus: nextOutreachStatus });
 }

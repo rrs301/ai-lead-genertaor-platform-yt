@@ -116,7 +116,9 @@ export async function findEmail(ctx: ToolContext, lead: EmailLeadInput): Promise
 
   // 3. Hunter.io (optional)
   const key = process.env.HUNTER_API_KEY;
-  if (key && parts.length >= 2) {
+  const hunterBudgetLeft =
+    !ctx.cost?.maxHunterCredits || ctx.cost.hunterCredits < ctx.cost.maxHunterCredits;
+  if (key && parts.length >= 2 && hunterBudgetLeft) {
     if (ctx.cost) ctx.cost.hunterCredits += 1;
     const first = parts[0];
     const last = parts[parts.length - 1];

@@ -109,6 +109,11 @@ export async function deleteBusinessAction(id: string) {
 export async function discardBusinessAction(id: string) {
   const user = await getDbUser();
   if (!user || !uuid.test(id)) return;
-  await discardOwnedBusiness(await getWorkspaceOwnerId(user.id), id);
+  try {
+    await discardOwnedBusiness(await getWorkspaceOwnerId(user.id), id);
+  } catch {
+    // Active-run guard (or a raced deletion): leave the business in place.
+    return;
+  }
   revalidatePath("/", "layout");
 }

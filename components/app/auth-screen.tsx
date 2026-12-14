@@ -12,6 +12,7 @@ import { PasswordInput } from "@/components/app/password-input";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { Logo } from "@/components/app/brand";
 import { authClient } from "@/lib/auth-client";
+import { safeContinuePath } from "@/lib/safe-continue";
 
 const inputClass = "h-11 pl-10 text-sm";
 const googleErrorMessage = "Google sign-in did not finish. Please try again.";
@@ -34,7 +35,7 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
   const [pending, setPending] = useState(false);
   const [resendPending, setResendPending] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
-  const safeContinueTo = continueTo.startsWith("/") && !continueTo.startsWith("//") ? continueTo : "/dashboard";
+  const safeContinueTo = safeContinuePath(continueTo);
   const callbackUrl = () => `${getAppOrigin()}${safeContinueTo}`;
 
   // Use one canonical origin for OAuth. Neon Auth trusts localhost in dev, but

@@ -72,7 +72,13 @@ export async function POST(request: Request) {
 
     if (userId && /GMAIL/i.test(triggerSlug)) {
       const senderEmail = extractSenderEmail(data);
-      if (senderEmail) {
+      // Require a reply signal (Re: subject or thread/in-reply references):
+      // any inbound mail from a lead's address must not flip leads to replied.
+      const subject = typeof data.subject === "string" ? data.subject : "";
+      const hasReplySignal = /^\s*re\s*:/i.test(subject) || Boolean(
+        data.threadId ?? data.thread_id ?? data.inReplyTo ?? data.in_reply_to ?? data.references
+      );
+      if (senderEmail && hasReplySignal) {
         const ownedBusinessIds = db
           .select({ id: businesses.id })
           .from(businesses)

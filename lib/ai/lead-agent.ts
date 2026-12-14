@@ -10,6 +10,7 @@ import {
   db,
   leadRuns,
   leads,
+  users,
   type Business,
   type LeadDrafts,
   type LeadPlatform,
@@ -277,27 +278,50 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     maxAiCalls: budgetLimits.maxAiCalls,
     maxInputTokens: budgetLimits.maxInputTokens,
     maxOutputTokens: budgetLimits.maxOutputTokens,
+    maxHunterCredits: budgetLimits.maxHunterCredits,
   });
   const { state, phase, report, flush } = createReporter(runId);
   const hardStop = AbortSignal.timeout(deep ? DEEP_WEB_BUDGET.hard : BUDGET.hard);
+  // Poll stopRequested so an explicit stop halts the web pipeline promptly
+  // (the computer phase already polls it each turn).
+  const stopController = new AbortController();
+  const pipelineSignal = AbortSignal.any([hardStop, stopController.signal]);
+  const stopPoller = setInterval(() => {
+    db.select({ stopRequested: leadRuns.stopRequested })
+      .from(leadRuns)
+      .where(eq(leadRuns.id, runId))
+      .limit(1)
+      .then(([row]) => {
+        if (row?.stopRequested && !stopController.signal.aborted) {
+          stopController.abort(new Error("Run stopped by user."));
+        }
+      })
+      .catch(() => {});
+  }, 5_000);
+  stopPoller.unref?.();
   let computerUserId: number | null = null;
   let deepComputerUsed = false;
 
   try {
+    if (claimed.stopRequested) throw new Error("Run stopped by user.");
+    if (claimed.userId) {
+      const [ownerRow] = await db.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, claimed.userId)).limit(1);
+      if (ownerRow?.suspendedAt) throw new Error("Account suspended.");
+    }
     const [business] = await db.select().from(businesses).where(eq(businesses.id, claimed.businessId)).limit(1);
     if (!business) throw new Error("This business no longer exists.");
     kimiConfig(); // throws early if the key is missing
 
     let notice = claimed.notice;
     if (!deep) {
-      await agentPipeline(claimed, business, { report, state, signal: hardStop, leadCap, budget: BUDGET, cost });
+      await agentPipeline(claimed, business, { report, state, signal: pipelineSignal, leadCap, budget: BUDGET, cost });
     } else {
       /* Phase 1 — public web (≤ ~90 s), mapped to 0-30 % progress. */
       phase.map = (p) => p * 0.3;
       phase.step = "Searching the public web…";
       let webError: unknown = null;
       try {
-        await agentPipeline(claimed, business, { report, state, signal: hardStop, leadCap, budget: DEEP_WEB_BUDGET, cost });
+        await agentPipeline(claimed, business, { report, state, signal: pipelineSignal, leadCap, budget: DEEP_WEB_BUDGET, cost });
       } catch (err) {
         // Hitting the 90 s cap is expected — keep what was saved and move on.
         if (!hardStop.aborted) {
@@ -333,6 +357,7 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
       mode: claimed.mode,
       leadsFound: state.leadsFound,
       deepComputerUsed,
+      stopRequested: stopController.signal.aborted,
     });
     if (settlement.creditsRefunded > 0 && claimed.mode === "deep" && !deepComputerUsed) {
       notice = [notice, `Refunded ${settlement.creditsRefunded} deep-search credits because the cloud browser phase did not run.`]
@@ -462,6 +487,7 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     console.log("[cost] run", runId, "mode", claimed.mode, "FAILED", JSON.stringify(cost));
     return { status: "failed", leadsFound: state.leadsFound, error, cost };
   } finally {
+    clearInterval(stopPoller);
     // Stop the computer to save credits (unless the user is watching it on the Connect page).
     if (computerUserId != null) await releaseComputer(computerUserId);
   }
@@ -703,7 +729,13 @@ Search ONLY the selected sources listed in the business brief. If a selected sou
       });
 
       const results = await Promise.all(
-        parsed.map(async ({ call, args }) => {
+        parsed.map(async ({ call, args }, callIndex) => {
+          // Cap parallel model-emitted calls per turn: runaway emissions must
+          // not burst unbounded fetches/searches. Extra calls get a stub
+          // tool result (the API requires one response per call id).
+          if (callIndex >= 6) {
+            return { role: "tool" as const, tool_call_id: call.id, content: "[] (skipped: too many parallel calls in one turn)" };
+          }
           const found = await runTool(call.function.name, args);
           await report({ thinking: describe(call.function.name, args), sources: [...sources] });
           const content =
@@ -1032,8 +1064,9 @@ ${brief}`;
   const draftedIds = new Set<string>();
   const kimiLimit = limiter(3);
 
-  // Drafts use their own (generous) abort signal so a slow run can't cancel them
-  // mid-call and leave a lead without a reply.
+  // Draft calls stay bounded by the run deadline: a fresh per-call timeout is
+  // combined with the run signal so drafting cannot run far past the hard stop.
+  if (before("drafts"))
   await Promise.all(
     draftBatches.map((batch) =>
       kimiLimit(async () => {
@@ -1085,7 +1118,7 @@ ${brief}`;
   // Sweep: draft individually for any lead that a batch missed (partial/aborted
   // response), so every qualified lead ends up with a reply.
   const missing = saved.filter((l) => !draftedIds.has(l.id));
-  if (missing.length) {
+  if (missing.length && before("drafts")) {
     await Promise.all(
       missing.map((lead) =>
         kimiLimit(async () => {
@@ -1100,7 +1133,7 @@ ${brief}`;
             whyLead: lead.reason,
             post: clip(`${lead.candidate.title}\n${lead.candidate.text}`, 1200),
           });
-          const draftSignal = AbortSignal.timeout(60_000);
+          const draftSignal = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
           let result: z.infer<typeof draftBatchSchema> | null = null;
           try {
             result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 2_000, cost });
