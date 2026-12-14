@@ -122,6 +122,30 @@ One-time manual steps (yours, ~5 min):
 3. After domain cutovers, re-check Google OAuth redirect URIs include the new
    domain if Google sign-in is offered.
 
+## Production readiness — known items
+
+Verified live (Dec 2026 audit): custom domain + TLS, Vercel prod env complete
+except items below, CloudHike crons firing, Google sign-in on own OAuth
+credentials, Resend deliverability proven by test send (200), Sentry DSN set,
+prod deps: 0 high vulnerabilities.
+
+Manual items only you can close:
+
+| Item | Action | Until then |
+| --- | --- | --- |
+| `BACHS_WEBHOOK_SECRET` unset | Bachs dashboard → create webhook `https://flowmuse.app/api/webhooks/bachs` (all events) → set secret in Vercel Production | Checkout works; upgrades sync via hourly reconcile instead of instantly |
+| Vercel token rotation | Create new project-scoped token → paste into GitHub `VERCEL_TOKEN` secret yourself → revoke the old token (it passed through chat once) | Rollback works; rotate for hygiene |
+| Branch protection | GitHub Pro ($4/mo) enables required-PR + green-checks enforcement on private `main` | Process-based: PR + CI + your merge click (AGENTS.md) |
+| Preview parity | Previews lack Bachs vars + Neon trusted domains (by design — no live charges/stable auth on throwaway URLs) | Email sign-in + previews fine; Google sign-in/checkout production-only |
+| Composio integrations | Set `COMPOSIO_API_KEY` (+ webhook secret) in Vercel if you want HubSpot/Sheets/Slack etc. | Integration connect surfaces error gracefully |
+| 8 moderate npm vulns (cheerio chain) | `npm audit fix` in a dedicated PR after the security sweep lands, with tests green | Moderate only; no high prod vulns |
+| Security sweep branch | 52-file uncommitted hardening pass in this tree (parallel agent) — review, PR, merge through the pipeline | Prod runs the pre-sweep build; rollback armed |
+
+Automated monitoring: `.github/workflows/uptime.yml` checks `/api/health`
+every 30 min and opens ONE deduped GitHub issue on failure (close it when
+fixed). The deploy-time `smoke` job covers the deploy moment; uptime covers
+everything between deploys.
+
 ## Background jobs — who calls what
 
 All live under `/api/jobs/*`. CloudHike Jobs signs calls with

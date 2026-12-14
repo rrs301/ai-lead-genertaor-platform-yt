@@ -1,0 +1,56 @@
+name: Uptime
+
+# Scheduled workflows only run from the default branch.
+# Every 30 minutes: verify production health; on failure open ONE deduped
+# GitHub issue (closed manually when fixed) and fail the run for visibility.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health:
+    name: health
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check production health
+        id: health
+        continue-on-error: true
+        run: |
+          curl -fsS --retry 3 --retry-delay 10 --max-time 20 https://flowmuse.app/api/health -o /tmp/health.json
+          python3 - <<'PY'
+          import json
+          h = json.load(open("/tmp/health.json"))
+          checks = h.get("checks", {})
+          for name in ["database", "jobs", "ai"]:
+              assert checks.get(name, {}).get("ok") is True, f"critical check failed: {name} -> {checks.get(name)}"
+          # Soft checks: warn only (paymentsProducts stays red until
+          # BACHS_WEBHOOK_SECRET is set in production).
+          for name in ["payments", "paymentsProducts", "auth", "email", "monitoring"]:
+              if checks.get(name, {}).get("ok") is not True:
+                  print(f"::warning::{name} not ok: {checks.get(name, {}).get('reason')}")
+          assert h.get("ok") is True, "overall health ok != true"
+          print("Uptime check PASSED")
+          PY
+      - name: Open a deduped issue on failure
+        if: steps.health.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh issue list --search "Uptime check failed in:title state:open" --json number --jq length)
+          if [ "$existing" = "0" ]; then
+            gh issue create \
+              --title "Uptime check failed: flowmuse.app health" \
+              --body "Scheduled uptime check failed. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID — open https://flowmuse.app/api/health, fix forward or roll back (Vercel → Deployments → Promote previous), then close this issue."
+          else
+            echo "An uptime issue is already open; not creating a duplicate."
+          fi
+      - name: Fail if health check failed
+        if: steps.health.outcome == 'failure'
+        run: exit 1
