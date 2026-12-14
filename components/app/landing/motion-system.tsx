@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MotionConfig, motion } from "motion/react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import {
+  MotionConfig,
+  animate,
+  motion,
+  useInView,
+  useMotionTemplate,
+  useMotionValue,
+  useScroll,
+  useSpring,
+} from "motion/react";
 import { cn } from "@/lib/utils";
 
 /* ---------- Motion Tokens ---------- */
@@ -113,4 +122,83 @@ export function MotionButtonWrap({
       {children}
     </motion.div>
   );
+}
+
+/* ---------- Scroll progress bar ---------- */
+
+let reducedMotionQuery: MediaQueryList | null = null;
+function getReducedMotionQuery() {
+  if (typeof window === "undefined") return null;
+  reducedMotionQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+  return reducedMotionQuery;
+}
+
+export function usePrefersReducedMotion() {
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      const mq = getReducedMotionQuery();
+      mq?.addEventListener("change", onStoreChange);
+      return () => mq?.removeEventListener("change", onStoreChange);
+    },
+    () => getReducedMotionQuery()?.matches ?? false,
+    () => false
+  );
+}
+
+export function ScrollProgress() {
+  const reduced = usePrefersReducedMotion();
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.35, restDelta: 0.001 });
+  if (reduced) return null;
+  return (
+    <motion.div
+      aria-hidden="true"
+      style={{ scaleX }}
+      className="fixed inset-x-0 top-0 z-[60] h-[2px] origin-left bg-gradient-to-r from-lime-300 via-lime-400 to-lime-300 opacity-90"
+    />
+  );
+}
+
+/* ---------- Animated counters ---------- */
+
+export function CountUp({ value, className }: { value: string; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-40px" });
+  const reduced = usePrefersReducedMotion();
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    if (!inView || reduced) return;
+    const targets = [...value.matchAll(/\d+/g)].map((m) => parseInt(m[0], 10));
+    if (!targets.length) return;
+    const controls = animate(0, 1, {
+      duration: 1.4,
+      ease: [0.16, 1, 0.3, 1],
+      onUpdate: (p) => {
+        let i = 0;
+        setDisplay(value.replace(/\d+/g, () => String(Math.round(targets[i++] * p))));
+      },
+    });
+    return () => controls.stop();
+  }, [inView, reduced, value]);
+
+  return (
+    <span ref={ref} className={className}>
+      {display}
+    </span>
+  );
+}
+
+/* ---------- Card spotlight (cursor-following glow) ---------- */
+
+export function useSpotlight() {
+  const mx = useMotionValue(-400);
+  const my = useMotionValue(-400);
+  const background = useMotionTemplate`radial-gradient(280px circle at ${mx}px ${my}px, rgba(163,230,53,0.10), transparent 65%)`;
+  const onMouseMove = (e: MouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    mx.set(e.clientX - rect.left);
+    my.set(e.clientY - rect.top);
+  };
+  return { background, onMouseMove };
 }
