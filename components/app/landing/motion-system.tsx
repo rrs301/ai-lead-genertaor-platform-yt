@@ -10,6 +10,7 @@ import {
   useMotionValue,
   useScroll,
   useSpring,
+  useTransform,
 } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -245,7 +246,7 @@ export function Tilt3D({
     <TiltSceneContext.Provider value={sceneRef}>
       <div ref={sceneRef} className={className} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         <motion.div
-          className="relative h-full [transform-style:preserve-3d]"
+          className="relative [transform-style:preserve-3d]"
           style={reduced ? undefined : { rotateX, rotateY, transformPerspective: 1400 }}
         >
           {children}

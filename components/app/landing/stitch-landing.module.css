@@ -406,6 +406,16 @@
   .finalCta { width: calc(100% - 30px); }
 }
 
+/* ---------- 3D depth cards floating over the product window ---------- */
+.floatCard { position: absolute; z-index: 3; display: flex; align-items: flex-start; gap: 10px; max-width: 250px; border: 1px solid var(--frame-line); border-radius: 16px; background: rgba(13, 13, 13, .78); padding: 13px 15px; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 28px 64px -20px rgba(0,0,0,.8); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); pointer-events: none; }
+.floatCardIntent { top: -28px; left: -16px; }
+.floatCardDraft { top: 34%; right: -22px; }
+.floatCardQuote { bottom: -26px; left: -24px; }
+.floatCardIcon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; margin-top: 1px; border-radius: 9px; background: rgba(163,230,53,.12); color: var(--lime-text); }
+.floatCardTitle { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; color: var(--lime-text); }
+.floatCardBody { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+@media (max-width: 980px) { .floatCard { display: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   .site *, .site *::before, .site *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .site::after { display: none; }
