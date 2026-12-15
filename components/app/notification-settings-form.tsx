@@ -290,7 +290,7 @@ export function NotificationSettingsForm({
                   Send test alert
                 </Button>
                 {webhookMessage?.error && <span role="alert" className="text-[11.5px] text-destructive">{webhookMessage.error}</span>}
-                {webhookMessage?.success && <span role="status" className="text-[11.5px] text-emerald-700 dark:text-emerald-300">{webhookMessage.success}</span>}
+                {webhookMessage?.success && <span role="status" className="text-[11.5px] text-primary">{webhookMessage.success}</span>}
               </div>
             </div>
           )}
@@ -302,12 +302,13 @@ export function NotificationSettingsForm({
           </p>
         )}
         {message?.success && (
-          <p role="status" className="rounded-lg border border-emerald-600/20 bg-emerald-600/[0.05] px-3.5 py-2.5 text-[12.5px] text-emerald-700 dark:text-emerald-300">
+          <p role="status" className="rounded-lg border border-primary/25 bg-primary/[0.06] px-3.5 py-2.5 text-[12.5px] text-foreground">
             {message.success}
           </p>
         )}
-        <div className="flex justify-end">
-          <Button size="sm" onClick={save} disabled={pending}>
+        <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.65)] backdrop-blur">
+          <p className="hidden text-[11.5px] text-muted-foreground sm:block">Applies to alerts from now on.</p>
+          <Button onClick={save} disabled={pending} className="ml-auto">
             {pending ? "Saving…" : "Save preferences"}
           </Button>
         </div>

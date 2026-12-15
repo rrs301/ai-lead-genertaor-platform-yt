@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { Bell } from "lucide-react";
 import { NotificationBell } from "@/components/app/notification-bell";
 import { NotificationSettingsForm } from "@/components/app/notification-settings-form";
 import { SettingsHeader } from "@/components/app/settings-header";
@@ -28,7 +27,6 @@ export default async function NotificationSettingsPage() {
     >
       <NotificationBell />
     </SettingsHeader>
-    <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground"><span className="h-px w-6 bg-primary/50" /><Bell className="size-3.5 text-primary" /> Your workspace</div>
     <NotificationSettingsForm
       preferences={preferences}
       hasSavedPreferences={saved.length > 0}

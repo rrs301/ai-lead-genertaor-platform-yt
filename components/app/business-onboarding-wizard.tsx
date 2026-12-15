@@ -49,11 +49,11 @@ import { cn } from "@/lib/utils";
 type WizardStep = 0 | 1 | 2 | 3 | 4;
 
 const STEP_LABELS = [
-  { id: "offer", eyebrow: "Identity", title: "Your business" },
-  { id: "audience", eyebrow: "Audience", title: "Target buyers" },
-  { id: "signals", eyebrow: "Coverage", title: "Signals & channels" },
-  { id: "research", eyebrow: "AI Research", title: "Analyzing site" },
-  { id: "launch", eyebrow: "Review", title: "Launch workspace" },
+  { id: "offer", eyebrow: "Identity", title: "Your business", desc: "Your website and offer" },
+  { id: "audience", eyebrow: "Audience", title: "Target buyers", desc: "Who you sell to" },
+  { id: "signals", eyebrow: "Coverage", title: "Signals & channels", desc: "Signals and channels to watch" },
+  { id: "research", eyebrow: "AI Research", title: "Analyzing site", desc: "We scan your public site" },
+  { id: "launch", eyebrow: "Review", title: "Launch workspace", desc: "Review your profile" },
 ] as const;
 
 const STANDARD_ROLES = [
@@ -197,21 +197,16 @@ export function BusinessOnboardingWizard({
     <div
       className={cn(
         "relative w-full",
-        variant === "page" && "mx-auto flex min-h-[calc(100dvh-6rem)] max-w-3xl flex-col justify-center py-6"
+        variant === "page" && "mx-auto flex min-h-[calc(100dvh-6rem)] max-w-4xl flex-col justify-center py-6"
       )}
     >
       {variant === "page" && (
         <div className="mb-6 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/85 px-3 py-1 text-[12px] text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-            <span className="size-1.5 rounded-full bg-brand-bright" />
-            {firstName ? `Welcome to Flowmuse, ${firstName}` : "Welcome to Flowmuse"}
-          </div>
-          <h1 className="mt-3 text-2xl font-semibold tracking-[-0.025em] sm:text-3xl">
-            Configure your{" "}
-            <span className="font-display font-normal italic text-muted-foreground">
-              lead intelligence workspace
-            </span>
-          </h1>
+          <h1 className="text-[26px] font-semibold tracking-[-0.025em] sm:text-[30px]">Set up your workspace</h1>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+            {firstName ? `Welcome, ${firstName}. ` : "Welcome to Flowmuse. "}
+            Answer a few questions and we&apos;ll build your lead intelligence workspace.
+          </p>
         </div>
       )}
 
@@ -219,39 +214,84 @@ export function BusinessOnboardingWizard({
         className={cn(
           "relative overflow-hidden",
           variant === "page" &&
-            "rounded-[18px] border border-border bg-card/95 p-6 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_24px_60px_-24px_rgba(0,0,0,0.45)] sm:p-8"
+            "rounded-2xl border border-border bg-card shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_24px_60px_-24px_rgba(0,0,0,0.45)]"
         )}
       >
-        {variant === "page" && (
-          <div aria-hidden className="brand-glow pointer-events-none absolute -top-12 -right-12 -left-12 h-56 opacity-80" />
-        )}
+        <div className={cn(variant === "page" && "md:grid md:grid-cols-[13.5rem_minmax(0,1fr)]")}>
+          {variant === "page" && (
+            <aside className="hidden border-r border-border p-5 md:flex md:flex-col" aria-label="Setup progress">
+              <ol className="space-y-1">
+                {STEP_LABELS.map((item, idx) => {
+                  const state = idx < step ? "done" : idx === step ? "current" : "upcoming";
+                  return (
+                    <li
+                      key={item.id}
+                      aria-current={state === "current" ? "step" : undefined}
+                      className={cn(
+                        "flex items-start gap-3 rounded-lg px-2.5 py-2.5",
+                        state === "current" && "bg-secondary"
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border text-[11px] font-semibold tabular-nums",
+                          state === "done" && "border-transparent bg-primary text-primary-foreground",
+                          state === "current" && "border-primary/60 bg-primary/10 text-primary",
+                          state === "upcoming" && "border-border-strong text-muted-foreground"
+                        )}
+                      >
+                        {state === "done" ? <Check className="size-3.5" /> : idx + 1}
+                      </span>
+                      <span className="min-w-0">
+                        <span
+                          className={cn(
+                            "block text-[13px] leading-5 font-medium",
+                            state === "upcoming" && "text-muted-foreground/70"
+                          )}
+                        >
+                          {item.title}
+                        </span>
+                        <span className="block text-[11px] leading-4 text-muted-foreground">{item.desc}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <div className="mt-auto pt-6">
+                <Progress value={((step + 1) / STEP_LABELS.length) * 100} className="h-1" />
+                <p className="mt-2.5 text-[11px] leading-[1.55] text-muted-foreground">
+                  Step {step + 1} of {STEP_LABELS.length}. We read your public website to build this profile —
+                  nothing is posted or sent on your behalf.
+                </p>
+              </div>
+            </aside>
+          )}
 
-        {/* Segmented Progress Header (Linear / v0 blueprint) */}
-        <div className="relative mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono text-[11px] font-medium tracking-[0.14em] text-brand-bright uppercase">
-              0{step + 1} / 0{STEP_LABELS.length}
-            </span>
-            <span className="h-3 w-px bg-border" aria-hidden />
-            <span className="text-xs font-medium text-muted-foreground">{currentMeta.eyebrow}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${STEP_LABELS.length}`}>
-            {STEP_LABELS.map((item, idx) => (
-              <span
-                key={item.id}
-                className={cn(
-                  "h-1.5 rounded-full transition-all duration-300",
-                  idx === step
-                    ? "w-8 bg-brand-bright"
-                    : idx < step
-                      ? "w-4 bg-brand/55"
-                      : "w-2 bg-border-strong"
-                )}
-              />
-            ))}
-          </div>
-        </div>
+          <div className={cn("min-w-0", variant === "page" && "p-6 sm:p-8")}>
+            {/* Compact stepper: dialog always, page on small screens */}
+            <div className={cn("mb-6", variant === "page" && "md:hidden")}>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[13px] font-medium">
+                  {currentMeta.title}
+                  <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+                    Step {step + 1} of {STEP_LABELS.length}
+                  </span>
+                </p>
+              </div>
+              <div className="mt-3 flex gap-1.5" aria-label={`Step ${step + 1} of ${STEP_LABELS.length}`}>
+                {STEP_LABELS.map((item, idx) => (
+                  <span
+                    key={item.id}
+                    aria-hidden="true"
+                    className={cn(
+                      "h-1 flex-1 rounded-full transition-colors duration-300",
+                      idx <= step ? "bg-primary" : "bg-border-strong"
+                    )}
+                  />
+                ))}
+              </div>
+            </div>
 
         {/* Animated Step Body */}
         <AnimatePresence mode="wait" initial={false}>
@@ -319,7 +359,7 @@ export function BusinessOnboardingWizard({
                   <div className="grid gap-2">
                     <div className="flex items-center justify-between gap-2">
                       <Label htmlFor="onboard-description">One-line pitch</Label>
-                      <span className="font-mono text-[11px] text-ink-tertiary">Optional</span>
+                      <span className="text-[11px] text-ink-tertiary">Optional</span>
                     </div>
                     <Textarea
                       id="onboard-description"
@@ -339,7 +379,7 @@ export function BusinessOnboardingWizard({
                       Cancel
                     </Button>
                   ) : (
-                    <span className="font-mono text-[11px] text-ink-tertiary">Press Enter to continue</span>
+                    <span className="hidden text-[11px] text-ink-tertiary sm:block">Press Enter to continue</span>
                   )}
                   <Button type="submit" disabled={!name.trim() || !website.trim()} className="h-10 gap-2 px-5">
                     Define buyers
@@ -361,7 +401,7 @@ export function BusinessOnboardingWizard({
                 </div>
 
                 <div className="space-y-2.5">
-                  <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  <Label className="text-[13px] font-medium text-muted-foreground">
                     Customer type
                   </Label>
                   <div className="grid gap-2.5 sm:grid-cols-3">
@@ -398,7 +438,7 @@ export function BusinessOnboardingWizard({
                 </div>
 
                 <div className="space-y-2.5">
-                  <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  <Label className="text-[13px] font-medium text-muted-foreground">
                     Buyer roles
                   </Label>
                   <div className="flex flex-wrap gap-2">
@@ -432,7 +472,7 @@ export function BusinessOnboardingWizard({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2.5 sm:col-span-2">
-                    <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                    <Label className="text-[13px] font-medium text-muted-foreground">
                       Company size
                     </Label>
                     <div className="flex flex-wrap gap-2">
@@ -507,7 +547,7 @@ export function BusinessOnboardingWizard({
                 </div>
 
                 <div className="space-y-2.5">
-                  <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  <Label className="text-[13px] font-medium text-muted-foreground">
                     Buying signals
                   </Label>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -546,7 +586,7 @@ export function BusinessOnboardingWizard({
 
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                    <Label className="text-[13px] font-medium text-muted-foreground">
                       Platforms ({preferences.sources.length} selected)
                     </Label>
                     <button
@@ -635,6 +675,8 @@ export function BusinessOnboardingWizard({
             )}
           </motion.div>
         </AnimatePresence>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -719,7 +761,7 @@ function ScanningStep({
             {shortUrl(input.website)}
           </p>
         </div>
-        <span className="rounded-full border border-border bg-background/70 px-2.5 py-1 font-mono text-xs tabular-nums text-muted-foreground">
+        <span className="rounded-full border border-border bg-background/70 px-2.5 py-1 text-xs font-medium tabular-nums text-muted-foreground">
           {error ? "Paused" : `${percent}%`}
         </span>
       </div>
@@ -989,9 +1031,9 @@ function ReviewSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="grid min-w-0 content-start gap-2.5 rounded-xl border bg-background/45 p-3.5">
-      <h3 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-brand/12 text-brand-bright">
+    <section className="grid min-w-0 content-start gap-2.5 rounded-xl border border-border bg-background/45 p-4">
+      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
           <Icon className="size-3.5" />
         </span>
         {title}
