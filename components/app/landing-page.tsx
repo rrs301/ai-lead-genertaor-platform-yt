@@ -3,9 +3,10 @@
 import { useState, type ReactNode } from "react";
 import Image from "next/image";
 import { motion } from "motion/react";
-import { CountUp, ScrollProgress, usePrefersReducedMotion, useSpotlight } from "@/components/app/landing/motion-system";
+import { CountUp, DepthLayer, ScrollProgress, Tilt3D, usePrefersReducedMotion, useSpotlight } from "@/components/app/landing/motion-system";
 import Link from "next/link";
 import { siFacebook, siInstagram } from "simple-icons/icons";
+import { PenLine, Quote, Zap } from "lucide-react";
 import styles from "@/components/app/landing/stitch-landing.module.css";
 import { Logo } from "@/components/app/brand";
 import { SOURCES } from "@/components/app/landing/landing-data";
@@ -220,6 +221,7 @@ export function LandingPage({ signedIn }: LandingPageProps) {
         </section>
 
         <section className={`${styles.container} ${styles.productSection}`} aria-label="Sample Flowmuse workspace">
+          <Tilt3D>
           <div className={styles.productFrame}>
             <div className={styles.productTopbar}>
               <div className={styles.runTitle}>
@@ -244,6 +246,28 @@ export function LandingPage({ signedIn }: LandingPageProps) {
               <LeadDetail />
             </div>
           </div>
+          <DepthLayer decorative depth={55} drift={10} float className={`${styles.floatCard} ${styles.floatCardIntent}`}>
+            <span className={styles.floatCardIcon} aria-hidden="true"><Zap size={14} /></span>
+            <span>
+              <span className={styles.floatCardTitle}>High intent</span>
+              <span className={styles.floatCardBody}>&ldquo;Anyone using something lighter than Asana for client approvals?&rdquo;</span>
+            </span>
+          </DepthLayer>
+          <DepthLayer decorative depth={85} drift={18} float floatDelay={0.7} className={`${styles.floatCard} ${styles.floatCardDraft}`}>
+            <span className={styles.floatCardIcon} aria-hidden="true"><PenLine size={14} /></span>
+            <span>
+              <span className={styles.floatCardTitle}>Draft ready</span>
+              <span className={styles.floatCardBody}>A reply is prepared for your review — nothing is sent automatically.</span>
+            </span>
+          </DepthLayer>
+          <DepthLayer decorative depth={35} drift={7} float floatDelay={1.3} className={`${styles.floatCard} ${styles.floatCardQuote}`}>
+            <span className={styles.floatCardIcon} aria-hidden="true"><Quote size={14} /></span>
+            <span>
+              <span className={styles.floatCardTitle}>Evidence attached</span>
+              <span className={styles.floatCardBody}>Original quote and source link stay with every lead.</span>
+            </span>
+          </DepthLayer>
+          </Tilt3D>
         </section>
 
         <section className={styles.statsSection} aria-label="Flowmuse at a glance">

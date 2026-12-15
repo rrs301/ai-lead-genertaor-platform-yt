@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import {
   MotionConfig,
   animate,
@@ -10,6 +10,7 @@ import {
   useMotionValue,
   useScroll,
   useSpring,
+  useTransform,
 } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -201,4 +202,105 @@ export function useSpotlight() {
     my.set(e.clientY - rect.top);
   };
   return { background, onMouseMove };
+}
+
+/* ---------- 3D tilt scene (fake-3D depth over the product window) ----------
+   No WebGL, no new dependencies: CSS perspective + Motion springs.
+   The wrapper tilts toward the pointer (fine pointers only); DepthLayer
+   children sit at translateZ depths and drift at different rates while
+   scrolling, so cards in front of the window separate from it in 3D. */
+
+const TiltSceneContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+export function Tilt3D({
+  children,
+  className,
+  maxTilt = 6,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Maximum tilt in degrees at the scene edges. */
+  maxTilt?: number;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const mx = useMotionValue(0);
+  const my = useMotionValue(0);
+  const spring = { stiffness: 150, damping: 22, mass: 0.45, restDelta: 0.001 };
+  // Fresh transforms each render would re-subscribe springs; memoize via useTransform on the raw values.
+  const rotateY = useSpring(useTransform(mx, [-0.5, 0.5], [-maxTilt, maxTilt]), spring);
+  const rotateX = useSpring(useTransform(my, [-0.5, 0.5], [maxTilt, -maxTilt]), spring);
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (reduced || e.pointerType !== "mouse") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    mx.set((e.clientX - rect.left) / rect.width - 0.5);
+    my.set((e.clientY - rect.top) / rect.height - 0.5);
+  };
+  const onPointerLeave = () => {
+    mx.set(0);
+    my.set(0);
+  };
+
+  return (
+    <TiltSceneContext.Provider value={sceneRef}>
+      <div ref={sceneRef} className={className} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        <motion.div
+          className="relative [transform-style:preserve-3d]"
+          style={reduced ? undefined : { rotateX, rotateY, transformPerspective: 1400 }}
+        >
+          {children}
+        </motion.div>
+      </div>
+    </TiltSceneContext.Provider>
+  );
+}
+
+export function DepthLayer({
+  children,
+  className,
+  depth = 50,
+  /** Scroll drift in px across the scene's trip through the viewport. */
+  drift = 14,
+  float = false,
+  floatDelay = 0,
+  decorative = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** translateZ depth in px (positive = toward the viewer). */
+  depth?: number;
+  drift?: number;
+  /** Gentle idle bobbing loop. */
+  float?: boolean;
+  floatDelay?: number;
+  /** Mark aria-hidden (content decorative / duplicated elsewhere on the page). */
+  decorative?: boolean;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const sceneRef = useContext(TiltSceneContext);
+  const { scrollYProgress } = useScroll({
+    target: sceneRef ?? undefined,
+    offset: ["start end", "end start"],
+  });
+  const y = useTransform(scrollYProgress, [0, 1], [-drift, drift]);
+
+  return (
+    <motion.div
+      aria-hidden={decorative || undefined}
+      className={className}
+      style={reduced ? { z: depth } : { z: depth, y }}
+      initial={reduced ? false : { opacity: 0 }}
+      whileInView={{ opacity: 1 }}
+      viewport={{ once: true, margin: "-60px" }}
+      transition={{ duration: 0.7, delay: floatDelay, ease: MOTION_EASE }}
+    >
+      <motion.div
+        animate={float && !reduced ? { y: [0, -7, 0] } : undefined}
+        transition={{ duration: 5.5, repeat: Infinity, ease: "easeInOut", delay: floatDelay }}
+      >
+        {children}
+      </motion.div>
+    </motion.div>
+  );
 }
