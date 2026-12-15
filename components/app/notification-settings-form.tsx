@@ -1,14 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
-import { Bell, Check, Clock3, Mail, Send, ShieldCheck, Sparkles, Webhook } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Bell, Check, Clock3, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingsCard } from "@/components/app/settings-card";
 import { notificationAction, saveNotificationPreferencesAction } from "@/app/actions/notifications";
-import type { getNotificationPreferences, WebhookFormat } from "@/lib/notifications";
+import type { getNotificationPreferences } from "@/lib/notifications";
 
 type Preferences = Awaited<ReturnType<typeof getNotificationPreferences>>;
 
@@ -59,14 +57,12 @@ export function NotificationSettingsForm({
   resendReady,
   schedulerReady,
   isProduction,
-  isPro,
 }: {
   preferences: Preferences;
   hasSavedPreferences: boolean;
   resendReady: boolean;
   schedulerReady: boolean;
   isProduction: boolean;
-  isPro: boolean;
 }) {
   const [value, setValue] = useState({
     inAppEnabled: preferences.inAppEnabled,
@@ -78,14 +74,10 @@ export function NotificationSettingsForm({
     scheduleAlertsEnabled: preferences.scheduleAlertsEnabled,
     digestTime: preferences.digestTime,
     timezone: preferences.timezone,
-    webhookEnabled: preferences.webhookEnabled,
-    webhookUrl: preferences.webhookUrl ?? "",
-    webhookFormat: (preferences.webhookFormat === "slack" || preferences.webhookFormat === "discord" ? preferences.webhookFormat : "json") as WebhookFormat,
   });
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ error?: string; success?: string } | null>(null);
   const [digestMessage, setDigestMessage] = useState<string | null>(null);
-  const [webhookMessage, setWebhookMessage] = useState<{ error?: string; success?: string } | null>(null);
 
   useEffect(() => {
     if (hasSavedPreferences) return;
@@ -110,22 +102,6 @@ export function NotificationSettingsForm({
     startTransition(async () => {
       const result = await notificationAction({ type: "send-digest" });
       setDigestMessage("error" in result ? result.error ?? "Could not send the digest." : "Digest sent. Check your inbox.");
-    });
-  }
-
-  function testWebhook() {
-    setWebhookMessage(null);
-    startTransition(async () => {
-      const result = await notificationAction({
-        type: "test-webhook",
-        url: value.webhookUrl,
-        format: value.webhookFormat,
-      });
-      setWebhookMessage(
-        "error" in result
-          ? { error: result.error ?? "Could not deliver the test webhook." }
-          : { success: "Test signal delivered. Check your Slack/Discord/endpoint." }
-      );
     });
   }
 
@@ -214,84 +190,6 @@ export function NotificationSettingsForm({
                   )}
                 </div>
               )}
-            </div>
-          )}
-        </SettingsCard>
-
-        <SettingsCard
-          icon={Webhook}
-          title="Slack, Discord & Webhooks"
-          headerExtra={
-            <Badge variant={isPro ? "secondary" : "outline"} className="h-[18px] px-1.5 text-[10px]">
-              Growth+
-            </Badge>
-          }
-          description={
-            <>
-              Stream high-intent leads and search summaries straight into Slack, Discord, Zapier, Make, or Clay. Prefer one-click Slack OAuth?{" "}
-              <Link href="/apps" className="font-medium text-primary underline underline-offset-2">
-                Connect Slack in Connected apps
-              </Link>
-              .
-            </>
-          }
-        >
-          {!isPro && (
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.05] px-3 py-2.5 text-[11.5px]">
-              <span className="text-muted-foreground">Upgrade to Growth or Agency to push real-time lead alerts to Slack, Discord, or any HTTPS webhook.</span>
-              <Link href="/billing" className="font-medium text-primary underline underline-offset-2">
-                Upgrade to Growth
-              </Link>
-            </div>
-          )}
-          <ToggleRow
-            icon={Webhook}
-            title="Enable outbound webhook alerts"
-            detail="Automatically POST formatted notifications whenever a lead clears your score threshold."
-            checked={value.webhookEnabled}
-            disabled={!isPro}
-            onChange={(webhookEnabled) => setValue({ ...value, webhookEnabled })}
-          />
-          {value.webhookEnabled && isPro && (
-            <div className="mt-1 space-y-3 border-t border-border py-3 sm:pl-10">
-              <div className="grid gap-3 sm:grid-cols-[150px_minmax(0,1fr)]">
-                <label className="grid gap-1.5 text-[12.5px] font-medium">
-                  Payload format
-                  <select
-                    className="h-8 rounded-md border border-input bg-background px-2.5 text-[12.5px] font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    value={value.webhookFormat}
-                    onChange={(event) => setValue({ ...value, webhookFormat: event.target.value as WebhookFormat })}
-                  >
-                    <option value="slack">Slack Incoming</option>
-                    <option value="discord">Discord Webhook</option>
-                    <option value="json">Custom JSON</option>
-                  </select>
-                </label>
-                <label className="grid gap-1.5 text-[12.5px] font-medium">
-                  HTTPS Endpoint URL
-                  <Input
-                    type="url"
-                    className="h-8 text-[12.5px]"
-                    value={value.webhookUrl}
-                    onChange={(event) => setValue({ ...value, webhookUrl: event.target.value })}
-                    placeholder={
-                      value.webhookFormat === "slack"
-                        ? "https://hooks.slack.com/services/..."
-                        : value.webhookFormat === "discord"
-                          ? "https://discord.com/api/webhooks/..."
-                          : "https://hooks.zapier.com/hooks/catch/..."
-                    }
-                  />
-                </label>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" variant="outline" size="sm" disabled={pending || !value.webhookUrl.trim()} onClick={testWebhook} className="gap-1.5">
-                  <Send className="size-3.5" />
-                  Send test alert
-                </Button>
-                {webhookMessage?.error && <span role="alert" className="text-[11.5px] text-destructive">{webhookMessage.error}</span>}
-                {webhookMessage?.success && <span role="status" className="text-[11.5px] text-primary">{webhookMessage.success}</span>}
-              </div>
             </div>
           )}
         </SettingsCard>

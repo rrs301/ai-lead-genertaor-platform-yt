@@ -1,30 +1,25 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
-  Copy,
   CreditCard,
-  KeyRound,
   Minus,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Sparkles,
-  Trash2,
   Zap,
 } from "lucide-react";
-import { createApiKeyAction, revokeApiKeyAction } from "@/app/actions/api-keys";
 import { BachsBillingActions } from "@/components/app/bachs-billing-actions";
 import { CheckoutStatus } from "@/components/app/billing/checkout-status";
 import { CancelSubscriptionButton } from "@/components/app/cancel-subscription-button";
 import { PlanChangeForm } from "@/components/app/plan-change-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { Usage } from "@/lib/plans";
 import {
   DEEP_SEARCH_ENABLED,
@@ -58,15 +53,6 @@ type LedgerRow = {
   amount: number;
   balanceAfter: number;
   reason: string;
-  createdAt: string;
-};
-
-type ApiKeyItem = {
-  id: string;
-  name: string;
-  keyPrefix: string;
-  lastUsedAt: string | null;
-  revokedAt: string | null;
   createdAt: string;
 };
 
@@ -128,7 +114,6 @@ export function BillingConsole({
   livePrices,
   payments,
   ledger,
-  apiKeys,
   checkoutBanner,
   checkoutId,
   initialCheckout,
@@ -154,7 +139,6 @@ export function BillingConsole({
   livePrices: Record<Exclude<PublicPlanSlug, "free">, LivePlanPrice>;
   payments: PaymentRow[];
   ledger: LedgerRow[];
-  apiKeys: ApiKeyItem[];
   checkoutBanner: "success" | "cancelled" | null;
   checkoutId: string | null;
   initialCheckout: {
@@ -174,9 +158,6 @@ export function BillingConsole({
   const [paymentMethod, setPaymentMethod] = useState<"card" | "mobile-money">("card");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
-  const [keyName, setKeyName] = useState("");
-  const [newRawKey, setNewRawKey] = useState<string | null>(null);
-  const [keyPending, startKeyTransition] = useTransition();
 
   const currentPlan = PLAN_CATALOG[usage.plan];
   const isPastDue = usage.subscriptionState === "past_due" || usage.subscriptionState === "payment_failed";
@@ -280,30 +261,6 @@ export function BillingConsole({
     } finally {
       setBusy(null);
     }
-  }
-
-  function handleCreateApiKey() {
-    setNotice(null);
-    setNewRawKey(null);
-    startKeyTransition(async () => {
-      const res = await createApiKeyAction(keyName || "Workspace API key");
-      if ("error" in res && res.error) {
-        setNotice({ type: "error", text: res.error });
-        return;
-      }
-      if ("key" in res && res.key) {
-        setNewRawKey(res.key.rawKey);
-        setKeyName("");
-        router.refresh();
-      }
-    });
-  }
-
-  function handleRevokeKey(id: string) {
-    startKeyTransition(async () => {
-      await revokeApiKeyAction(id);
-      router.refresh();
-    });
   }
 
   const currentPriceLabel =
@@ -770,87 +727,6 @@ export function BillingConsole({
               </div>
             );
           })}
-        </div>
-      </section>
-
-      {/* API access */}
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-        <SectionHeader
-          icon={KeyRound}
-          title="API access"
-          description="Query qualified leads programmatically via GET /api/v1/leads with a Bearer token."
-          extra={<Badge variant="outline">Growth &amp; Agency</Badge>}
-        />
-        <div className="border-t border-border px-5 py-4">
-          {usage.features.apiAccess && !usage.paidFeaturesRestricted ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  value={keyName}
-                  onChange={(e) => setKeyName(e.target.value)}
-                  placeholder="Key label (e.g. CRM Sync)"
-                  className="h-10 max-w-xs"
-                />
-                <Button disabled={keyPending} onClick={handleCreateApiKey}>
-                  {keyPending ? "Generating…" : "Generate API key"}
-                </Button>
-              </div>
-
-              {newRawKey && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/[0.07] p-3 text-xs">
-                  <div>
-                    <p className="font-semibold">Copy your API key now — it won&apos;t be shown again:</p>
-                    <code className="mt-1 block font-mono text-foreground">{newRawKey}</code>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void navigator.clipboard.writeText(newRawKey)}
-                    className="gap-1.5"
-                  >
-                    <Copy className="size-3.5" />
-                    Copy
-                  </Button>
-                </div>
-              )}
-
-              {apiKeys.length > 0 && (
-                <ul className="divide-y divide-border rounded-xl border border-border text-[12.5px]">
-                  {apiKeys.map((k) => (
-                    <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">
-                          {k.name}
-                          <span className="ml-2 font-mono text-muted-foreground">{k.keyPrefix}…</span>
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          Created {dateFmt.format(new Date(k.createdAt))}
-                          {k.lastUsedAt ? ` · Last used ${dateFmt.format(new Date(k.lastUsedAt))}` : ""}
-                          {k.revokedAt ? " · Revoked" : ""}
-                        </p>
-                      </div>
-                      {!k.revokedAt && (
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          disabled={keyPending}
-                          onClick={() => handleRevokeKey(k.id)}
-                          className="text-destructive hover:text-destructive"
-                          aria-label={`Revoke ${k.name}`}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ) : (
-            <p className="text-[13px] leading-[1.55] text-muted-foreground">
-              Upgrade to Growth or Agency to generate API keys and read leads via REST API.
-            </p>
-          )}
         </div>
       </section>
 

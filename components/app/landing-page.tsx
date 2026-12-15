@@ -480,7 +480,7 @@ function PlanCard({ slug, cadence, signedIn }: { slug: PublicPlanSlug; cadence: 
     DEEP_SEARCH_ENABLED && plan.features.deepSearch ? "Quick and deep search" : "Quick search",
     ...(!DEEP_SEARCH_ENABLED && plan.features.deepSearch ? ["Deep search — coming soon"] : []),
     plan.maxActiveSchedules === 0 ? "No scheduled searches" : plan.maxActiveSchedules === 1 ? "1 weekly schedule" : `Up to ${plan.maxActiveSchedules} active schedules`,
-    plan.features.crmSync ? "CRM sync, Slack, webhooks, and API access" : plan.features.basicIntegrations ? plan.connectedAppsLimit === null ? "Alerts and connected apps" : `Alerts and up to ${plan.connectedAppsLimit} connected apps` : "Lead management and outreach drafts",
+    plan.features.crmSync ? "CRM sync and connected apps" : plan.features.basicIntegrations ? plan.connectedAppsLimit === null ? "Alerts and connected apps" : `Alerts and up to ${plan.connectedAppsLimit} connected apps` : "Lead management and outreach drafts",
     plan.features.whiteLabelExports ? "White-label exports and priority processing" : null,
   ].filter((feature): feature is string => Boolean(feature));
 

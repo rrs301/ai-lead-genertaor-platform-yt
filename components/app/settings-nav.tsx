@@ -36,7 +36,7 @@ const tabs: SettingsTab[] = [
   {
     href: "/settings/notifications",
     label: "Notifications",
-    description: "Alerts, email digests and webhooks",
+    description: "Alerts and email digests",
     icon: Bell,
   },
   {

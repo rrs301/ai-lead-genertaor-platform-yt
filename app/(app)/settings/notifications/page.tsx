@@ -6,8 +6,6 @@ import { db, notificationPreferences } from "@/db";
 import { getDbUser } from "@/lib/businesses";
 import { getNotificationPreferences } from "@/lib/notifications";
 import { isDigestSchedulerConfigured, isResendConfigured } from "@/lib/notification-settings";
-import { resolveUserEntitlements } from "@/lib/entitlements";
-import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +13,9 @@ export const dynamic = "force-dynamic";
 export default async function NotificationSettingsPage() {
   const user = await getDbUser();
   if (!user) redirect("/sign-in");
-  const [preferences, saved, ent] = await Promise.all([
+  const [preferences, saved] = await Promise.all([
     getNotificationPreferences(user.id),
     db.select({ userId: notificationPreferences.userId }).from(notificationPreferences).where(eq(notificationPreferences.userId, user.id)).limit(1),
-    resolveUserEntitlements(await getWorkspaceOwnerId(user.id)),
   ]);
   return <div className="space-y-5">
     <SettingsHeader
@@ -33,7 +30,6 @@ export default async function NotificationSettingsPage() {
       resendReady={isResendConfigured()}
       schedulerReady={isDigestSchedulerConfigured()}
       isProduction={process.env.NODE_ENV === "production"}
-      isPro={ent.limits.features.webhooks && !ent.paidFeaturesRestricted && !ent.suspended}
     />
   </div>;
 }

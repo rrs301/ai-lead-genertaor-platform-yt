@@ -121,14 +121,6 @@ const COMPARISON_ROWS: {
     values: { free: false, starter: false, growth: true, agency: true },
   },
   {
-    label: "Slack & outbound webhooks",
-    values: { free: false, starter: false, growth: true, agency: true },
-  },
-  {
-    label: "REST API access",
-    values: { free: false, starter: false, growth: true, agency: true },
-  },
-  {
     label: "White-label CSV exports",
     values: { free: false, starter: false, growth: false, agency: true },
   },
@@ -157,13 +149,12 @@ function PlanFeatureBullets({ slug }: { slug: PublicPlanSlug }) {
   } else if (slug === "growth") {
     bullets.push("Up to 5 active schedules (daily, weekday, weekly)");
     bullets.push(DEEP_SEARCH_ENABLED ? "Deep search at 3 credits per execution" : "Deep search — coming soon");
-    bullets.push("CRM sync (HubSpot), Slack & webhooks");
-    bullets.push("API access for pipeline automation");
+    bullets.push("CRM sync and connected apps");
   } else {
     bullets.push("Up to 20 active schedules");
     bullets.push(DEEP_SEARCH_ENABLED ? "Deep search at 3 credits per execution" : "Deep search — coming soon");
     bullets.push("White-label exports & priority processing");
-    bullets.push("Full CRM sync, Slack, webhooks & API access");
+    bullets.push("Full CRM sync and connected apps");
   }
 
   return (
