@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export function LegalDocument({
   title,
-  updated = "December 13, 2026",
+  updated = "December 15, 2026",
   children,
 }: {
   title: string;
@@ -14,9 +14,6 @@ export function LegalDocument({
       <p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Flowmuse · Legal</p>
       <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h1>
       <p className="mt-4 text-sm text-muted-foreground">Last updated {updated}</p>
-      <div className="mt-8 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm leading-6 text-foreground">
-        <strong>Draft for legal review.</strong> These documents are prepared for Flowmuse and are not a substitute for advice from qualified Ugandan counsel. Complete the missing business details and operational compliance steps before treating them as final or relying on them as a legal defense.
-      </div>
       <div className="legal-prose mt-10 space-y-8 text-[15px] leading-7 text-muted-foreground">
         {children}
         <section>
