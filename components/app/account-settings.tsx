@@ -22,7 +22,7 @@ function Feedback({ state }: { state: AccountFormState }) {
       className={
         state.error
           ? "text-sm text-destructive"
-          : "text-sm text-emerald-700 dark:text-emerald-300"
+          : "text-sm text-primary"
       }
     >
       {text}

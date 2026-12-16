@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Check } from "lucide-react";
 import {
   ANNUAL_DISCOUNT_PERCENT,
   CREDIT_COSTS,
@@ -120,14 +121,6 @@ const COMPARISON_ROWS: {
     values: { free: false, starter: false, growth: true, agency: true },
   },
   {
-    label: "Slack & outbound webhooks",
-    values: { free: false, starter: false, growth: true, agency: true },
-  },
-  {
-    label: "REST API access",
-    values: { free: false, starter: false, growth: true, agency: true },
-  },
-  {
     label: "White-label CSV exports",
     values: { free: false, starter: false, growth: false, agency: true },
   },
@@ -156,20 +149,19 @@ function PlanFeatureBullets({ slug }: { slug: PublicPlanSlug }) {
   } else if (slug === "growth") {
     bullets.push("Up to 5 active schedules (daily, weekday, weekly)");
     bullets.push(DEEP_SEARCH_ENABLED ? "Deep search at 3 credits per execution" : "Deep search — coming soon");
-    bullets.push("CRM sync (HubSpot), Slack & webhooks");
-    bullets.push("API access for pipeline automation");
+    bullets.push("CRM sync and connected apps");
   } else {
     bullets.push("Up to 20 active schedules");
     bullets.push(DEEP_SEARCH_ENABLED ? "Deep search at 3 credits per execution" : "Deep search — coming soon");
     bullets.push("White-label exports & priority processing");
-    bullets.push("Full CRM sync, Slack, webhooks & API access");
+    bullets.push("Full CRM sync and connected apps");
   }
 
   return (
     <ul className="mt-6 flex-1 space-y-2.5 border-t border-border pt-5 text-sm">
       {bullets.map((item) => (
         <li key={item} className="flex items-start gap-2.5">
-          <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#A3E635]" />
+          <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
           <span className="text-foreground/90">{item}</span>
         </li>
       ))}
@@ -193,8 +185,7 @@ export function PricingExperience({
       {/* Header & Billing Cadence Toggle */}
       <div className="flex flex-col gap-8 border-b border-border pb-10 md:flex-row md:items-end md:justify-between">
         <div className="max-w-2xl">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">FlowMuse pricing</p>
-        <h1 className="mt-4 text-4xl font-semibold tracking-tight sm:text-5xl">
+        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
           Turn live buyer conversations into qualified pipeline.
         </h1>
         <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">
@@ -213,7 +204,7 @@ export function PricingExperience({
                 onClick={() => setCadence(option)}
                 aria-pressed={active}
                 className={cn(
-                  "relative z-10 inline-flex items-center gap-2 rounded-full px-4 py-2 font-medium transition-colors",
+                  "relative z-10 inline-flex items-center gap-2 rounded-full px-4 py-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                   active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -221,7 +212,7 @@ export function PricingExperience({
                 {option === "yearly" && (
                   <span
                     className={cn(
-                      "rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold",
+                      "rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums",
                       active ? "text-foreground" : "text-muted-foreground"
                     )}
                   >
@@ -263,7 +254,7 @@ export function PricingExperience({
           return (
             <section
               key={slug}
-              className={cn("relative flex flex-col border-b border-border p-6 last:border-b-0 md:border-b-0 md:border-r xl:last:border-r-0", isGrowth && "bg-[#A3E635]/[0.045]")}
+              className={cn("relative flex flex-col border-b border-border p-6 last:border-b-0 md:border-b-0 md:border-r xl:last:border-r-0", isGrowth && "bg-primary/[0.05]")}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -271,7 +262,7 @@ export function PricingExperience({
                   <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
                 </div>
                 {isGrowth && (
-                  <span className="shrink-0 rounded-full bg-[#A3E635] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-black">
+                  <span className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-primary-foreground">
                     Most popular
                   </span>
                 )}
@@ -298,11 +289,11 @@ export function PricingExperience({
               <div className="mt-5 grid grid-cols-2 gap-2 border-y border-border py-3 text-xs">
                 <div>
                   <p className="text-muted-foreground">Monthly credits</p>
-                  <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums">{plan.monthlyCredits}</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums">{plan.monthlyCredits}</p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">Leads / search</p>
-                  <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums">Up to {plan.maxLeadsPerSearch}</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums">Up to {plan.maxLeadsPerSearch}</p>
                 </div>
               </div>
 
@@ -311,8 +302,8 @@ export function PricingExperience({
               <Link
                 href={href}
                 className={cn(
-                  "mt-6 inline-flex h-10 w-full items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors",
-                  isGrowth ? "bg-[#A3E635] text-black hover:bg-[#84CC16]" : "border border-border bg-transparent hover:bg-muted"
+                  "mt-6 inline-flex h-10 w-full items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                  isGrowth ? "bg-primary text-primary-foreground hover:bg-primary/80" : "border border-border bg-transparent hover:bg-muted"
                 )}
               >
                 {signedIn
@@ -335,7 +326,7 @@ export function PricingExperience({
         <>
           <div className="grid gap-x-8 gap-y-8 border-y border-border py-8 md:grid-cols-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">Search modes &amp; credits</p>
+              <p className="text-[13px] font-medium text-muted-foreground">Search modes &amp; credits</p>
               <h3 className="mt-3 text-lg font-semibold">Predictable per-run credits</h3>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 Every manual and scheduled search draws from the same monthly credit balance. Credit costs are always shown before a search starts.
@@ -343,11 +334,11 @@ export function PricingExperience({
               <dl className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Quick search &amp; Evergreen SEO</dt>
-                  <dd className="font-mono font-medium">{CREDIT_COSTS.quick} credit</dd>
+                  <dd className="font-medium tabular-nums">{CREDIT_COSTS.quick} credit</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Deep search</dt>
-                  <dd className="font-mono font-medium">{DEEP_SEARCH_ENABLED ? `${CREDIT_COSTS.deep} credits` : "Coming Soon"}</dd>
+                  <dd className="font-medium tabular-nums">{DEEP_SEARCH_ENABLED ? `${CREDIT_COSTS.deep} credits` : "Coming Soon"}</dd>
                 </div>
               </dl>
               <p className="mt-3 text-xs text-muted-foreground">
@@ -358,25 +349,25 @@ export function PricingExperience({
             </div>
 
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">7-day Growth trial</p>
+              <p className="text-[13px] font-medium text-muted-foreground">7-day Growth trial</p>
               <h3 className="mt-3 text-lg font-semibold">Evaluate Growth with zero risk</h3>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 Activate a {TRIAL_CONFIG.durationDays}-day Growth trial with {TRIAL_CONFIG.totalCredits} total trial credits. No credit card required and no automatic conversion.
               </p>
               <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   Returns cleanly to Free on expiry
                 </li>
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   Preserves all businesses &amp; leads
                 </li>
               </ul>
             </div>
 
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">One-time credit top-ups</p>
+              <p className="text-[13px] font-medium text-muted-foreground">One-time credit top-ups</p>
               <h3 className="mt-3 text-lg font-semibold">
                 {TOPUP_PACK.credits} extra credits for {TOPUP_PACK.priceLabel}
               </h3>
@@ -385,11 +376,11 @@ export function PricingExperience({
               </p>
               <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   Monthly credits are consumed first
                 </li>
                 <li className="flex items-center gap-2">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#A3E635]" />
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   Valid for {TOPUP_PACK.expiryMonths} months from purchase
                 </li>
               </ul>
@@ -414,7 +405,7 @@ export function PricingExperience({
                         key={slug}
                         className={cn(
                           "px-4 py-3.5 font-semibold",
-                          slug === "growth" && "text-brand-ink dark:text-[#A3E635]"
+                          slug === "growth" && "text-primary"
                         )}
                       >
                         {PLAN_CATALOG[slug].name}
@@ -432,12 +423,15 @@ export function PricingExperience({
                           <td key={slug} className="px-4 py-3 font-medium">
                             {typeof val === "boolean" ? (
                               val ? (
-                                <span className="text-sm text-foreground">Included</span>
+                                <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
+                                  <Check aria-hidden="true" className="size-4 text-primary" />
+                                  <span className="sr-only">Included</span>
+                                </span>
                               ) : (
                                 <span className="text-muted-foreground/50" aria-label="Not included">—</span>
                               )
                             ) : (
-                              <span className="font-mono text-xs">{val}</span>
+                              <span className="text-[13px] tabular-nums">{val}</span>
                             )}
                           </td>
                         );
