@@ -71,7 +71,7 @@ export function BachsBillingActions({
           <Button
             disabled={pending !== null}
             onClick={startCheckout}
-            className={highlight ? "bg-[#C3F432] text-black hover:bg-[#b5e628]" : undefined}
+            className={highlight ? "bg-[#A3E635] text-black hover:bg-[#84CC16]" : undefined}
           >
             <Sparkles className="size-3.5" />
             {pending === "checkout" ? "Opening checkout…" : checkoutLabel ?? `Subscribe (${cadence})`}

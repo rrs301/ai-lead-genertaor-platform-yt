@@ -16,8 +16,8 @@ export function FlowmuseMark({
   className?: string;
   variant?: "duotone" | "lime" | "current";
 }) {
-  const topFill = variant === "current" ? "currentColor" : "#c3f432";
-  const bottomFill = variant === "duotone" ? "#ffffff" : variant === "lime" ? "#c3f432" : "currentColor";
+  const topFill = variant === "current" ? "currentColor" : "#A3E635";
+  const bottomFill = variant === "duotone" ? "#ffffff" : variant === "lime" ? "#A3E635" : "currentColor";
 
   return (
     <svg viewBox="0 0 64 64" className={cn("shrink-0", className)} fill="none" aria-hidden="true">
@@ -42,7 +42,7 @@ export function Logo({ className, compact = false }: { className?: string; compa
             fill="none"
             aria-hidden="true"
           >
-            <rect x="0" y="0" width="14.2" height="2.8" rx="0.5" className="fill-[#8fb800] dark:fill-[#c3f432]" />
+            <rect x="0" y="0" width="14.2" height="2.8" rx="0.5" className="fill-[#65A30D] dark:fill-[#A3E635]" />
             <path d="M0 7.6H12V10.4H2.9V20H0V7.6Z" fill="currentColor" />
           </svg>
           <span aria-hidden="true">lowmuse</span>

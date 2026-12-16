@@ -36,7 +36,7 @@ export default function OpenGraphImage() {
             <svg width="40" height="40" viewBox="0 0 64 64" fill="none">
               <path
                 d="M10.5 31.4L8.5 23C8 20.5 9.8 18.8 9.8 18.8L17.8 11.4Q20.2 9.2 23.5 9.6L39 11.8Q43.2 12.4 46.8 14.5L53.8 18.8Q57.5 21.1 57.5 25.4V28.4Q57.5 30.6 55.3 31.3L46.8 33.8Q43.5 34.8 40.2 33.5L33.8 31Q30.5 29.8 27 30.6L22.8 31.6Q20.5 32.2 18 32.2H11.6Q10.6 32.2 10.5 31.4ZM23.5 16.5Q22.3 16.7 22 18L21.2 21.6Q20.8 23.5 22.4 24.5L25.4 26.4Q27.2 27.5 29 26.5L33.1 24.1Q34.7 23.1 34.4 21.2L33.8 17.6Q33.4 15.4 31.2 15.6L23.5 16.5ZM50.2 20.6C49.5 20.6 49 21.1 48.8 22C48.5 23.3 49 24.6 50.3 25C51.6 25.4 52.8 24.8 53 23.5C53.2 21.9 52 20.6 50.2 20.6Z"
-                fill="#c3f432"
+                fill="#A3E635"
                 fillRule="evenodd"
               />
               <path
@@ -47,7 +47,7 @@ export default function OpenGraphImage() {
           </div>
           <div style={{ display: "flex", alignItems: "baseline" }}>
             <svg width="19" height="25" viewBox="0 0 15 20" fill="none" style={{ marginRight: 2 }}>
-              <rect x="0" y="0" width="14.2" height="2.8" rx="0.5" fill="#c3f432" />
+              <rect x="0" y="0" width="14.2" height="2.8" rx="0.5" fill="#A3E635" />
               <path d="M0 7.6H12V10.4H2.9V20H0V7.6Z" fill="#ffffff" />
             </svg>
             <span>lowmuse</span>
@@ -57,7 +57,7 @@ export default function OpenGraphImage() {
           <div style={{ fontSize: 64, lineHeight: 1.1, fontWeight: 700 }}>Find buyers in public conversations.</div>
           <div style={{ fontSize: 30, color: "#d4d4d4" }}>{SITE_TAGLINE}</div>
         </div>
-        <div style={{ fontSize: 24, color: "#c3f432" }}>Discover intent. Qualify leads. Draft outreach for review.</div>
+        <div style={{ fontSize: 24, color: "#A3E635" }}>Discover intent. Qualify leads. Draft outreach for review.</div>
       </div>
     ),
     size

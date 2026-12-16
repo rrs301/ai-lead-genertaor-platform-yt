@@ -48,7 +48,7 @@ export function MobileMoneyPanel({
     <section className="rounded-2xl border bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <Smartphone className="mt-0.5 size-5 text-brand-ink dark:text-[#C3F432]" />
+          <Smartphone className="mt-0.5 size-5 text-brand-ink dark:text-[#A3E635]" />
           <div>
             <h2 className="text-base font-semibold">Pay with mobile money</h2>
             <p className="mt-1 text-sm text-muted-foreground">

@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { SIGNUPS_PAUSED_MESSAGE, signupsEnabled } from "@/lib/site-gate";
 
 const handlers = auth.handler();
 
@@ -15,12 +16,27 @@ function blockDirectDeleteUser(request: Request) {
   return null;
 }
 
-export function GET(...args: Parameters<typeof handlers.GET>) {
-  return handlers.GET(...args);
+function isSignupRequest(request: Request): boolean {
+  if (request.method !== "POST") return false;
+  return new URL(request.url).pathname.includes("/sign-up");
 }
 
-export function POST(...args: Parameters<typeof handlers.POST>) {
-  return blockDirectDeleteUser(args[0]) ?? handlers.POST(...args);
+type PostContext = Parameters<typeof handlers.POST>[1];
+
+export async function POST(request: Request, ctx: PostContext) {
+  const blocked = blockDirectDeleteUser(request);
+  if (blocked) return blocked;
+  if (!signupsEnabled() && isSignupRequest(request)) {
+    return Response.json(
+      { error: SIGNUPS_PAUSED_MESSAGE, code: "SIGNUPS_PAUSED" },
+      { status: 403 }
+    );
+  }
+  return handlers.POST(request, ctx);
+}
+
+export function GET(...args: Parameters<typeof handlers.GET>) {
+  return handlers.GET(...args);
 }
 
 export function PUT(...args: Parameters<typeof handlers.PUT>) {
