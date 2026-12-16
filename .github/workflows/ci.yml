@@ -46,20 +46,6 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: flowmuse
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
@@ -78,6 +64,25 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      # Started manually instead of `services:` because Docker Hub anonymous
+      # pulls get 429 rate-limited on shared runner IPs; the runner's built-in
+      # retry only waits seconds. This loop absorbs the limit without failing CI.
+      - name: Start Postgres (pull with backoff)
+        run: |
+          for i in $(seq 1 12); do
+            if docker pull postgres:16; then break; fi
+            echo "::warning::postgres:16 pull attempt $i failed; retrying in 15s"
+            sleep 15
+          done
+          docker image inspect postgres:16 > /dev/null
+          docker run -d --name postgres-test \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=flowmuse \
+            -p 5432:5432 postgres:16
+          for i in $(seq 1 30); do
+            if docker exec postgres-test pg_isready -U postgres > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec postgres-test pg_isready -U postgres
       - name: Apply migrations
         run: npm run db:migrate
       - name: Billing, workspace and job tests
