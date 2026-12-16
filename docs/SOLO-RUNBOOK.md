@@ -65,9 +65,10 @@ Rules that make it crash-proof:
   opens a GitHub issue on smoke failure, then prints a warning and stops —
   you'd promote the previous deployment manually (Vercel → Deployments → ⋯ →
   Promote). Project/team IDs are already hardcoded in the workflow (non-secret).
-- **Known soft spot**: `paymentsProducts` is warning-only in smoke until
-  `BACHS_WEBHOOK_SECRET` exists in production. Once set, move it to the hard
-  asserts in `.github/workflows/ci.yml`.
+- **`paymentsProducts` is a hard assert** (smoke + uptime): it became hard
+  once `BACHS_WEBHOOK_SECRET` and every product ID were set in production
+  (closed Dec 16). A missing webhook secret or product ID now blocks/fails
+  deploys instead of warning.
 - **Migrations ship expand-first**: additive SQL merges safely before/with code.
   Destructive changes need the two-step dance (expand → deploy → contract PR).
 - Green CI ≠ deployed ≠ working. The three gates are independent on purpose.
@@ -140,7 +141,7 @@ Manual items only you can close:
 | Preview parity | Previews lack Bachs vars + Neon trusted domains (by design — no live charges/stable auth on throwaway URLs) | Email sign-in + previews fine; Google sign-in/checkout production-only |
 | Composio integrations | Set `COMPOSIO_API_KEY` (+ webhook secret) in Vercel if you want HubSpot/Sheets/Slack etc. | Integration connect surfaces error gracefully |
 | 8 moderate npm vulns (cheerio chain) | `npm audit fix` in a dedicated PR after the security sweep lands, with tests green | Moderate only; no high prod vulns |
-| Security sweep branch | 52-file uncommitted hardening pass in this tree (parallel agent) — review, PR, merge through the pipeline | Prod runs the pre-sweep build; rollback armed |
+| Security sweep branch | 54-file hardening pass integrated with current main (auth conflict resolved) and opened as PR #14 — merge when CI green | Prod runs the pre-sweep build; rollback armed |
 
 Automated monitoring: `.github/workflows/uptime.yml` checks `/api/health`
 every 30 min and opens ONE deduped GitHub issue on failure (close it when
