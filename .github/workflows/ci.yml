@@ -66,11 +66,20 @@ jobs:
         run: npm ci
       # Started manually instead of `services:` because Docker Hub anonymous
       # pulls get 429 rate-limited on shared runner IPs; the runner's built-in
-      # retry only waits seconds. This loop absorbs the limit without failing CI.
-      - name: Start Postgres (pull with backoff)
+      # retry only waits seconds. Falls back to AWS ECR Public's mirror of
+      # Docker Official Images, which has separate limits.
+      - name: Start Postgres (pull with backoff + registry fallback)
         run: |
-          for i in $(seq 1 12); do
-            if docker pull postgres:16; then break; fi
+          pull_postgres() {
+            docker pull postgres:16 && return 0
+            echo "::warning::docker.io pull failed; trying ECR Public mirror"
+            docker pull public.ecr.aws/docker/library/postgres:16 \
+              && docker tag public.ecr.aws/docker/library/postgres:16 postgres:16 \
+              && return 0
+            return 1
+          }
+          for i in $(seq 1 10); do
+            if pull_postgres; then break; fi
             echo "::warning::postgres:16 pull attempt $i failed; retrying in 15s"
             sleep 15
           done
