@@ -118,7 +118,7 @@ function describeUserAgent(userAgent?: string | null) {
 export const getAccountSessions = cache(async (): Promise<AccountSession[]> => {
   let current: RawSession | null = null;
   try {
-    const result = (await auth.getSession()) as { data?: { session?: RawSession } } | null;
+    const result = (await auth.getSession({ query: { disableCookieCache: "true" } })) as { data?: { session?: RawSession } } | null;
     current = result?.data?.session ?? null;
   } catch (cause) {
     console.error("[auth] Could not read the current session", cause);
@@ -176,13 +176,21 @@ export const getAccountSessions = cache(async (): Promise<AccountSession[]> => {
 
 /** The signed-in user (validated against Neon Auth), or null. Cached per request. */
 export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
-  const { data: session } = await auth.getSession();
+  // Always re-read the upstream session: the signed session_data cookie cache
+  // would otherwise keep a revoked session accepted for up to 5 minutes.
+  const { data: session } = await auth.getSession({ query: { disableCookieCache: "true" } });
   const user = session?.user;
   // Keep unverified email/password accounts out of the app even if the Auth
   // provider creates a session before the required-verification setting applies.
-  if (!user || user.emailVerified === false) return null;
+  // Fail closed: only an explicitly verified session counts as signed in.
+  if (!user || user.emailVerified !== true) return null;
   return user;
 });
+
+/** True when the platform has suspended this account (users.suspendedAt set). */
+export function isSuspendedUser(user: { suspendedAt?: Date | string | null }): boolean {
+  return user.suspendedAt != null;
+}
 
 /**
  * The signed-in user for public pages. A failed session read must not take a

@@ -98,7 +98,13 @@ export async function migrateLegacyProUser(
     }
 
     const status = (user.bachsSubscriptionStatus ?? "").toLowerCase();
-    const isCanceledOrEnded = ["canceled", "cancelled", "expired", "unpaid"].includes(status);
+    // Only an explicitly active/trialing/past_due status with a future period
+    // end (or no recorded period end) keeps the grandfathered entitlement.
+    // Blank, incomplete, ended or lapsed statuses migrate to Free.
+    const periodEnded =
+      user.bachsCurrentPeriodEnd !== null && user.bachsCurrentPeriodEnd.getTime() <= now.getTime();
+    const isCanceledOrEnded =
+      !["active", "trialing", "past_due"].includes(status) || periodEnded;
     const resolved = resolveBachsProduct(user.bachsProductId);
     const resolvedCadence = resolved?.kind === "subscription" ? resolved.cadence : null;
     const cadence = resolvedCadence ?? (user.billingInterval as "monthly" | "yearly" | null) ?? null;

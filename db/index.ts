@@ -4,9 +4,21 @@ import * as schema from '@/db/schema';
 
 const databaseUrl = process.env.DATABASE_URL || 'postgresql://placeholder-url';
 
+function sslForDatabaseUrl(raw: string) {
+  try {
+    const host = new URL(raw).hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return undefined;
+  } catch {
+    return 'verify-full';
+  }
+  // Never let sslmode=require in the URL silently disable peer verification.
+  return 'verify-full';
+}
+
 // Neon's pooler does not answer the SSLRequest pre-handshake, so connect with TLS directly.
 const client = postgres(databaseUrl, {
   prepare: false,
+  ssl: sslForDatabaseUrl(databaseUrl),
   sslnegotiation: 'direct',
   max: 5,
   idle_timeout: 20,

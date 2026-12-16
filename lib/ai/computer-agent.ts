@@ -338,6 +338,13 @@ class DeepAgent {
         await this.report({ thinking: "Stopped by you — saving what was found" });
         break;
       }
+      // Honour a mid-run disconnect: drop platforms the owner disconnected.
+      const stillConnected = await connectedPlatforms(this.userId);
+      this.platforms = this.platforms.filter((p) => stillConnected.includes(p));
+      if (!this.platforms.length) {
+        await this.report({ thinking: "Your connected accounts changed — saving what was found" });
+        break;
+      }
       const task = this.nextTask();
       if (!task) {
         // Nothing to browse right now: wait for Kimi to finish reading pages (it may queue more).
@@ -1269,7 +1276,9 @@ ${this.brief}`,
       if (!row || row.stopRequested) return "stopped";
       if (!row.needsHuman) {
         await this.report({ thinking: "Thanks! Continuing…", extra: { humanReason: null, humanAction: null } });
-        if (action === "login" && platform) await setConnection(this.userId, platform, "connected", { verified: true }).catch(() => {});
+        if (action === "login" && platform) {
+          await setConnection(this.userId, platform, "connected", { verified: true, onlyFromStatuses: ["connecting", "expired"] }).catch(() => {});
+        }
         return "resumed";
       }
     }

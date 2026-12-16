@@ -1,3 +1,4 @@
+import { isSuspendedUser } from "@/lib/auth";
 import { getDbUser } from "@/lib/businesses";
 import { computersConfigured } from "@/lib/computer/client";
 import { createLeadRun, getActiveRun, getOwnedBusiness } from "@/lib/leads";
@@ -20,6 +21,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status });
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return json(401, { error: "Please sign in again." });
+  if (isSuspendedUser(user)) return json(403, { error: "Your account is suspended. Contact support." });
 
   const body = (await request.json().catch(() => null)) as { businessId?: string; mode?: string; evergreen?: boolean } | null;
   const requestedDeep = body?.mode === "deep";

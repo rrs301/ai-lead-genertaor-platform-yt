@@ -1,6 +1,6 @@
 import "server-only";
 import type { WebhookEvent } from "@bachs/sdk";
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import {
   bachsWebhookEvents,
@@ -173,7 +173,8 @@ export function mapProviderStatusToState(
   if (s === "unpaid" || s === "payment_failed") return "payment_failed";
   if (s === "canceled" || s === "cancelled") return "canceled";
   if (s === "expired" || s === "incomplete_expired") return "expired";
-  return "active";
+  // Unknown/non-paid statuses (incomplete, paused, ...) must not entitle.
+  return "expired";
 }
 
 function isEntitledProviderStatus(state: SubscriptionState): boolean {
@@ -310,20 +311,27 @@ export async function processBachsWebhookEvent(
       return { status: "duplicate" };
     }
 
-    // Re-claim failed event (or explicit replay)
+    // Re-claim failed/stale-processing events (or explicit replay). A claim
+    // stuck in "processing" past the handler budget is reclaimable: the
+    // original worker is gone and the retry/replay must not return duplicate.
+    const staleProcessing = and(
+      eq(bachsWebhookEvents.processingStatus, "processing"),
+      lt(bachsWebhookEvents.receivedAt, new Date(Date.now() - 15 * 60_000))
+    );
     const [reclaimed] = await db
       .update(bachsWebhookEvents)
       .set({
         processingStatus: "processing",
         attempts: existing.attempts + 1,
         errorMessage: null,
+        receivedAt: new Date(),
       })
       .where(
         and(
           eq(bachsWebhookEvents.id, event.id),
           options.isReplay
-            ? inArray(bachsWebhookEvents.processingStatus, ["failed", "ignored", "received", "processed"])
-            : eq(bachsWebhookEvents.processingStatus, "failed")
+            ? or(inArray(bachsWebhookEvents.processingStatus, ["failed", "ignored", "received", "processed"]), staleProcessing)
+            : or(eq(bachsWebhookEvents.processingStatus, "failed"), staleProcessing)
         )
       )
       .returning();
@@ -542,13 +550,15 @@ async function dispatchWebhookHandler(
           .where(eq(trials.id, activeTrial.id));
       }
 
-      // Mark any pending checkout session completed
+      // Mark this subscription's pending checkout sessions succeeded (valid
+      // PaymentState); never touch other kinds (e.g. plan_period) sessions.
       await tx
         .update(checkoutSessions)
-        .set({ status: "completed", completedAt: new Date() })
+        .set({ status: "succeeded", completedAt: new Date() })
         .where(
           and(
             eq(checkoutSessions.userId, userId),
+            eq(checkoutSessions.kind, "subscription"),
             eq(checkoutSessions.bachsProductId, parsed.data.product_id),
             eq(checkoutSessions.status, "created")
           )
@@ -793,9 +803,21 @@ async function dispatchWebhookHandler(
         const wasPastDue =
           user.subscriptionState === "past_due" || user.subscriptionState === "payment_failed";
         const restoredState: SubscriptionState = user.bachsCancelAtPeriodEnd ? "canceling" : "active";
-        const restoredPlan: Plan = (sub?.planSlug as Plan) || (user.plan === "free" ? "growth" : user.plan);
+        const subPlan = sub?.planSlug && isPublicPlan(sub.planSlug) ? (sub.planSlug as Plan) : null;
+        const restoredPlan: Plan = subPlan ?? user.plan;
+        // Bind restoration to the actual subscription: it must belong to this
+        // user, carry a configured plan, and match the paid amount/currency.
+        // Bound to the user's own configured subscription (the signed invoice
+        // names that subscription id); amount equality is not required because
+        // renewal invoices can legitimately differ from the stored price
+        // (proration/price changes), while ownership + plan + currency bind.
+        const boundSub =
+          sub &&
+          sub.userId === userId &&
+          subPlan &&
+          ((sub.currency?.toUpperCase() ?? currency) === currency);
 
-        if (wasPastDue) {
+        if (wasPastDue && boundSub) {
           if (sub) {
             await tx
               .update(subscriptions)
@@ -933,8 +955,7 @@ async function dispatchWebhookHandler(
       event.type.endsWith(".succeeded") ||
       event.type.endsWith(".completed") ||
       event.type.endsWith(".paid") ||
-      parsed.data.status === "succeeded" ||
-      parsed.data.status === "accepted";
+      parsed.data.status === "succeeded";
 
     // Ask Bachs what really happened before any entitlement is granted. A
     // webhook body alone is not proof of payment.
@@ -962,22 +983,32 @@ async function dispatchWebhookHandler(
       }
     }
 
-    /** Rejects a payment that cannot be verified. Grants nothing. */
+    /**
+     * Rejects a payment that cannot be verified. Grants nothing.
+     * Fail closed whenever verification was attempted, or a stored checkout
+     * row exists (the designed checkout flow). The one exception: a top-up
+     * event with no checkout session at all (direct product payment) may
+     * proceed only when the signed body binds the exact pack amount/currency.
+     */
     async function blockUnverifiedPayment(
       tx: PlanTransaction,
-      checkoutRow: typeof checkoutSessions.$inferSelect | undefined
+      checkoutRow: typeof checkoutSessions.$inferSelect | undefined,
+      bodyMatchesExpectation = false
     ) {
-      if (!verification || verification.ok) return false;
+      if (verification?.ok) return false;
+      if (!verification && !checkoutRow && bodyMatchesExpectation) return false;
+      const reason = verification?.reason ?? "unverified";
+      const detail = verification?.detail ?? "No provider verification was produced for this payment.";
       if (checkoutRow) {
         await tx
           .update(checkoutSessions)
           .set({
             status: "requires_review",
-            providerStatus: verification.snapshot?.providerStatus ?? null,
-            paymentStatus: verification.snapshot?.paymentStatus ?? null,
+            providerStatus: verification?.snapshot?.providerStatus ?? null,
+            paymentStatus: verification?.snapshot?.paymentStatus ?? null,
             lastCheckedAt: new Date(),
-            failureCode: verification.reason,
-            failureMessage: verification.detail ?? null,
+            failureCode: reason,
+            failureMessage: detail,
           })
           .where(eq(checkoutSessions.id, checkoutRow.id));
         await recordPaymentHistory(tx, {
@@ -987,7 +1018,7 @@ async function dispatchWebhookHandler(
           fromState: checkoutRow.status,
           toState: "requires_review",
           source: "verification",
-          reason: `Verification failed: ${verification.reason}. ${verification.detail ?? ""}`.trim(),
+          reason: `Verification failed: ${reason}. ${detail}`.trim(),
           providerEventId: event.id,
           dedupeKey: `checkout:${checkoutRow.id}:review:${event.id}`,
         });
@@ -996,8 +1027,8 @@ async function dispatchWebhookHandler(
         eventId: event.id,
         checkoutId,
         paymentId,
-        reason: verification.reason,
-        detail: verification.detail,
+        reason,
+        detail,
       });
       return true;
     }
@@ -1050,8 +1081,7 @@ async function dispatchWebhookHandler(
         (event.type.endsWith(".succeeded") ||
           event.type.endsWith(".completed") ||
           event.type.endsWith(".paid") ||
-          parsed.data.status === "succeeded" ||
-          parsed.data.status === "accepted");
+          parsed.data.status === "succeeded");
 
       if (isRefund) {
         await tx
@@ -1075,18 +1105,36 @@ async function dispatchWebhookHandler(
             },
           });
 
-        // If full refund of a top-up pack, claw back unconsumed credits cleanly
+        // Refund of a top-up pack: full refunds claw back every unconsumed
+        // credit; partial refunds claw back the refunded share.
+        const isPartialRefund = parsed.data.status === "partially_refunded";
         const [topup] = await tx
           .select()
           .from(topupPurchases)
           .where(eq(topupPurchases.bachsPaymentId, paymentId))
           .limit(1);
-        if (topup && topup.status !== "refunded" && parsed.data.status !== "partially_refunded") {
-          const clawback = topup.creditsRemaining;
-          await tx
-            .update(topupPurchases)
-            .set({ status: "refunded", creditsRemaining: 0 })
-            .where(eq(topupPurchases.id, topup.id));
+        if (topup && topup.status !== "refunded") {
+          let clawback = 0;
+          if (!isPartialRefund) {
+            clawback = topup.creditsRemaining;
+            await tx
+              .update(topupPurchases)
+              .set({ status: "refunded", creditsRemaining: 0 })
+              .where(eq(topupPurchases.id, topup.id));
+          } else if (topup.amountCents > 0 && amountCents > 0) {
+            const fraction = Math.min(1, amountCents / topup.amountCents);
+            clawback = Math.min(
+              topup.creditsRemaining,
+              Math.ceil(topup.creditsGranted * fraction)
+            );
+            if (clawback > 0) {
+              const remaining = topup.creditsRemaining - clawback;
+              await tx
+                .update(topupPurchases)
+                .set({ creditsRemaining: remaining, status: remaining === 0 ? "depleted" : topup.status })
+                .where(eq(topupPurchases.id, topup.id));
+            }
+          }
           if (clawback > 0) {
             const [bal] = await tx.select().from(creditBalances).where(eq(creditBalances.userId, userId)).limit(1);
             const nextPurchased = Math.max(0, (bal?.purchasedCreditsRemaining ?? 0) - clawback);
@@ -1113,6 +1161,34 @@ async function dispatchWebhookHandler(
                 idempotencyKey: `topup-refund:${event.id}`,
               })
               .onConflictDoNothing();
+          }
+        }
+
+        // Full refund of a prepaid period ends the paid entitlement now.
+        if (!isPartialRefund) {
+          const [cur] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
+          if (cur && cur.bachsSubscriptionStatus === "prepaid" && cur.plan !== "free") {
+            await tx
+              .update(users)
+              .set({
+                plan: "free",
+                subscriptionState: "expired",
+                bachsCurrentPeriodEnd: eventDate,
+                planUpdatedAt: new Date(),
+              })
+              .where(eq(users.id, userId));
+            await pauseSchedulesAboveLimit(userId, PLAN_CATALOG.free.maxActiveSchedules, tx);
+            await syncCreditBalanceInTx(tx, userId, eventDate);
+            await tx.insert(subscriptionEntitlementHistory).values({
+              userId,
+              previousPlan: cur.plan,
+              newPlan: "free",
+              previousState: cur.subscriptionState,
+              newState: "expired",
+              source: "webhook",
+              reason: `Prepaid plan refunded (payment ${paymentId}); entitlement revoked.`,
+              metadata: { eventId: event.id, paymentId },
+            });
           }
         }
 
@@ -1341,6 +1417,7 @@ async function dispatchWebhookHandler(
         }
 
         await syncCreditBalanceInTx(tx, userId, eventDate);
+        await pauseSchedulesAboveLimit(userId, PLAN_CATALOG[planSlug].maxActiveSchedules, tx);
 
         await tx.insert(subscriptionEntitlementHistory).values({
           userId,
@@ -1372,8 +1449,30 @@ async function dispatchWebhookHandler(
       }
 
       if (isSucceeded && isTopup) {
-        if (await blockUnverifiedPayment(tx, cs)) {
+        if (await blockUnverifiedPayment(tx, cs, amountCents === TOPUP_PACK.priceCents && currency === "USD")) {
           return { status: "processed" as const, reason: "Payment failed verification; no credits granted.", postEffects };
+        }
+        // Single-use per checkout (mirror the prepaid guard): reconcile recovery
+        // and the genuine webhook can both arrive for one paid checkout, and
+        // their payment identifiers may differ. Grant only once per checkout.
+        if (cs && ["completed", "succeeded"].includes(cs.status)) {
+          return { status: "processed" as const, postEffects };
+        }
+        if (checkoutId) {
+          const [existingTopup] = await tx
+            .select({ id: topupPurchases.id })
+            .from(topupPurchases)
+            .where(eq(topupPurchases.bachsCheckoutId, checkoutId))
+            .limit(1);
+          if (existingTopup) return { status: "processed" as const, postEffects };
+        }
+        const [priorTx] = await tx
+          .select({ status: paymentTransactions.status })
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.bachsPaymentId, paymentId))
+          .limit(1);
+        if (priorTx && ["refunded", "partially_refunded", "disputed"].includes(priorTx.status)) {
+          return { status: "processed" as const, reason: "Payment was refunded; no credits granted.", postEffects };
         }
         const [txRow] = await tx
           .insert(paymentTransactions)
@@ -1509,6 +1608,7 @@ export async function reconcileUserSubscription(
     return { ok: true, changed: false, message: "No Bachs billing account linked." };
   }
 
+  const fetchStartedAt = new Date();
   let remoteSub;
   try {
     const bachs = getBachs();
@@ -1537,6 +1637,11 @@ export async function reconcileUserSubscription(
     await lockUserBilling(tx, userId);
     const [fresh] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!fresh) return { ok: false, changed: false, message: "User not found." };
+    // A webhook applied after our fetch started is newer than the snapshot:
+    // never resurrect state it already superseded (or poison its stale check).
+    if (fresh.bachsSubscriptionUpdatedAt && fresh.bachsSubscriptionUpdatedAt.getTime() > fetchStartedAt.getTime()) {
+      return { ok: true, changed: false, message: "A newer billing update was already applied." };
+    }
 
     const cancelAtPeriodEnd = remoteSub.cancel_at_period_end ?? false;
     const nextState = mapProviderStatusToState(remoteSub.status, cancelAtPeriodEnd);
@@ -1571,7 +1676,7 @@ export async function reconcileUserSubscription(
         bachsCancelAtPeriodEnd: cancelAtPeriodEnd,
         bachsCurrentPeriodStart: periodStart,
         bachsCurrentPeriodEnd: periodEnd,
-        bachsSubscriptionUpdatedAt: new Date(),
+        bachsSubscriptionUpdatedAt: fetchStartedAt,
         ...(nextState === "active" || nextState === "canceling"
           ? { pastDueSince: null, gracePeriodEndsAt: null }
           : {}),

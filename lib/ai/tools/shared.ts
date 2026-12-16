@@ -26,12 +26,14 @@ export type RunCost = {
   maxAiCalls?: number;
   maxInputTokens?: number;
   maxOutputTokens?: number;
+  maxHunterCredits?: number;
 };
 
 export function createRunCost(limits?: {
   maxAiCalls?: number;
   maxInputTokens?: number;
   maxOutputTokens?: number;
+  maxHunterCredits?: number;
 }): RunCost {
   return {
     kimiCalls: 0,
@@ -46,6 +48,7 @@ export function createRunCost(limits?: {
     maxAiCalls: limits?.maxAiCalls,
     maxInputTokens: limits?.maxInputTokens,
     maxOutputTokens: limits?.maxOutputTokens,
+    maxHunterCredits: limits?.maxHunterCredits,
   };
 }
 
@@ -78,6 +81,8 @@ export type ToolContext = {
   cache: Map<string, Promise<unknown>>;
   webSearches: number;
   maxWebSearches: number;
+  fetchPages: number;
+  maxFetchPages: number;
   evergreen?: boolean;
   /** Mutable per-run cost accumulator shared with the agent. */
   cost?: RunCost;
@@ -89,6 +94,8 @@ export function createToolContext(signal?: AbortSignal, maxWebSearches = 12, eve
     cache: new Map(),
     webSearches: 0,
     maxWebSearches,
+    fetchPages: 0,
+    maxFetchPages: 12,
     evergreen,
     cost,
   };
@@ -122,12 +129,26 @@ function sleep(ms: number, signal?: AbortSignal) {
   });
 }
 
+const MAX_THROTTLE_WAIT_MS = 60_000;
+
 /** Waits until `host` may be called again; requests to one host are spaced at least `minIntervalMs` apart. */
 export async function throttle(host: string, minIntervalMs: number, signal?: AbortSignal) {
   const now = Date.now();
   const at = Math.max(now, nextSlot.get(host) ?? 0);
+  if (at - now > MAX_THROTTLE_WAIT_MS) {
+    throw new Error(`Rate-limit queue for ${host} is full; skipping this call.`);
+  }
   nextSlot.set(host, at + minIntervalMs);
-  if (at > now) await sleep(at - now, signal);
+  if (at > now) {
+    try {
+      await sleep(at - now, signal);
+    } catch (err) {
+      // Roll back our reservation if it is still the tail slot, so aborted
+      // callers do not poison later same-process calls.
+      if (nextSlot.get(host) === at + minIntervalMs) nextSlot.set(host, at);
+      throw err;
+    }
+  }
 }
 
 /** Cached, fail-soft wrapper: errors are logged and turn into `fallback`. */

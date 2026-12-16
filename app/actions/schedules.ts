@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { isSuspendedUser } from "@/lib/auth";
 import { getDbUser } from "@/lib/businesses";
 import { createSchedule, deleteSchedule, runScheduledSearch, ScheduleError, toggleSchedule, updateSchedule } from "@/lib/jobs/scheduler";
 import { scheduleSchema } from "@/lib/schedule-schema";
@@ -23,6 +24,11 @@ export async function scheduleAction(payload: unknown) {
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check your schedule details." };
 
   const change = parsed.data;
+  // Creating/editing/running schedules spends the workspace owner's credits;
+  // a suspended actor may still disable/delete (remediation) but not spend.
+  if (isSuspendedUser(user) && (change.type === "create" || change.type === "edit" || change.type === "run")) {
+    return { error: "Your account is suspended. Contact support." };
+  }
   try {
     switch (change.type) {
       case "create":

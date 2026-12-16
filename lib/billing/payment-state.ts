@@ -129,7 +129,9 @@ export function mapCheckoutStatus(input: CheckoutStatusInput): PaymentState {
 export function mapProviderPaymentStatus(raw?: string | null): PaymentState | null {
   const status = (raw ?? "").trim().toLowerCase();
   if (!status) return null;
-  if (["succeeded", "success", "paid", "captured", "settled", "accepted"].includes(status)) return "succeeded";
+  if (["succeeded", "success", "paid", "captured", "settled"].includes(status)) return "succeeded";
+  // "accepted" means accepted for processing, not collected funds.
+  if (status === "accepted") return "pending";
   if (["failed", "declined", "rejected", "cancelled_refund", "error"].includes(status)) return "failed";
   if (["processing"].includes(status)) return "processing";
   if (["requires_action", "requires_customer_action", "action_required"].includes(status)) return "requires_action";

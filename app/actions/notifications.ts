@@ -17,6 +17,19 @@ import {
 import { isResendConfigured, syncDigestSchedule } from "@/lib/notification-settings";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
+const TEST_WEBHOOK_LIMIT = 10;
+const TEST_WEBHOOK_WINDOW_MS = 60_000;
+const testWebhookStamps = new Map<number, number[]>();
+
+function rateLimited(userId: number): boolean {
+  const now = Date.now();
+  const stamps = (testWebhookStamps.get(userId) ?? []).filter((t) => now - t < TEST_WEBHOOK_WINDOW_MS);
+  testWebhookStamps.set(userId, stamps);
+  if (stamps.length >= TEST_WEBHOOK_LIMIT) return true;
+  stamps.push(now);
+  return false;
+}
+
 const preferencesSchema = z.object({
   inAppEnabled: z.boolean(),
   emailEnabled: z.boolean(),
@@ -125,16 +138,29 @@ export async function notificationAction(payload: unknown) {
   } else if (parsed.data.type === "retry-email") {
     const prefs = await getNotificationPreferences(user.id);
     if (!prefs.emailEnabled) return { error: "Turn email notifications back on before retrying delivery." };
-    const [delivery] = await db.select({ id: notificationDeliveries.id }).from(notificationDeliveries)
+    const [delivery] = await db.select({ id: notificationDeliveries.id, attempts: notificationDeliveries.attempts }).from(notificationDeliveries)
       .where(and(eq(notificationDeliveries.notificationId, parsed.data.id), eq(notificationDeliveries.userId, user.id), eq(notificationDeliveries.status, "failed"))).limit(1);
     if (!delivery) return { error: "There is no failed email to retry for this alert." };
-    await db.update(notificationDeliveries).set({ status: "pending", attempts: 0, lockedAt: null, lastError: null, scheduledFor: new Date() })
-      .where(eq(notificationDeliveries.id, delivery.id));
+    if (rateLimited(user.id)) {
+      return { error: "Too many delivery retries. Please wait a moment and try again." };
+    }
+    // Atomic guarded reset: only a still-failed row moves back to pending, with
+    // the attempt counter just below the automatic cap (MAX_ATTEMPTS in
+    // lib/notifications.ts) so one manual retry grants one more claim instead
+    // of a fresh unlimited budget.
+    const [reset] = await db.update(notificationDeliveries)
+      .set({ status: "pending", attempts: 4, lockedAt: null, lastError: null, scheduledFor: new Date() })
+      .where(and(eq(notificationDeliveries.id, delivery.id), eq(notificationDeliveries.userId, user.id), eq(notificationDeliveries.status, "failed")))
+      .returning({ id: notificationDeliveries.id });
+    if (!reset) return { error: "This email delivery is no longer failed." };
     await deliverNotificationEmail(delivery.id);
   } else if (parsed.data.type === "test-webhook") {
     const ent = await resolveUserEntitlements(await getWorkspaceOwnerId(user.id));
     if (!ent.limits.features.webhooks || ent.paidFeaturesRestricted || ent.suspended) {
       return { error: "Slack, Discord, and webhook alerts require Growth or Agency." };
+    }
+    if (rateLimited(user.id)) {
+      return { error: "Too many test webhooks. Please wait a moment and try again." };
     }
     try {
       await dispatchWebhook(parsed.data.url, parsed.data.format, {

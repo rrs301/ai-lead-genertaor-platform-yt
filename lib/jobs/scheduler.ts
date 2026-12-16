@@ -271,6 +271,8 @@ export async function discardOwnedBusiness(userId: number, businessId: string) {
     const [owned] = await tx.select({ id: businesses.id }).from(businesses)
       .where(and(eq(businesses.id, businessId), eq(businesses.userId, userId)));
     if (!owned) return;
+    const active = await getActiveRun(businessId, tx);
+    if (active) throw new ScheduleError("Stop the active lead search before deleting this business.");
     const schedules = await tx.select().from(leadSchedules)
       .where(and(eq(leadSchedules.businessId, businessId), eq(leadSchedules.userId, userId)));
     for (const schedule of schedules) await removeSchedule(tx, undos, schedule);
@@ -341,10 +343,16 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
   )[0]?.userId;
   if (!userId) return { status: "ignored" } as const;
 
+  let remoteToPurge: string | null = null;
   const outcome = await scheduleChange(userId, async (tx, undos) => {
     const owned = await ownedSchedule(tx, userId, id);
     if (manuallyRequested) await requireSchedulesEnabled(tx, userId, owned?.schedule.frequency);
-    if (!owned || (!owned.schedule.enabled && !manuallyRequested)) return { status: "ignored" } as const;
+    if (!owned || (!owned.schedule.enabled && !manuallyRequested)) {
+      // Locally revoked but possibly still registered remotely: purge the
+      // CloudHike copy best-effort after the transaction (below).
+      if (owned?.schedule.cloudhikeScheduleId) remoteToPurge = owned.schedule.cloudhikeScheduleId;
+      return { status: "ignored" } as const;
+    }
     const { schedule, businessStatus } = owned;
     const now = new Date();
     if (!manuallyRequested && !(await recordDelivery(tx, id, request.deliveryId, now))) return { status: "ignored" } as const;
@@ -371,6 +379,17 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
       await setEnabled(tx, undos, schedule, false);
       return result;
     }
+    // Defence in depth against excess enabled schedules after a downgrade
+    // (e.g. prepaid branch): only the oldest maxActiveSchedules may fire.
+    const enabledSchedules = await tx.select({ id: leadSchedules.id }).from(leadSchedules)
+      .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)))
+      .orderBy(leadSchedules.createdAt);
+    const enabledIndex = enabledSchedules.findIndex((s) => s.id === id);
+    if (enabledIndex >= ent.limits.maxActiveSchedules) {
+      const result = await record("failed", `Paused: ${PLANS[ent.effectivePlan].name} allows up to ${ent.limits.maxActiveSchedules} active schedule${ent.limits.maxActiveSchedules === 1 ? "" : "s"}.`);
+      await setEnabled(tx, undos, schedule, false);
+      return result;
+    }
     if (businessStatus !== "ready") return record("failed", "This business is unavailable.");
     const active = await getActiveRun(schedule.businessId, tx);
     if (active) return record("skipped_active", "A search is already running for this business.", active.id);
@@ -391,6 +410,10 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
     if (result.kind !== "created") return record("failed", "This schedule is unavailable.");
     return record("started", useQuickFallback ? fallbackNotice : null, result.runId);
   });
+
+  if (remoteToPurge) {
+    await cloudSchedule("DELETE", remoteToPurge).catch(() => {});
+  }
 
   if (outcome.status === "started" && outcome.runId) {
     try {

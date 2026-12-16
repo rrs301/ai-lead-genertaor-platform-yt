@@ -23,6 +23,25 @@ import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 type LeadWithBusiness = { lead: Lead; business: Business };
 
+/** Neutralize spreadsheet-formula leading characters in USER_ENTERED cells. */
+function sheetCell(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
+function escapeSlackMrkdwn(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function safeHttpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function appBaseUrl() {
   return (
     process.env.APP_URL ||
@@ -176,7 +195,7 @@ async function syncToGoogleSheets(
     spreadsheet_id: spreadsheetId,
     range: `${sheetName}!A1`,
     valueInputOption: "USER_ENTERED",
-    values: [row],
+    values: [row.map((cell) => sheetCell(String(cell)))],
   });
 
   await db.insert(outreachActivities).values({
@@ -289,12 +308,16 @@ async function syncToSlack(
 
   const displayName = leadDisplayName(lead);
   const inboxUrl = `${appBaseUrl()}/inbox?lead=${lead.id}`;
+  const esc = escapeSlackMrkdwn;
+  const safePostUrl = safeHttpUrl(lead.postUrl);
   const lines = [
-    `*High-intent lead for ${business.name}:* ${displayName}${lead.company ? ` (${lead.company})` : ""}`,
-    `• *Score:* ${lead.score}/100 (Intent ${lead.intentScore} · Fit ${lead.fitScore}) · *Platform:* ${lead.platform}`,
-    lead.email ? `• *Email:* ${lead.email}` : null,
-    lead.reason ? `• *Why:* ${lead.reason}` : null,
-    `• <${inboxUrl}|Open in Flowmuse> · <${lead.postUrl}|View source post>`,
+    `*High-intent lead for ${esc(business.name)}:* ${esc(displayName)}${lead.company ? ` (${esc(lead.company)})` : ""}`,
+    `• *Score:* ${lead.score}/100 (Intent ${lead.intentScore} · Fit ${lead.fitScore}) · *Platform:* ${esc(lead.platform)}`,
+    lead.email ? `• *Email:* ${esc(lead.email)}` : null,
+    lead.reason ? `• *Why:* ${esc(lead.reason)}` : null,
+    safePostUrl
+      ? `• <${inboxUrl}|Open in Flowmuse> · <${safePostUrl}|View source post>`
+      : `• <${inboxUrl}|Open in Flowmuse>`,
   ]
     .filter(Boolean)
     .join("\n");

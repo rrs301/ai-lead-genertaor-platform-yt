@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, ilike, sql } from "drizzle-orm";
 import { PageHeader, PageShell, Section } from "@/components/app/page-placeholder";
 import { AdminBillingDashboard } from "@/components/app/admin/admin-billing-dashboard";
 import {
@@ -20,7 +20,8 @@ import { isAdminUser } from "@/lib/entitlements";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminBillingPage() {
+export default async function AdminBillingPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const customerQuery = ((await searchParams).q ?? "").trim().slice(0, 120);
   const user = await getDbUser();
   if (!user) redirect("/sign-in");
 
@@ -61,6 +62,7 @@ export default async function AdminBillingPage() {
       })
       .from(users)
       .leftJoin(creditBalances, eq(creditBalances.userId, users.id))
+      .where(customerQuery ? ilike(users.email, `%${customerQuery}%`) : undefined)
       .orderBy(desc(users.createdAt))
       .limit(100),
     db
@@ -106,6 +108,23 @@ export default async function AdminBillingPage() {
           Customer billing view
         </Link>
       </PageHeader>
+
+      <form method="get" className="flex items-center gap-2">
+        <input
+          name="q"
+          defaultValue={customerQuery}
+          placeholder="Search customers by email"
+          className="h-9 rounded-md border bg-background px-3 text-sm"
+        />
+        <button type="submit" className="h-9 rounded-md border px-3 text-sm">
+          Search
+        </button>
+        {customerQuery ? (
+          <Link href="/admin/billing" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+            Clear
+          </Link>
+        ) : null}
+      </form>
 
       <AdminBillingDashboard
         analytics={analytics}

@@ -16,6 +16,12 @@ import { syncLeadToProvider, testIntegrationProvider } from "@/lib/integrations/
 import { createFlowmuseSpreadsheet, parseSpreadsheetId } from "@/lib/integrations/targets";
 import { uuidRe } from "@/lib/leads";
 
+async function providerAccessError(userId: number, provider: string) {
+  const ent = await resolveUserEntitlements(await getWorkspaceOwnerId(userId));
+  const access = canUseIntegrationProvider(ent, provider as never);
+  return access.allowed ? null : access.reason || "Upgrade your plan to use this integration.";
+}
+
 const configSchema = z.object({
   provider: z.string(),
   autoSync: z.boolean(),
@@ -89,6 +95,8 @@ export async function saveIntegrationConfigAction(payload: unknown) {
 export async function createGoogleSheetAction(title?: string) {
   const user = await getDbUser();
   if (!user) return { error: "Please sign in again." };
+  const accessError = await providerAccessError(user.id, "googlesheets");
+  if (accessError) return { error: accessError };
 
   const existing = await getUserIntegration(user.id, "googlesheets");
   if (!existing || existing.status !== "connected") {
@@ -132,6 +140,8 @@ export async function testIntegrationAction(provider: string) {
   const user = await getDbUser();
   if (!user) return { error: "Please sign in again." };
   if (!isIntegrationProvider(provider)) return { error: "Unknown integration provider." };
+  const accessError = await providerAccessError(user.id, provider);
+  if (accessError) return { error: accessError };
 
   try {
     const result = await testIntegrationProvider(user.id, provider);
@@ -178,6 +188,8 @@ export async function saveLeadToGmailDraftAction(payload: unknown) {
   if (!parsed.success || !uuidRe.test(parsed.data.leadId)) {
     return { error: "Provide a subject and body before saving to Gmail." };
   }
+  const accessError = await providerAccessError(user.id, "gmail");
+  if (accessError) return { error: accessError };
 
   try {
     const result = await syncLeadToProvider(user.id, parsed.data.leadId, "gmail", {

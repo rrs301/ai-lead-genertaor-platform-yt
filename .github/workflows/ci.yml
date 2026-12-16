@@ -29,9 +29,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -46,20 +46,6 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: flowmuse
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
@@ -70,14 +56,42 @@ jobs:
       # jobs.example.com and fail). jobs-config tests set their own env vars.
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
       - name: Install dependencies
         run: npm ci
+      # Started manually instead of `services:` because Docker Hub anonymous
+      # pulls get 429 rate-limited on shared runner IPs; the runner's built-in
+      # retry only waits seconds. Falls back to AWS ECR Public's mirror of
+      # Docker Official Images, which has separate limits.
+      - name: Start Postgres (pull with backoff + registry fallback)
+        run: |
+          pull_postgres() {
+            docker pull postgres:16 && return 0
+            echo "::warning::docker.io pull failed; trying ECR Public mirror"
+            docker pull public.ecr.aws/docker/library/postgres:16 \
+              && docker tag public.ecr.aws/docker/library/postgres:16 postgres:16 \
+              && return 0
+            return 1
+          }
+          for i in $(seq 1 10); do
+            if pull_postgres; then break; fi
+            echo "::warning::postgres:16 pull attempt $i failed; retrying in 15s"
+            sleep 15
+          done
+          docker image inspect postgres:16 > /dev/null
+          docker run -d --name postgres-test \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=flowmuse \
+            -p 5432:5432 postgres:16
+          for i in $(seq 1 30); do
+            if docker exec postgres-test pg_isready -U postgres > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec postgres-test pg_isready -U postgres
       - name: Apply migrations
         run: npm run db:migrate
       - name: Billing, workspace and job tests
@@ -89,9 +103,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -100,18 +114,20 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          # Dummy values only: the production values are set in Vercel.
+          # Real secrets only on trusted push-to-main / manual runs. Pull-request
+          # runs execute PR-controlled build code, so they must never see
+          # production secrets in the environment (dummy placeholders instead).
           NODE_ENV: production
-          DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgres://build:build@localhost:5432/build' }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL || 'postgres://build:build@localhost:5432/build' }}
-          NEON_AUTH_BASE_URL: ${{ secrets.NEON_AUTH_BASE_URL || 'https://example.com/auth' }}
-          NEON_AUTH_COOKIE_SECRET: ${{ secrets.NEON_AUTH_COOKIE_SECRET || 'build-secret-placeholder-32-chars-min' }}
-          REQUESTY_API_KEY: ${{ secrets.REQUESTY_API_KEY || 'build-placeholder' }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY || 're_build_placeholder' }}
-          RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL || 'Flowmuse <build@example.com>' }}
-          NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL || 'https://flowmuse.app' }}
-          NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL || 'https://flowmuse.app' }}
-          APP_URL: ${{ secrets.APP_URL || 'https://flowmuse.app' }}
+          DATABASE_URL: ${{ github.event_name != 'pull_request' && secrets.DATABASE_URL || 'postgres://build:build@localhost:5432/build' }}
+          DIRECT_URL: ${{ github.event_name != 'pull_request' && secrets.DIRECT_URL || 'postgres://build:build@localhost:5432/build' }}
+          NEON_AUTH_BASE_URL: ${{ github.event_name != 'pull_request' && secrets.NEON_AUTH_BASE_URL || 'https://example.com/auth' }}
+          NEON_AUTH_COOKIE_SECRET: ${{ github.event_name != 'pull_request' && secrets.NEON_AUTH_COOKIE_SECRET || 'build-secret-placeholder-32-chars-min' }}
+          REQUESTY_API_KEY: ${{ github.event_name != 'pull_request' && secrets.REQUESTY_API_KEY || 'build-placeholder' }}
+          RESEND_API_KEY: ${{ github.event_name != 'pull_request' && secrets.RESEND_API_KEY || 're_build_placeholder' }}
+          RESEND_FROM_EMAIL: ${{ github.event_name != 'pull_request' && secrets.RESEND_FROM_EMAIL || 'Flowmuse <build@example.com>' }}
+          NEXT_PUBLIC_APP_URL: ${{ github.event_name != 'pull_request' && secrets.NEXT_PUBLIC_APP_URL || 'https://flowmuse.app' }}
+          NEXT_PUBLIC_SITE_URL: ${{ github.event_name != 'pull_request' && secrets.NEXT_PUBLIC_SITE_URL || 'https://flowmuse.app' }}
+          APP_URL: ${{ github.event_name != 'pull_request' && secrets.APP_URL || 'https://flowmuse.app' }}
 
   smoke:
     name: smoke
@@ -146,10 +162,10 @@ jobs:
           h = json.load(open("/tmp/health.json"))
           print(json.dumps(h, indent=2))
           checks = h.get("checks", {})
-          hard = ["database", "jobs", "ai"]
-          soft = ["payments", "paymentsProducts", "auth", "email", "monitoring"]
-          # TODO tighten `soft` once BACHS_WEBHOOK_SECRET is set in production:
-          # paymentsProducts stays red until then and must not block deploys.
+          hard = ["database", "jobs", "ai", "paymentsProducts"]
+          soft = ["payments", "auth", "email", "monitoring"]
+          # paymentsProducts became a hard assert once BACHS_WEBHOOK_SECRET and
+          # every product ID were set in production (SOLO-RUNBOOK known item).
           for name in hard:
             assert checks.get(name, {}).get("ok") is True, f"critical check failed: {name} -> {checks.get(name)}"
           for name in soft:

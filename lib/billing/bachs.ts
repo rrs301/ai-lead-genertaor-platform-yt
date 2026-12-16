@@ -150,27 +150,30 @@ export function isSameOriginRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return false;
   try {
-    const requestOrigin = new URL(origin).origin;
+    const requestUrl = new URL(origin);
+    const requestOrigin = requestUrl.origin;
+    // Only server-configured origins are trusted. Request-derived values
+    // (request.url, Host, X-Forwarded-*) are attacker-preservable at some
+    // edges and would make this check tautological.
     const allowedOrigins = new Set<string>();
     for (const candidate of [
       process.env.APP_URL,
       process.env.NEXT_PUBLIC_APP_URL,
       process.env.NEXT_PUBLIC_SITE_URL,
-      request.url,
+      process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+      process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : undefined,
     ]) {
       if (!candidate) continue;
       try {
         allowedOrigins.add(new URL(candidate).origin);
       } catch {}
     }
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
-    if (forwardedHost) {
-      try {
-        allowedOrigins.add(new URL(`${forwardedProto}://${forwardedHost}`).origin);
-      } catch {}
-    }
-    return allowedOrigins.has(requestOrigin);
+    if (allowedOrigins.has(requestOrigin)) return true;
+    // Local development convenience (never in production).
+    return (
+      process.env.NODE_ENV !== "production" &&
+      (requestUrl.hostname === "localhost" || requestUrl.hostname === "127.0.0.1")
+    );
   } catch {
     return false;
   }
