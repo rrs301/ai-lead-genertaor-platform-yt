@@ -6,6 +6,7 @@ import { ExternalLink, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BillingInterval } from "@/lib/plans-config";
 import type { PaidPlanSlug } from "@/lib/billing/bachs";
+import { cn } from "@/lib/utils";
 
 export function BachsBillingActions({
   plan = "growth",
@@ -14,6 +15,7 @@ export function BachsBillingActions({
   showCheckout,
   showPortal,
   highlight = false,
+  fullWidth = false,
 }: {
   plan?: PaidPlanSlug;
   cadence?: BillingInterval;
@@ -21,6 +23,7 @@ export function BachsBillingActions({
   showCheckout: boolean;
   showPortal: boolean;
   highlight?: boolean;
+  fullWidth?: boolean;
 }) {
   const [pending, setPending] = useState<"checkout" | "portal" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,12 +69,12 @@ export function BachsBillingActions({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div className={fullWidth ? "flex" : "flex flex-wrap gap-2"}>
         {showCheckout && (
           <Button
             disabled={pending !== null}
             onClick={startCheckout}
-            className={highlight ? "bg-[#A3E635] text-black hover:bg-[#84CC16]" : undefined}
+            className={cn(highlight && "bg-primary text-primary-foreground hover:bg-primary/80", fullWidth && "w-full")}
           >
             <Sparkles className="size-3.5" />
             {pending === "checkout" ? "Opening checkout…" : checkoutLabel ?? `Subscribe (${cadence})`}

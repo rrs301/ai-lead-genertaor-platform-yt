@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/app/page-placeholder";
 import { BillingConsole } from "@/components/app/billing/billing-console";
-import { listUserApiKeys } from "@/lib/api-keys";
 import {
   getAuthoritativePlanPrice,
   getAuthoritativeTopupPrice,
@@ -37,7 +36,6 @@ export default async function BillingPage({
     usage,
     trialEligible,
     history,
-    keys,
     topupPrice,
     starterM,
     starterY,
@@ -51,7 +49,6 @@ export default async function BillingPage({
     getUsage(user.id),
     isTrialEligible(user.id),
     getUserBillingHistory(user.id),
-    listUserApiKeys(user.id),
     getAuthoritativeTopupPrice(),
     getAuthoritativePlanPrice("starter", "monthly"),
     getAuthoritativePlanPrice("starter", "yearly"),
@@ -156,14 +153,6 @@ export default async function BillingPage({
           balanceAfter: l.balanceAfter,
           reason: l.reason,
           createdAt: l.createdAt.toISOString(),
-        }))}
-        apiKeys={keys.map((k) => ({
-          id: k.id,
-          name: k.name,
-          keyPrefix: k.keyPrefix,
-          lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
-          revokedAt: k.revokedAt?.toISOString() ?? null,
-          createdAt: k.createdAt.toISOString(),
         }))}
         checkoutBanner={checkoutBanner}
         checkoutId={checkoutId}

@@ -7,6 +7,7 @@ import { deleteBusinessAction, updateBusinessAction } from "@/app/actions/busine
 import type { BusinessDetails } from "@/lib/analyze-business";
 import { splitPreferenceText, targetSignalOptions, targetSourceOptions } from "@/lib/targeting";
 import { Button } from "@/components/ui/button";
+import { SettingsCard } from "@/components/app/settings-card";
 import {
   Dialog,
   DialogContent,
@@ -93,27 +94,20 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
 
   const chip = (active: boolean) =>
     cn(
-      "rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+      "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
       active
-        ? "border-primary bg-primary text-primary-foreground"
-        : "border-border bg-background text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+        ? "border-primary/50 bg-primary/10 text-foreground ring-1 ring-primary/25"
+        : "border-border bg-background text-muted-foreground hover:border-border-strong hover:bg-surface-raised hover:text-foreground"
     );
 
   return (
-    <form onSubmit={save} className="space-y-6">
-      <section className="overflow-hidden rounded-2xl border bg-card shadow-sm shadow-black/[0.03]">
-        <header className="flex items-start gap-3.5 px-5 py-4 sm:px-6">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl border bg-secondary/70 text-muted-foreground">
-            <Building2 className="size-4" />
-          </span>
-          <div>
-            <h2 className="text-sm font-semibold">Business profile</h2>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Core positioning used when planning queries and writing outreach drafts.
-            </p>
-          </div>
-        </header>
-        <div className="grid gap-4 border-t px-5 py-5 sm:grid-cols-2 sm:px-6">
+    <form onSubmit={save} className="space-y-4">
+      <SettingsCard
+        icon={Building2}
+        title="Business profile"
+        description="Core positioning used when planning queries and writing outreach drafts."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="edit-business-name">Business name</Label>
             <Input
@@ -170,21 +164,14 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
             />
           </div>
         </div>
-      </section>
+      </SettingsCard>
 
-      <section className="overflow-hidden rounded-2xl border bg-card shadow-sm shadow-black/[0.03]">
-        <header className="flex items-start gap-3.5 px-5 py-4 sm:px-6">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl border bg-secondary/70 text-muted-foreground">
-            <Target className="size-4" />
-          </span>
-          <div>
-            <h2 className="text-sm font-semibold">Targeting &amp; signal filters</h2>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Strict rules applied during query planning and AI lead qualification.
-            </p>
-          </div>
-        </header>
-        <div className="space-y-6 border-t px-5 py-5 sm:px-6">
+      <SettingsCard
+        icon={Target}
+        title="Targeting & signal filters"
+        description="Strict rules applied during query planning and AI lead qualification."
+        bodyClassName="space-y-6"
+      >
           <div className="grid gap-2.5">
             <Label>Customer type</Label>
             <div className="grid grid-cols-3 gap-2">
@@ -201,13 +188,16 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
                   aria-pressed={preferences.customerType === option.id}
                   onClick={() => setPreferences((p) => ({ ...p, customerType: option.id }))}
                   className={cn(
-                    "rounded-lg border p-3 text-left transition-colors",
+                    "rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                     preferences.customerType === option.id
-                      ? "border-primary/50 bg-primary/5 shadow-sm"
-                      : "bg-background hover:bg-muted/40"
+                      ? "border-primary/50 bg-primary/[0.07] ring-1 ring-primary/25"
+                      : "border-border bg-background hover:border-border-strong hover:bg-surface-raised/60"
                   )}
                 >
-                  <span className="block text-sm font-medium">{option.title}</span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{option.title}</span>
+                    {preferences.customerType === option.id && <Check className="size-3.5 text-primary" />}
+                  </span>
                   <span className="mt-1 block text-[11px] text-muted-foreground">{option.sub}</span>
                 </button>
               ))}
@@ -225,7 +215,7 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
                   onClick={() => toggle("buyerRoles", role)}
                   className={chip(preferences.buyerRoles.includes(role))}
                 >
-                  {preferences.buyerRoles.includes(role) && <Check className="mr-1 inline size-3" />}
+                  {preferences.buyerRoles.includes(role) && <Check aria-hidden="true" className="size-3.5 text-primary" />}
                   {role}
                 </button>
               ))}
@@ -255,7 +245,7 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
                   onClick={() => toggle("companySizes", size)}
                   className={chip(preferences.companySizes.includes(size))}
                 >
-                  {preferences.companySizes.includes(size) && <Check className="mr-1 inline size-3" />}
+                  {preferences.companySizes.includes(size) && <Check aria-hidden="true" className="size-3.5 text-primary" />}
                   {size}
                 </button>
               ))}
@@ -293,8 +283,10 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
                   aria-pressed={preferences.signals.includes(option.id)}
                   onClick={() => toggle("signals", option.id)}
                   className={cn(
-                    "flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors",
-                    preferences.signals.includes(option.id) ? "border-primary/40 bg-primary/[0.04]" : "bg-background hover:bg-muted/40"
+                    "flex items-start gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                    preferences.signals.includes(option.id)
+                      ? "border-primary/50 bg-primary/[0.07] ring-1 ring-primary/25"
+                      : "border-border bg-background hover:border-border-strong hover:bg-surface-raised/60"
                   )}
                 >
                   <span
@@ -326,8 +318,10 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
                   aria-pressed={preferences.sources.includes(option.id)}
                   onClick={() => toggle("sources", option.id)}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                    preferences.sources.includes(option.id) ? "border-primary/40 bg-primary/[0.04]" : "bg-background hover:bg-muted/40"
+                    "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                    preferences.sources.includes(option.id)
+                      ? "border-primary/50 bg-primary/[0.07] ring-1 ring-primary/25"
+                      : "border-border bg-background hover:border-border-strong hover:bg-surface-raised/60"
                   )}
                 >
                   <span
@@ -358,8 +352,7 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
               placeholder="job seekers, internships, free templates"
             />
           </div>
-        </div>
-      </section>
+      </SettingsCard>
 
       {message?.error && (
         <p role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">
@@ -367,13 +360,19 @@ export function BusinessSettingsForm({ business }: { business: BusinessDetails }
         </p>
       )}
       {message?.success && (
-        <p role="status" className="rounded-xl border border-emerald-600/20 bg-emerald-600/[0.05] px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <p role="status" className="rounded-xl border border-primary/25 bg-primary/[0.06] px-4 py-3 text-sm text-foreground">
           {message.success}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)} disabled={pending} className="gap-2">
+      <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.65)] backdrop-blur">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setConfirmDelete(true)}
+          disabled={pending}
+          className="gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        >
           <Trash2 className="size-4" />
           Delete business
         </Button>

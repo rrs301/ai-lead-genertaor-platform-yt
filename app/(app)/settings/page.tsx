@@ -319,8 +319,8 @@ export default async function AccountSettingsPage({
         </div>
 
         <aside className="space-y-3.5 lg:sticky lg:top-6">
-          <section className="overflow-hidden rounded-xl border border-border bg-card">
-            <header className="flex items-center justify-between gap-3 px-4 py-3">
+          <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <header className="flex items-center justify-between gap-3 px-5 py-4">
               <h2 className="text-[13px] font-semibold tracking-[-0.01em]">Account overview</h2>
               <Badge
                 variant={usage.plan !== "free" ? "default" : "secondary"}
@@ -330,7 +330,7 @@ export default async function AccountSettingsPage({
               </Badge>
             </header>
 
-            <div className="border-t border-border px-4 py-3.5">
+            <div className="border-t border-border px-5 py-4">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-[10.5px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                   Search credits
@@ -379,7 +379,7 @@ export default async function AccountSettingsPage({
               </dl>
             </div>
 
-            <div className="space-y-2.5 border-t border-border px-4 py-3.5">
+            <div className="space-y-2.5 border-t border-border px-5 py-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[10.5px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                   Billing

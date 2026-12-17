@@ -17,7 +17,7 @@ import {
   type LeadQuery,
   type LeadRun,
 } from "@/db";
-import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
+import { isK3, kimiChat, kimiConfig } from "@/lib/ai/kimi";
 import { kimiJson } from "@/lib/ai/json";
 import {
   SEARCH_TOOLS,
@@ -35,7 +35,6 @@ import {
   HOT_SCORE,
   MAX_LEAD_AGE_DAYS,
   MIN_INTENT,
-  RUN_BUDGET_MS,
   recencyRule,
   today,
   businessBrief,
@@ -705,7 +704,7 @@ Search ONLY the selected sources listed in the business brief. If a selected sou
         max_tokens: 4_000,
       };
       if (isK3(model)) params.reasoning_effort = reasoningEffort;
-      const res = await kimi().chat.completions.create(params, { signal });
+      const res = await kimiChat(params, { signal });
       recordAiUsage(cost, model, res.usage);
       const message = res.choices[0]?.message;
       if (!message) break;

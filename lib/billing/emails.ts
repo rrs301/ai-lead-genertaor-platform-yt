@@ -65,7 +65,7 @@ export function renderBillingEmail(event: BillingEmailEvent): {
         eyebrow: "FLOWMUSE · GROWTH TRIAL",
         subject: "Your 7-day Growth trial is active",
         title: "Your 7-day Growth trial has started",
-        body: `You now have ${event.credits} trial credits and access to Growth features (${DEEP_SEARCH_ENABLED ? "Deep search, " : ""}schedules, CRM sync, Slack, webhooks, and API access) through ${dateFmt.format(event.expiresAt)}. No card was required and you will not be charged automatically when the trial ends.`,
+        body: `You now have ${event.credits} trial credits and access to Growth features (${DEEP_SEARCH_ENABLED ? "Deep search, " : ""}schedules, CRM sync and connected apps) through ${dateFmt.format(event.expiresAt)}. No card was required and you will not be charged automatically when the trial ends.`,
         ctaLabel: "Start searching",
         ctaPath: "/leads",
         footnote: "No automatic paid conversion. Your data stays safe when the trial ends.",

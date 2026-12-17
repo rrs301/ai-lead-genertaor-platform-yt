@@ -175,7 +175,7 @@ export function CheckoutStatus({
 
   const tone =
     status === "succeeded"
-      ? "border-[#A3E635]/40 bg-[#A3E635]/10"
+      ? "border-primary/30 bg-primary/[0.07]"
       : status === "failed" || isReview
         ? "border-destructive/40 bg-destructive/5"
         : "border-border bg-card";
@@ -204,7 +204,7 @@ export function CheckoutStatus({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           {status === "succeeded" ? (
-            <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-brand-ink dark:text-[#A3E635]" />
+            <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-primary" />
           ) : status === "failed" || isReview ? (
             <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" />
           ) : isOpen ? (

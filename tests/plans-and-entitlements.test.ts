@@ -48,8 +48,8 @@ describe("FlowMuse Pricing & Plan Configuration", () => {
     assert.equal(PLAN_CATALOG.growth.maxSeats, 3);
     assert.equal(PLAN_CATALOG.growth.maxActiveSchedules, 5);
     assert.equal(PLAN_CATALOG.growth.features.crmSync, true);
-    assert.equal(PLAN_CATALOG.growth.features.apiAccess, true);
-    assert.equal(PLAN_CATALOG.growth.features.webhooks, true);
+    assert.equal(PLAN_CATALOG.growth.features.apiAccess, false);
+    assert.equal(PLAN_CATALOG.growth.features.webhooks, false);
     assert.equal(PLAN_CATALOG.growth.features.slack, true);
     assert.equal(PLAN_CATALOG.growth.features.whiteLabelExports, false);
 

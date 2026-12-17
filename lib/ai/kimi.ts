@@ -1,5 +1,8 @@
 import "server-only";
 import OpenAI from "openai";
+import { randomUUID } from "node:crypto";
+import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
+import { withResilience } from "@/lib/resilience";
 /**
  * Model requests go through Requesty using its OpenAI-compatible API. Server-only: the key never reaches the browser.
  *
@@ -33,6 +36,40 @@ export function kimi() {
     client = new OpenAI({ apiKey, baseURL, timeout: 120_000, maxRetries: 2 });
   }
   return client;
+}
+
+/**
+ * One non-streaming chat completion behind the "ai" circuit breaker.
+ * The OpenAI client already retries transient HTTP failures (maxRetries: 2)
+ * with its own backoff, so this layer adds two things:
+ *
+ *  - fail-fast: once the gateway has failed repeatedly, later calls throw
+ *    CircuitOpenError immediately instead of each one burning minutes of the
+ *    run budget;
+ *  - a 150s watchdog over the whole call: the SDK's per-attempt timeout (120s)
+ *    × 3 attempts could otherwise stack to ~6 minutes; the watchdog signal cuts
+ *    any attempt still running at the deadline.
+ *
+ * Each call also carries a fresh Idempotency-Key: the SDK reuses it across its
+ * internal retries, so a request that reached the gateway but whose response
+ * was lost is deduplicated instead of double-charged (harmless if the gateway
+ * ignores the header).
+ */
+export function kimiChat(
+  params: ChatCompletionCreateParamsNonStreaming,
+  options: { signal?: AbortSignal } = {}
+): Promise<ChatCompletion> {
+  const idempotencyKey = randomUUID();
+  return withResilience(
+    "ai",
+    (attemptSignal) => kimi().chat.completions.create(params, { ...options, signal: attemptSignal, idempotencyKey }),
+    {
+      retries: 0,
+      signal: options.signal,
+      totalBudgetMs: 150_000,
+      label: "kimi",
+    }
+  );
 }
 
 /** True for the K3 family, which rejects custom temperature/top_p and uses `reasoning_effort`. */
