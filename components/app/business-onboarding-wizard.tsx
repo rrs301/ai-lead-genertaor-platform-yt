@@ -1,41 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
-  ArrowRight,
-  Briefcase,
   Building2,
   Check,
-  CircleDollarSign,
+  ChevronDown,
   ExternalLink,
-  Factory,
   FileText,
   Globe,
-  Hash,
   Info,
   Plus,
-  Share2,
+  RefreshCw,
   Sparkles,
-  Swords,
-  Target,
   TriangleAlert,
-  UserCheck,
+  UserRound,
   Users,
-  type LucideIcon,
+  X,
 } from "lucide-react";
-import { PlatformIcon } from "@/components/app/brand";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
+import { Logo, PlatformIcon } from "@/components/app/brand";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import { discardBusinessAction, selectBusinessAction } from "@/app/actions/business";
 import { analyzeBusiness, analyzeSteps, type BusinessDetails, type BusinessInput } from "@/lib/analyze-business";
+import { normalizeWebsite } from "@/lib/business-schema";
 import type { Platform } from "@/lib/social-platforms";
 import {
   DEFAULT_TARGETING_PREFERENCES,
@@ -45,15 +43,40 @@ import {
   type TargetingPreferences,
 } from "@/lib/targeting";
 import { cn } from "@/lib/utils";
+import { LiveBriefPanel, type ScanStatus } from "@/components/app/onboarding/live-brief";
+import {
+  QuestionHeading,
+  SelectionMark,
+  StepFooter,
+  TagInput,
+  footerClass,
+  primaryButtonClass,
+  quietButtonClass,
+} from "@/components/app/onboarding/controls";
+import { QUESTION_IDS, type QuestionId, type WizardStage } from "@/components/app/onboarding/types";
 
-type WizardStep = 0 | 1 | 2 | 3 | 4;
-
-const STEP_LABELS = [
-  { id: "offer", eyebrow: "Identity", title: "Your business" },
-  { id: "audience", eyebrow: "Audience", title: "Target buyers" },
-  { id: "signals", eyebrow: "Coverage", title: "Signals & channels" },
-  { id: "research", eyebrow: "AI Research", title: "Analyzing site" },
-  { id: "launch", eyebrow: "Review", title: "Launch workspace" },
+const CUSTOMER_TYPE_OPTIONS = [
+  {
+    id: "B2B",
+    title: "Businesses",
+    tag: "B2B",
+    description: "Teams and companies buy from you.",
+    icon: Building2,
+  },
+  {
+    id: "B2C",
+    title: "Consumers",
+    tag: "B2C",
+    description: "Individual people buy from you.",
+    icon: UserRound,
+  },
+  {
+    id: "both",
+    title: "Both",
+    tag: "B2B and B2C",
+    description: "Companies and individuals both buy.",
+    icon: Users,
+  },
 ] as const;
 
 const STANDARD_ROLES = [
@@ -64,11 +87,48 @@ const STANDARD_ROLES = [
   "Operations",
   "Customer success",
 ];
-const COMPANY_SIZES = ["Solo", "2–10", "11–50", "51–200", "201–1,000", "1,000+"];
 
-function suggestNameFromUrl(raw: string) {
+const ROLE_OPTIONS = [
+  { value: STANDARD_ROLES[0], hint: "Runs the company or signs off" },
+  { value: STANDARD_ROLES[1], hint: "Owns demand and pipeline" },
+  { value: STANDARD_ROLES[2], hint: "Owns revenue and outreach" },
+  { value: STANDARD_ROLES[3], hint: "Owns the product or stack" },
+  { value: STANDARD_ROLES[4], hint: "Runs the team and process" },
+  { value: STANDARD_ROLES[5], hint: "Owns retention and support" },
+];
+
+const COMPANY_SIZE_OPTIONS = [
+  { value: "Solo", hint: "One person", dots: 1 },
+  { value: "2–10", hint: "Small team", dots: 2 },
+  { value: "11–50", hint: "Growing team", dots: 3 },
+  { value: "51–200", hint: "Mid-size company", dots: 4 },
+  { value: "201–1,000", hint: "Large company", dots: 5 },
+  { value: "1,000+", hint: "Enterprise", dots: 6 },
+];
+
+const CHAPTERS: { label: string; ids: readonly QuestionId[] }[] = [
+  { label: "Your product", ids: ["product"] },
+  { label: "Buyers", ids: ["customerType", "roles", "companySize"] },
+  { label: "Signals", ids: ["signals", "channels", "focus"] },
+];
+
+const INDUSTRY_SUGGESTIONS = ["SaaS", "E-commerce", "Agencies", "Fintech", "Healthcare", "Developers"];
+const LOCATION_SUGGESTIONS = ["United States", "United Kingdom", "Europe", "India", "Canada", "Australia"];
+const EXCLUDE_SUGGESTIONS = ["Job seekers", "Students", "Free templates"];
+
+const ROLE_LIMIT = 15;
+
+const cardBaseClass =
+  "group relative flex w-full rounded-[16px] border text-left transition-[border-color,background-color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-black active:scale-[0.995]";
+const selectedCardClass =
+  "border-[#C3F432]/55 bg-[#C3F432]/[0.065] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]";
+const idleCardClass =
+  "border-white/[0.09] bg-white/[0.02] hover:border-white/[0.18] hover:bg-white/[0.035]";
+const fieldClass =
+  "h-11 w-full rounded-xl border border-white/[0.1] bg-[#121312] px-3.5 text-[14px] text-white outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-white/30 hover:border-white/[0.18] focus:border-[#C3F432]/60 focus:ring-2 focus:ring-[#C3F432]/15";
+
+function suggestNameFromUrl(normalized: string) {
   try {
-    const normalized = /^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`;
     const host = new URL(normalized).hostname.replace(/^www\./i, "");
     const base = host.split(".")[0];
     if (!base || base.length < 2) return "";
@@ -76,6 +136,80 @@ function suggestNameFromUrl(raw: string) {
   } catch {
     return "";
   }
+}
+
+function displayHost(raw: string) {
+  const value = raw.trim();
+  if (!value) return "";
+  try {
+    return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`).hostname.replace(/^www\./i, "");
+  } catch {
+    return value;
+  }
+}
+
+function shortUrl(url: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname === "/" ? parsed.hostname : `${parsed.hostname}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+function stageToIndex(stage: WizardStage) {
+  const questionIndex = QUESTION_IDS.indexOf(stage as QuestionId);
+  if (questionIndex >= 0) return questionIndex;
+  return stage === "research" ? QUESTION_IDS.length : QUESTION_IDS.length + 1;
+}
+
+function customerTypeLabel(value: TargetingPreferences["customerType"]) {
+  if (value === "B2B") return "Businesses (B2B)";
+  if (value === "B2C") return "Consumers (B2C)";
+  return "Both (B2B and B2C)";
+}
+
+function labelForSignal(value: string) {
+  return targetSignalOptions.find((option) => option.id === value)?.label ?? value;
+}
+
+function labelForSource(value: string) {
+  return targetSourceOptions.find((option) => option.id === value)?.label ?? value;
+}
+
+function getProgress(stage: WizardStage, website: string) {
+  const questionIndex = QUESTION_IDS.indexOf(stage as QuestionId);
+
+  if (questionIndex >= 0) {
+    const id = QUESTION_IDS[questionIndex];
+    const chapter = CHAPTERS.find((item) => item.ids.includes(id)) ?? CHAPTERS[0];
+    const chapterPosition = chapter.ids.indexOf(id) + 1;
+    return {
+      chapter: chapter.label,
+      sub: `${chapterPosition} of ${chapter.ids.length}`,
+      right: `Question ${questionIndex + 1} of ${QUESTION_IDS.length}`,
+      currentIndex: questionIndex,
+      announcement: `${chapter.label}, question ${chapterPosition} of ${chapter.ids.length}.`,
+    };
+  }
+
+  if (stage === "research") {
+    return {
+      chapter: "Research",
+      sub: displayHost(website),
+      right: "Building your brief",
+      currentIndex: QUESTION_IDS.length,
+      announcement: "Research. Building your buyer brief.",
+    };
+  }
+
+  return {
+    chapter: "Launch",
+    sub: "Review",
+    right: "Ready when you are",
+    currentIndex: QUESTION_IDS.length,
+    announcement: "Launch. Review your buyer brief.",
+  };
 }
 
 export function BusinessOnboardingWizard({
@@ -89,21 +223,41 @@ export function BusinessOnboardingWizard({
   firstName?: string;
   onCancel?: () => void;
   onComplete?: (business: BusinessDetails) => void;
-  onStepChange?: (step: WizardStep) => void;
+  onStepChange?: (step: number) => void;
 }) {
   const router = useRouter();
   const prefersReduced = useReducedMotion();
-  const [step, setStep] = useState<WizardStep>(0);
+
+  const [step, setStep] = useState<WizardStage>("product");
+  const [direction, setDirection] = useState(1);
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [website, setWebsite] = useState("");
+  const [websiteError, setWebsiteError] = useState<string | null>(null);
   const [description, setDescription] = useState("");
+  const [showPitch, setShowPitch] = useState(false);
   const [preferences, setPreferences] = useState<TargetingPreferences>(() => ({
     ...DEFAULT_TARGETING_PREFERENCES,
+    buyerRoles: [],
+    companySizes: [],
+    industries: [],
+    locations: [],
+    excludeTerms: [],
   }));
+  const [resolved, setResolved] = useState<Set<QuestionId>>(() => new Set<QuestionId>());
+  const [roleComposerOpen, setRoleComposerOpen] = useState(false);
+  const [roleDraft, setRoleDraft] = useState("");
+  const [moreFocusOpen, setMoreFocusOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [analysisInput, setAnalysisInput] = useState<BusinessInput | null>(null);
   const [details, setDetails] = useState<BusinessDetails | null>(null);
+  const [scanStatus, setScanStatus] = useState<ScanStatus | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const unconfirmedIdRef = useRef<string | null>(null);
+  const advanceTimerRef = useRef<number | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const hasMountedRef = useRef(false);
   const [confirming, startConfirm] = useTransition();
 
   useEffect(() => {
@@ -113,552 +267,1092 @@ export function BusinessOnboardingWizard({
   useEffect(() => {
     return () => {
       if (unconfirmedIdRef.current) void discardBusinessAction(unconfirmedIdRef.current);
+      if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
     };
   }, []);
 
-  const updateStep = useCallback(
-    (next: WizardStep) => {
+  // Move focus to each new question heading. The website step focuses its input instead.
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (step === "product") return;
+    const timer = window.setTimeout(
+      () => headingRef.current?.focus({ preventScroll: true }),
+      prefersReduced ? 40 : 190
+    );
+    return () => window.clearTimeout(timer);
+  }, [step, prefersReduced]);
+
+  const updateStage = useCallback(
+    (next: WizardStage, dir: 1 | -1) => {
+      if (advanceTimerRef.current !== null) {
+        window.clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+      setBriefOpen(false);
+      setDirection(dir);
       setStep(next);
-      onStepChange?.(next);
+      onStepChange?.(stageToIndex(next));
     },
     [onStepChange]
   );
 
-  const toggle = <T extends string>(
-    key: "buyerRoles" | "companySizes" | "signals" | "sources",
-    value: T
-  ) => {
-    setPreferences((current) => {
-      const values = current[key] as readonly string[];
-      if (values.includes(value)) {
-        if ((key === "signals" || key === "sources") && values.length === 1) return current;
-        return { ...current, [key]: values.filter((item) => item !== value) };
-      }
-      return { ...current, [key]: [...values, value] };
+  const markResolved = useCallback((id: QuestionId) => {
+    setResolved((current) => {
+      if (current.has(id)) return current;
+      const next = new Set(current);
+      next.add(id);
+      return next;
     });
+  }, []);
+
+  const goBackFrom = (id: QuestionId) => {
+    const index = QUESTION_IDS.indexOf(id);
+    if (index > 0) updateStage(QUESTION_IDS[index - 1], -1);
   };
 
-  const handleWebsiteChange = (nextUrl: string) => {
-    setWebsite(nextUrl);
+  const handleWebsiteChange = (next: string) => {
+    setWebsite(next);
+    if (websiteError) setWebsiteError(null);
     if (!nameEdited) {
-      const suggested = suggestNameFromUrl(nextUrl);
+      const normalized = normalizeWebsite(next);
+      const suggested = normalized ? suggestNameFromUrl(normalized) : "";
+      setName(suggested);
+      if (nameError) setNameError(null);
+    }
+  };
+
+  const handleWebsiteBlur = () => {
+    if (!website.trim()) return;
+    const normalized = normalizeWebsite(website);
+    if (!normalized) {
+      setWebsiteError("Enter a website like acme.com.");
+      return;
+    }
+    setWebsite(normalized);
+    setWebsiteError(null);
+    if (!nameEdited) {
+      const suggested = suggestNameFromUrl(normalized);
       if (suggested) setName(suggested);
     }
   };
 
+  const handleNameChange = (next: string) => {
+    setNameEdited(true);
+    setName(next);
+    if (nameError) setNameError(null);
+  };
+
+  const handleProductSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const normalized = normalizeWebsite(website);
+    if (!normalized) {
+      setWebsiteError("Enter a website like acme.com.");
+      return;
+    }
+    if (!name.trim()) {
+      setNameError("Add a workspace name.");
+      return;
+    }
+    setWebsite(normalized);
+    setWebsiteError(null);
+    markResolved("product");
+    updateStage("customerType", 1);
+  };
+
+  const chooseCustomerType = (customerType: TargetingPreferences["customerType"]) => {
+    setPreferences((current) => ({ ...current, customerType }));
+    markResolved("customerType");
+    if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
+    advanceTimerRef.current = window.setTimeout(
+      () => {
+        advanceTimerRef.current = null;
+        updateStage("roles", 1);
+      },
+      prefersReduced ? 80 : 220
+    );
+  };
+
+  const addCustomRoles = (raw: string) => {
+    const additions = splitPreferenceText(raw, ROLE_LIMIT);
+    if (additions.length === 0) return;
+    setPreferences((current) => {
+      const next = [...current.buyerRoles];
+      for (const value of additions) {
+        if (next.length >= ROLE_LIMIT) break;
+        if (!next.some((role) => role.toLowerCase() === value.toLowerCase())) next.push(value);
+      }
+      return { ...current, buyerRoles: next };
+    });
+  };
+
+  const commitRoleDraft = () => {
+    if (!roleDraft.trim()) return;
+    addCustomRoles(roleDraft);
+    setRoleDraft("");
+  };
+
+  const handleRoleDraftChange = (next: string) => {
+    if (!/[,;\n]/.test(next)) {
+      setRoleDraft(next);
+      return;
+    }
+    const parts = next.split(/[,;\n]/);
+    const tail = parts.pop() ?? "";
+    const committed = parts.join(",");
+    if (committed.trim()) addCustomRoles(committed);
+    setRoleDraft(tail.replace(/^ +/, ""));
+  };
+
+  const removeRole = (value: string) => {
+    setPreferences((current) => ({
+      ...current,
+      buyerRoles: current.buyerRoles.filter((role) => role !== value),
+    }));
+  };
+
+  const toggle = (
+    key: "buyerRoles" | "companySizes" | "signals" | "sources",
+    value: string
+  ) => {
+    setPreferences((current) => {
+      if (key === "buyerRoles") {
+        const values = current.buyerRoles;
+        if (values.includes(value)) {
+          return { ...current, buyerRoles: values.filter((item) => item !== value) };
+        }
+        if (values.length >= ROLE_LIMIT) return current;
+        return { ...current, buyerRoles: [...values, value] };
+      }
+
+      if (key === "companySizes") {
+        const values = current.companySizes;
+        if (values.includes(value)) {
+          return { ...current, companySizes: values.filter((item) => item !== value) };
+        }
+        if (values.length >= 8) return current;
+        return { ...current, companySizes: [...values, value] };
+      }
+
+      if (key === "signals") {
+        const values = current.signals;
+        const typed = value as (typeof current.signals)[number];
+        if (values.includes(typed)) {
+          if (values.length === 1) return current;
+          return { ...current, signals: values.filter((item) => item !== typed) };
+        }
+        return { ...current, signals: [...values, typed] };
+      }
+
+      const values = current.sources;
+      const typed = value as (typeof current.sources)[number];
+      if (values.includes(typed)) {
+        if (values.length === 1) return current;
+        return { ...current, sources: values.filter((item) => item !== typed) };
+      }
+      return { ...current, sources: [...values, typed] };
+    });
+  };
+
+  const selectAllSources = () => {
+    setPreferences((current) => ({ ...current, sources: [...DEFAULT_TARGETING_PREFERENCES.sources] }));
+  };
+
   const startAnalysis = () => {
-    if (!name.trim() || !website.trim()) return;
+    const normalized = normalizeWebsite(website);
+    if (!name.trim() || !normalized) return;
+    setWebsite(normalized);
     setAnalysisInput({
       name: name.trim(),
-      website: website.trim(),
+      website: normalized,
       description: description.trim(),
       targetingPreferences: preferences,
     });
-    updateStep(3);
+    setScanStatus(null);
+    markResolved("focus");
+    updateStage("research", 1);
+  };
+
+  const advanceFrom = (id: QuestionId) => {
+    if (id === "focus") {
+      startAnalysis();
+      return;
+    }
+    markResolved(id);
+    const index = QUESTION_IDS.indexOf(id);
+    updateStage(QUESTION_IDS[index + 1], 1);
+  };
+
+  const handleRolesPrimary = () => {
+    commitRoleDraft();
+    advanceFrom("roles");
   };
 
   const handleScanDone = useCallback(
     (result: BusinessDetails) => {
       setDetails(result);
-      updateStep(4);
+      updateStage("review", 1);
     },
-    [updateStep]
+    [updateStage]
   );
 
-  const handleBackFromReview = () => {
-    if (details) discardBusinessAction(details.id);
+  const handleEditFromReview = (target: QuestionId) => {
+    if (confirming || !details) return;
+    void discardBusinessAction(details.id);
     setDetails(null);
-    updateStep(2);
+    setAnalysisInput(null);
+    setConfirmError(null);
+    updateStage(target, -1);
+  };
+
+  const handleBackFromReview = () => {
+    if (confirming) return;
+    if (details) void discardBusinessAction(details.id);
+    setDetails(null);
+    setAnalysisInput(null);
+    setConfirmError(null);
+    updateStage("focus", -1);
   };
 
   const handleConfirm = () => {
-    if (!details) return;
+    if (!details || confirming) return;
+    const business = details;
+    setConfirmError(null);
     startConfirm(async () => {
-      await selectBusinessAction(details.id);
-      const confirmed = details;
-      unconfirmedIdRef.current = null;
-      setDetails(null);
-      onComplete?.(confirmed);
-      router.refresh();
+      try {
+        const result = await selectBusinessAction(business.id);
+        if (result && "error" in result) {
+          setConfirmError(result.error ?? "Could not launch this workspace. Try again.");
+          return;
+        }
+        unconfirmedIdRef.current = null;
+        setDetails(null);
+        onComplete?.(business);
+        router.refresh();
+      } catch {
+        setConfirmError("Could not launch this workspace. Check your connection and try again.");
+      }
     });
   };
 
-  const chip = (active: boolean) =>
-    cn(
-      "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-      active
-        ? "border-brand/50 bg-brand/12 text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ring-1 ring-brand/25"
-        : "border-border bg-background/60 text-muted-foreground hover:border-border-strong hover:bg-surface-raised/60 hover:text-foreground"
-    );
+  const progress = getProgress(step, website);
+  const activeQuestionIndex = QUESTION_IDS.indexOf(step as QuestionId);
+  const briefIndex = activeQuestionIndex >= 0 ? activeQuestionIndex : QUESTION_IDS.length;
+  const briefStage: "question" | "research" | "review" =
+    step === "research" ? "research" : step === "review" ? "review" : "question";
+  const customRoles = preferences.buyerRoles.filter((role) => !STANDARD_ROLES.includes(role));
+  const isReview = step === "review";
+  const isPage = variant === "page";
+  const answeredCount = QUESTION_IDS.filter((id) => resolved.has(id)).length;
 
-  const currentMeta = STEP_LABELS[step];
+  const stepVariants = {
+    enter: (dir: number) => ({ opacity: 0, x: prefersReduced ? 0 : dir * 10 }),
+    center: { opacity: 1, x: 0 },
+    exit: (dir: number) => ({ opacity: 0, x: prefersReduced ? 0 : dir * -8 }),
+  };
+
+  const briefPanel = (
+    <LiveBriefPanel
+      name={name}
+      website={website}
+      preferences={preferences}
+      activeIndex={briefIndex}
+      stage={briefStage}
+      resolved={resolved}
+      scan={scanStatus}
+    />
+  );
 
   return (
-    <div
-      className={cn(
-        "relative w-full",
-        variant === "page" && "mx-auto flex min-h-[calc(100dvh-6rem)] max-w-3xl flex-col justify-center py-6"
-      )}
-    >
-      {variant === "page" && (
-        <div className="mb-6 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/85 px-3 py-1 text-[12px] text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-            <span className="size-1.5 rounded-full bg-brand-bright" />
-            {firstName ? `Welcome to Flowmuse, ${firstName}` : "Welcome to Flowmuse"}
-          </div>
-          <h1 className="mt-3 text-2xl font-semibold tracking-[-0.025em] sm:text-3xl">
-            Configure your{" "}
-            <span className="font-display font-normal italic text-muted-foreground">
-              lead intelligence workspace
-            </span>
-          </h1>
-        </div>
-      )}
-
-      <div
-        className={cn(
-          "relative overflow-hidden",
-          variant === "page" &&
-            "rounded-[18px] border border-border bg-card/95 p-6 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_24px_60px_-24px_rgba(0,0,0,0.45)] sm:p-8"
-        )}
-      >
-        {variant === "page" && (
-          <div aria-hidden className="brand-glow pointer-events-none absolute -top-12 -right-12 -left-12 h-56 opacity-80" />
-        )}
-
-        {/* Segmented Progress Header (Linear / v0 blueprint) */}
-        <div className="relative mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono text-[11px] font-medium tracking-[0.14em] text-brand-bright uppercase">
-              0{step + 1} / 0{STEP_LABELS.length}
-            </span>
-            <span className="h-3 w-px bg-border" aria-hidden />
-            <span className="text-xs font-medium text-muted-foreground">{currentMeta.eyebrow}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${STEP_LABELS.length}`}>
-            {STEP_LABELS.map((item, idx) => (
-              <span
-                key={item.id}
-                className={cn(
-                  "h-1.5 rounded-full transition-all duration-300",
-                  idx === step
-                    ? "w-8 bg-brand-bright"
-                    : idx < step
-                      ? "w-4 bg-brand/55"
-                      : "w-2 bg-border-strong"
-                )}
-              />
-            ))}
-          </div>
+    <div className={cn("bg-black text-white", isPage ? "fixed inset-0 z-[60]" : "min-h-0 flex-1")}>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+        <div className="sr-only" role="status" aria-live="polite">
+          {progress.announcement}
         </div>
 
-        {/* Animated Step Body */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={step}
-            initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReduced ? undefined : { opacity: 0, y: -8 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative"
+        <header className="shrink-0">
+          <div className="mx-auto flex w-full max-w-[1240px] items-center justify-between gap-3 px-6 pt-5 pb-1 sm:px-8 lg:px-10 lg:pt-7">
+            <Logo className="origin-left scale-[0.96]" />
+            <div className="flex items-center gap-1.5">
+              {!isReview && (
+                <button
+                  type="button"
+                  onClick={() => setBriefOpen((open) => !open)}
+                  aria-expanded={briefOpen}
+                  aria-controls="mobile-brief"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] px-3 text-[12.5px] font-medium text-white/65 transition-colors hover:border-white/[0.18] hover:bg-white/[0.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 lg:hidden"
+                >
+                  Brief{answeredCount > 0 ? ` · ${answeredCount}` : ""}
+                  <ChevronDown
+                    className={cn("size-3.5 transition-transform duration-200", briefOpen && "rotate-180")}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+              {variant === "dialog" && onCancel && (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  aria-label="Close onboarding"
+                  className="grid size-9 place-items-center rounded-lg text-white/45 transition-colors hover:bg-white/[0.05] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {briefOpen && !isReview && (
+          <div id="mobile-brief" className="shrink-0 border-b border-white/[0.08] bg-[#070807] lg:hidden">
+            <div className="max-h-[46dvh] overflow-y-auto">{briefPanel}</div>
+          </div>
+        )}
+
+        <div
+          className={cn(
+            "mx-auto flex min-h-0 w-full max-w-[1240px] flex-1 flex-col lg:grid",
+            isReview
+              ? "lg:grid-cols-1"
+              : "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px]"
+          )}
+        >
+          <section
+            aria-label={step === "review" ? "Review your buyer brief" : step === "research" ? "Research progress" : "Onboarding questions"}
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto"
           >
-            {step === 0 && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (name.trim() && website.trim()) updateStep(1);
-                }}
-                className="space-y-6"
-              >
-                <div>
-                  <h2 className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">
-                    Start with your product
-                  </h2>
-                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                    Share your website so Flowmuse can understand what you sell and who needs it most.
+            <div className="flex min-h-full flex-1 flex-col px-6 pt-6 sm:px-8 lg:px-10 lg:pt-7">
+              <div className="shrink-0">
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-[12.5px] leading-none text-white/50">
+                    <span className="font-medium text-[#C3F432]">{progress.chapter}</span>
+                    {progress.sub && (
+                      <>
+                        <span className="mx-1.5 text-white/20" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="inline-block max-w-[160px] truncate align-bottom sm:max-w-none">
+                          {progress.sub}
+                        </span>
+                      </>
+                    )}
                   </p>
+                  <p className="shrink-0 text-[12px] leading-none text-white/40">{progress.right}</p>
                 </div>
-
-                <div className="grid gap-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="onboard-website">Website URL</Label>
-                    <div className="relative">
-                      <Globe className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-tertiary" />
-                      <Input
-                        id="onboard-website"
-                        type="url"
-                        value={website}
-                        onChange={(e) => handleWebsiteChange(e.target.value)}
-                        placeholder="https://yourcompany.com"
-                        autoComplete="url"
-                        autoFocus
-                        required
-                        className="h-11 pl-10 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="onboard-name">Business name</Label>
-                    <Input
-                      id="onboard-name"
-                      value={name}
-                      onChange={(e) => {
-                        setNameEdited(true);
-                        setName(e.target.value);
-                      }}
-                      placeholder="Acme Inc."
-                      autoComplete="organization"
-                      required
-                      maxLength={120}
-                      className="h-11 text-sm"
-                    />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label htmlFor="onboard-description">One-line pitch</Label>
-                      <span className="font-mono text-[11px] text-ink-tertiary">Optional</span>
-                    </div>
-                    <Textarea
-                      id="onboard-description"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Describe what you sell and the core pain point you solve…"
-                      rows={3}
-                      maxLength={2000}
-                      className="resize-none text-sm leading-relaxed"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-5">
-                  {onCancel ? (
-                    <Button type="button" variant="ghost" onClick={onCancel}>
-                      Cancel
-                    </Button>
-                  ) : (
-                    <span className="font-mono text-[11px] text-ink-tertiary">Press Enter to continue</span>
-                  )}
-                  <Button type="submit" disabled={!name.trim() || !website.trim()} className="h-10 gap-2 px-5">
-                    Define buyers
-                    <ArrowRight className="size-4" />
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {step === 1 && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">
-                    Who buys from {name || "you"}?
-                  </h2>
-                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                    Select the buyer persona and team profile Flowmuse should prioritize.
-                  </p>
-                </div>
-
-                <div className="space-y-2.5">
-                  <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                    Customer type
-                  </Label>
-                  <div className="grid gap-2.5 sm:grid-cols-3">
-                    {(
-                      [
-                        { id: "B2B", title: "Businesses (B2B)", sub: "Teams, founders & operators" },
-                        { id: "B2C", title: "Consumers (B2C)", sub: "Individual buyers & creators" },
-                        { id: "both", title: "Both", sub: "Hybrid B2B and individual" },
-                      ] as const
-                    ).map((option) => {
-                      const active = preferences.customerType === option.id;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setPreferences((p) => ({ ...p, customerType: option.id }))}
-                          className={cn(
-                            "relative rounded-xl border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                            active
-                              ? "border-brand/55 bg-brand/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ring-1 ring-brand/25"
-                              : "border-border bg-background/50 hover:border-border-strong hover:bg-surface-raised/50"
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-foreground">{option.title}</span>
-                            {active && <Check className="size-3.5 text-brand-bright" />}
-                          </div>
-                          <span className="mt-1 block text-xs text-muted-foreground">{option.sub}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                    Buyer roles
-                  </Label>
-                  <div className="flex flex-wrap gap-2">
-                    {STANDARD_ROLES.map((role) => (
-                      <button
-                        key={role}
-                        type="button"
-                        aria-pressed={preferences.buyerRoles.includes(role)}
-                        onClick={() => toggle("buyerRoles", role)}
-                        className={chip(preferences.buyerRoles.includes(role))}
-                      >
-                        {preferences.buyerRoles.includes(role) && <Check className="size-3 text-brand-bright" />}
-                        {role}
-                      </button>
-                    ))}
-                  </div>
-                  <Input
-                    aria-label="Additional buyer roles"
-                    placeholder="Add custom roles (comma separated, optional)"
-                    value={preferences.buyerRoles.filter((role) => !STANDARD_ROLES.includes(role)).join(", ")}
-                    onChange={(e) => {
-                      const standard = preferences.buyerRoles.filter((role) => STANDARD_ROLES.includes(role));
-                      setPreferences((p) => ({
-                        ...p,
-                        buyerRoles: [...standard, ...splitPreferenceText(e.target.value, 15 - standard.length)],
-                      }));
-                    }}
-                    className="h-10 text-sm"
-                  />
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2.5 sm:col-span-2">
-                    <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                      Company size
-                    </Label>
-                    <div className="flex flex-wrap gap-2">
-                      {COMPANY_SIZES.map((size) => (
-                        <button
-                          key={size}
-                          type="button"
-                          aria-pressed={preferences.companySizes.includes(size)}
-                          onClick={() => toggle("companySizes", size)}
-                          className={chip(preferences.companySizes.includes(size))}
-                        >
-                          {preferences.companySizes.includes(size) && <Check className="size-3 text-brand-bright" />}
-                          {size}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="onboard-industries" className="text-xs">
-                      Industries <span className="font-normal text-ink-tertiary">(optional)</span>
-                    </Label>
-                    <Input
-                      id="onboard-industries"
-                      value={preferences.industries.join(", ")}
-                      onChange={(e) => setPreferences((p) => ({ ...p, industries: splitPreferenceText(e.target.value, 12) }))}
-                      placeholder="SaaS, fintech, healthcare"
-                      className="h-10 text-sm"
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="onboard-locations" className="text-xs">
-                      Locations <span className="font-normal text-ink-tertiary">(optional)</span>
-                    </Label>
-                    <Input
-                      id="onboard-locations"
-                      value={preferences.locations.join(", ")}
-                      onChange={(e) => setPreferences((p) => ({ ...p, locations: splitPreferenceText(e.target.value, 12) }))}
-                      placeholder="United States, UK, remote"
-                      className="h-10 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-5">
-                  <Button type="button" variant="outline" onClick={() => updateStep(0)} className="h-10 gap-2">
-                    <ArrowLeft className="size-4" />
-                    Back
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" variant="ghost" onClick={() => updateStep(2)} className="h-10 text-muted-foreground">
-                      Skip details
-                    </Button>
-                    <Button type="button" onClick={() => updateStep(2)} className="h-10 gap-2 px-5">
-                      Signals &amp; channels
-                      <ArrowRight className="size-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {step === 2 && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">
-                    Signals &amp; discovery channels
-                  </h2>
-                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                    Pick the buying intent moments and public networks Flowmuse should monitor.
-                  </p>
-                </div>
-
-                <div className="space-y-2.5">
-                  <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                    Buying signals
-                  </Label>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {targetSignalOptions.map((option) => {
-                      const active = preferences.signals.includes(option.id);
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggle("signals", option.id)}
-                          className={cn(
-                            "flex items-start gap-3 rounded-xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                            active
-                              ? "border-brand/50 bg-brand/10 ring-1 ring-brand/20"
-                              : "border-border bg-background/50 hover:border-border-strong hover:bg-surface-raised/50"
-                          )}
-                        >
+                <div
+                  className="mt-3.5 flex items-center gap-2"
+                  role="progressbar"
+                  aria-label="Onboarding progress"
+                  aria-valuemin={1}
+                  aria-valuemax={QUESTION_IDS.length}
+                  aria-valuenow={Math.min(progress.currentIndex + 1, QUESTION_IDS.length)}
+                  aria-valuetext={progress.announcement}
+                >
+                  {CHAPTERS.map((chapter) => (
+                    <div key={chapter.label} className="flex items-center gap-1">
+                      {chapter.ids.map((id) => {
+                        const index = QUESTION_IDS.indexOf(id);
+                        const active = index === progress.currentIndex;
+                        const done = index < progress.currentIndex;
+                        return (
                           <span
+                            key={id}
                             className={cn(
-                              "mt-0.5 grid size-4 shrink-0 place-items-center rounded border",
-                              active ? "border-brand bg-brand text-primary-foreground" : "border-muted-foreground/35"
+                              "h-1 rounded-full transition-all duration-300",
+                              active ? "w-8 bg-[#C3F432]" : done ? "w-5 bg-[#C3F432]/45" : "w-5 bg-white/10"
                             )}
-                          >
-                            {active && <Check className="size-3" />}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-xs font-medium text-foreground">{option.label}</span>
-                            <span className="mt-0.5 block text-[11.5px] text-muted-foreground">{option.detail}</span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                      Platforms ({preferences.sources.length} selected)
-                    </Label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPreferences((p) => ({
-                          ...p,
-                          sources: DEFAULT_TARGETING_PREFERENCES.sources,
-                        }))
-                      }
-                      className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                    >
-                      Select all
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {targetSourceOptions.map((option) => {
-                      const active = preferences.sources.includes(option.id);
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggle("sources", option.id)}
-                          className={cn(
-                            "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                            active
-                              ? "border-brand/50 bg-brand/10 ring-1 ring-brand/20"
-                              : "border-border bg-background/50 hover:border-border-strong hover:bg-surface-raised/50"
-                          )}
-                        >
-                          <PlatformIcon platform={option.id as Platform} size="sm" />
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                            {option.label}
-                          </span>
-                          {active && <Check className="size-3.5 shrink-0 text-brand-bright" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid gap-1.5">
-                  <Label htmlFor="onboard-exclude" className="text-xs">
-                    Exclude topics <span className="font-normal text-ink-tertiary">(optional)</span>
-                  </Label>
-                  <Input
-                    id="onboard-exclude"
-                    value={preferences.excludeTerms.join(", ")}
-                    onChange={(e) => setPreferences((p) => ({ ...p, excludeTerms: splitPreferenceText(e.target.value, 20) }))}
-                    placeholder="job seekers, internships, free templates"
-                    className="h-10 text-sm"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-5">
-                  <Button type="button" variant="outline" onClick={() => updateStep(1)} className="h-10 gap-2">
-                    <ArrowLeft className="size-4" />
-                    Back
-                  </Button>
-                  <Button type="button" onClick={startAnalysis} className="h-10 gap-2 px-5">
-                    <Sparkles className="size-4" />
-                    Analyze &amp; build ICP
-                  </Button>
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
                 </div>
               </div>
-            )}
 
-            {step === 3 && analysisInput && (
-              <ScanningStep
-                input={analysisInput}
-                onDone={handleScanDone}
-                onBack={() => updateStep(2)}
-                onCancel={onCancel}
-              />
-            )}
+              <div
+                className={cn(
+                  "flex flex-1 flex-col py-7 sm:py-8",
+                  isReview ? "justify-start" : "justify-center"
+                )}
+              >
+                <AnimatePresence mode="wait" initial={false} custom={direction}>
+                  <motion.div
+                    key={step}
+                    custom={direction}
+                    variants={stepVariants}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    transition={{ duration: prefersReduced ? 0.01 : 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    className={cn("w-full", isReview ? "max-w-[1080px]" : "max-w-[600px]")}
+                  >
+                    {step === "product" && (
+                      <form onSubmit={handleProductSubmit} noValidate>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title={firstName ? `What are you promoting, ${firstName}?` : "What are you promoting?"}
+                          description="Start with your website. Flowmuse reads it to learn what you sell and who needs it."
+                        />
 
-            {step === 4 && details && (
-              <ReviewStep
-                details={details}
-                onBack={handleBackFromReview}
-                onConfirm={handleConfirm}
-                confirming={confirming}
-                variant={variant}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
+                        <div className="mt-8 space-y-5">
+                          <div>
+                            <label htmlFor="onboard-website" className="text-[13px] font-medium text-white/75">
+                              Website
+                            </label>
+                            <div className="relative mt-2">
+                              <Globe
+                                className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-white/35"
+                                aria-hidden="true"
+                              />
+                              <input
+                                id="onboard-website"
+                                type="text"
+                                inputMode="url"
+                                autoComplete="url"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                value={website}
+                                onChange={(event) => handleWebsiteChange(event.target.value)}
+                                onBlur={handleWebsiteBlur}
+                                placeholder="yourcompany.com"
+                                autoFocus
+                                maxLength={2048}
+                                aria-invalid={websiteError ? true : undefined}
+                                aria-describedby={websiteError ? "onboard-website-error" : undefined}
+                                className={cn(
+                                  fieldClass,
+                                  "h-[52px] pl-11 text-[15px]",
+                                  websiteError &&
+                                    "border-red-400/60 hover:border-red-400/60 focus:border-red-400/70 focus:ring-red-400/15"
+                                )}
+                              />
+                            </div>
+                            {websiteError && (
+                              <p
+                                id="onboard-website-error"
+                                role="alert"
+                                className="mt-2 text-[12.5px] leading-snug text-red-300"
+                              >
+                                {websiteError}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="rounded-[16px] border border-white/[0.08] bg-white/[0.02] px-4 py-3.5">
+                            <label htmlFor="onboard-name" className="text-[12px] text-white/45">
+                              Workspace name
+                            </label>
+                            <div className="mt-2 flex items-center gap-3">
+                              <span
+                                className="grid size-8 shrink-0 place-items-center rounded-[10px] border border-white/[0.08] bg-white/[0.03] text-white/55"
+                                aria-hidden="true"
+                              >
+                                {name.trim() ? (
+                                  <span className="text-[13px] font-semibold text-white/80">
+                                    {name.trim().charAt(0).toUpperCase()}
+                                  </span>
+                                ) : (
+                                  <Building2 className="size-4" />
+                                )}
+                              </span>
+                              <input
+                                id="onboard-name"
+                                value={name}
+                                onChange={(event) => handleNameChange(event.target.value)}
+                                placeholder="Acme"
+                                autoComplete="organization"
+                                maxLength={120}
+                                aria-invalid={nameError ? true : undefined}
+                                aria-describedby={nameError ? "onboard-name-error" : "onboard-name-hint"}
+                                className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-white outline-none placeholder:text-white/25"
+                              />
+                            </div>
+                            {nameError ? (
+                              <p
+                                id="onboard-name-error"
+                                role="alert"
+                                className="mt-2 text-[12.5px] leading-snug text-red-300"
+                              >
+                                {nameError}
+                              </p>
+                            ) : (
+                              <p id="onboard-name-hint" className="mt-2 text-[12px] leading-relaxed text-white/40">
+                                Filled from your website. Change it if you like.
+                              </p>
+                            )}
+                          </div>
+
+                          {showPitch ? (
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <label
+                                  htmlFor="onboard-description"
+                                  className="text-[13px] font-medium text-white/75"
+                                >
+                                  One-line pitch
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowPitch(false)}
+                                  className={cn(quietButtonClass, "h-7 px-1.5 text-[12px]")}
+                                >
+                                  Hide
+                                </button>
+                              </div>
+                              <textarea
+                                id="onboard-description"
+                                value={description}
+                                onChange={(event) => setDescription(event.target.value)}
+                                placeholder="What do you sell, and what problem does it solve?"
+                                rows={2}
+                                maxLength={2000}
+                                autoFocus
+                                className="mt-2 min-h-[84px] w-full resize-none rounded-xl border border-white/[0.1] bg-[#121312] px-4 py-3 text-[14px] leading-relaxed text-white outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-white/30 hover:border-white/[0.18] focus:border-[#C3F432]/60 focus:ring-2 focus:ring-[#C3F432]/15"
+                              />
+                              <p className="mt-2 text-[12px] leading-relaxed text-white/40">
+                                Optional. Helpful if your site has little public text.
+                              </p>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setShowPitch(true)}
+                              className={cn(quietButtonClass, "-ml-2.5")}
+                            >
+                              <Plus className="size-4" aria-hidden="true" />
+                              Add a one-line pitch
+                            </button>
+                          )}
+                        </div>
+
+                        <StepFooter
+                          primaryType="submit"
+                          primaryLabel="Continue"
+                          primaryDisabled={!website.trim() || !name.trim()}
+                        />
+                      </form>
+                    )}
+
+                    {step === "customerType" && (
+                      <div>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title={`Who buys from ${name.trim() || "you"}?`}
+                          description="This shapes the buyer profile and the conversations Flowmuse looks for."
+                        />
+
+                        <div className="mt-8 grid gap-2.5 sm:grid-cols-3" role="group" aria-label="Customer type">
+                          {CUSTOMER_TYPE_OPTIONS.map((option) => {
+                            const Icon = option.icon;
+                            const active = resolved.has("customerType") && preferences.customerType === option.id;
+                            return (
+                              <button
+                                key={option.id}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => chooseCustomerType(option.id)}
+                                className={cn(
+                                  cardBaseClass,
+                                  "min-h-[132px] flex-col justify-between p-4",
+                                  active ? selectedCardClass : idleCardClass
+                                )}
+                              >
+                                <span className="flex w-full items-start justify-between gap-2">
+                                  <span
+                                    className={cn(
+                                      "grid size-9 place-items-center rounded-[10px] border transition-colors duration-150",
+                                      active
+                                        ? "border-[#C3F432]/25 bg-[#C3F432]/[0.08] text-[#C3F432]"
+                                        : "border-white/[0.08] bg-white/[0.03] text-white/50"
+                                    )}
+                                  >
+                                    <Icon className="size-[18px]" strokeWidth={1.7} aria-hidden="true" />
+                                  </span>
+                                  <SelectionMark selected={active} />
+                                </span>
+                                <span className="mt-4 block">
+                                  <span className="block text-[15px] font-medium text-white">{option.title}</span>
+                                  <span className="mt-0.5 block text-[12px] text-white/45">{option.tag}</span>
+                                  <span className="mt-1.5 block text-[12.5px] leading-snug text-white/50">
+                                    {option.description}
+                                  </span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <StepFooter
+                          onBack={() => updateStage("product", -1)}
+                          hint={
+                            <span className="hidden text-[12px] text-white/35 sm:inline">
+                              Moves on after you choose
+                            </span>
+                          }
+                        />
+                      </div>
+                    )}
+
+                    {step === "roles" && (
+                      <div>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title="Who feels the pain most?"
+                          description="Pick every role that can start a search or approve a purchase."
+                        />
+
+                        <div className="mt-8">
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <p className="text-[13px] font-medium text-white/75">Buyer roles</p>
+                            <p className="text-[12px] text-white/35">Choose all that apply</p>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Buyer roles">
+                            {ROLE_OPTIONS.map((role) => {
+                              const active = preferences.buyerRoles.includes(role.value);
+                              const atLimit = !active && preferences.buyerRoles.length >= ROLE_LIMIT;
+                              return (
+                                <button
+                                  key={role.value}
+                                  type="button"
+                                  aria-pressed={active}
+                                  disabled={atLimit}
+                                  onClick={() => toggle("buyerRoles", role.value)}
+                                  className={cn(
+                                    cardBaseClass,
+                                    "min-h-[70px] items-start gap-3 p-3.5",
+                                    active ? selectedCardClass : idleCardClass,
+                                    atLimit &&
+                                      "cursor-not-allowed opacity-45 hover:border-white/[0.09] hover:bg-white/[0.02]"
+                                  )}
+                                >
+                                  <SelectionMark selected={active} square />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block text-[14px] font-medium text-white">{role.value}</span>
+                                    <span className="mt-0.5 block text-[12px] leading-snug text-white/45">
+                                      {role.hint}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {customRoles.length > 0 && (
+                            <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Custom buyer roles">
+                              {customRoles.map((role) => (
+                                <span
+                                  key={role}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#C3F432]/25 bg-[#C3F432]/[0.06] py-1 pr-1 pl-2.5 text-[12.5px] text-white/85"
+                                >
+                                  {role}
+                                  <button
+                                    type="button"
+                                    onClick={() => removeRole(role)}
+                                    aria-label={`Remove ${role}`}
+                                    className="grid size-5 place-items-center rounded-md text-white/45 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+                                  >
+                                    <X className="size-3" aria-hidden="true" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="mt-3.5">
+                            {roleComposerOpen ? (
+                              <div className="flex items-center gap-2">
+                                <input
+                                  id="onboard-custom-role"
+                                  value={roleDraft}
+                                  onChange={(event) => handleRoleDraftChange(event.target.value)}
+                                  onBlur={commitRoleDraft}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault();
+                                      commitRoleDraft();
+                                    } else if (event.key === "Escape") {
+                                      setRoleComposerOpen(false);
+                                    }
+                                  }}
+                                  placeholder="Role title"
+                                  aria-label="Custom buyer role"
+                                  maxLength={240}
+                                  autoFocus
+                                  autoComplete="off"
+                                  className={cn(fieldClass, "min-w-0 flex-1")}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={commitRoleDraft}
+                                  disabled={!roleDraft.trim()}
+                                  className="h-11 shrink-0 rounded-xl border border-white/[0.1] bg-white/[0.03] px-4 text-[13px] font-medium text-white/80 transition-colors hover:border-white/[0.18] hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 disabled:pointer-events-none disabled:opacity-35"
+                                >
+                                  Add
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setRoleComposerOpen(true)}
+                                disabled={preferences.buyerRoles.length >= ROLE_LIMIT}
+                                className={cn(quietButtonClass, "-ml-2.5")}
+                              >
+                                <Plus className="size-4" aria-hidden="true" />
+                                Add another role
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <StepFooter
+                          onBack={() => goBackFrom("roles")}
+                          onSkip={() => advanceFrom("roles")}
+                          primaryLabel="Continue"
+                          onPrimary={handleRolesPrimary}
+                        />
+                      </div>
+                    )}
+
+                    {step === "companySize" && (
+                      <div>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title="How big are their teams?"
+                          description="Choose every size that fits. Leave it blank to keep it open."
+                        />
+
+                        <div className="mt-8 grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Company size">
+                          {COMPANY_SIZE_OPTIONS.map((option) => {
+                            const active = preferences.companySizes.includes(option.value);
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => toggle("companySizes", option.value)}
+                                className={cn(
+                                  cardBaseClass,
+                                  "items-center gap-3 p-3.5",
+                                  active ? selectedCardClass : idleCardClass
+                                )}
+                              >
+                                <SelectionMark selected={active} square />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-[14px] font-medium text-white">{option.value}</span>
+                                  <span className="mt-0.5 block text-[12px] text-white/45">{option.hint}</span>
+                                </span>
+                                <SizeGlyph count={option.dots} active={active} />
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <StepFooter
+                          onBack={() => goBackFrom("companySize")}
+                          onSkip={() => advanceFrom("companySize")}
+                          primaryLabel="Continue"
+                          onPrimary={() => advanceFrom("companySize")}
+                        />
+                      </div>
+                    )}
+
+                    {step === "signals" && (
+                      <div>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title="What are they saying when they need you?"
+                          description="Pick the buying moments Flowmuse should catch. These are the words people use before they start looking for a tool."
+                        />
+
+                        <div className="mt-8">
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <p className="text-[13px] font-medium text-white/75">Buying signals</p>
+                            <p className="text-[12px] text-white/35">
+                              {preferences.signals.length} of {targetSignalOptions.length} selected
+                            </p>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Buying signals">
+                            {targetSignalOptions.map((option) => {
+                              const active = preferences.signals.includes(option.id);
+                              const isLast = active && preferences.signals.length === 1;
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  aria-disabled={isLast || undefined}
+                                  title={isLast ? "Keep at least one buying signal on." : undefined}
+                                  onClick={() => toggle("signals", option.id)}
+                                  className={cn(
+                                    cardBaseClass,
+                                    "items-start gap-3 p-3.5 sm:last:col-span-2",
+                                    active ? selectedCardClass : idleCardClass
+                                  )}
+                                >
+                                  <SelectionMark selected={active} square />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block text-[14px] font-medium text-white">{option.label}</span>
+                                    <span className="mt-1 block text-[12.5px] leading-relaxed text-white/45">
+                                      {option.detail}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="mt-3 text-[12px] leading-relaxed text-white/40">
+                            Keep at least one on so Flowmuse knows what to look for.
+                          </p>
+                        </div>
+
+                        <StepFooter
+                          onBack={() => goBackFrom("signals")}
+                          primaryLabel="Continue"
+                          onPrimary={() => advanceFrom("signals")}
+                        />
+                      </div>
+                    )}
+
+                    {step === "channels" && (
+                      <div>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title="Where should we listen?"
+                          description="All public channels are on. Turn off any you don't want Flowmuse to search."
+                        />
+
+                        <div className="mt-8">
+                          <div className="mb-2.5 flex items-center justify-between gap-3">
+                            <p className="text-[13px] font-medium text-white/75">
+                              Channels{" "}
+                              <span className="ml-1 font-normal text-white/40">
+                                {preferences.sources.length} of {targetSourceOptions.length} on
+                              </span>
+                            </p>
+                            {preferences.sources.length < targetSourceOptions.length && (
+                              <button
+                                type="button"
+                                onClick={selectAllSources}
+                                className="rounded-lg px-2 py-1 text-[12.5px] font-medium text-[#C3F432] transition-colors hover:text-[#d3f95c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+                              >
+                                Turn all on
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" role="group" aria-label="Channels">
+                            {targetSourceOptions.map((option) => {
+                              const active = preferences.sources.includes(option.id);
+                              const isLast = active && preferences.sources.length === 1;
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  aria-disabled={isLast || undefined}
+                                  title={isLast ? "Keep at least one channel on." : undefined}
+                                  onClick={() => toggle("sources", option.id)}
+                                  className={cn(
+                                    "flex min-h-[54px] w-full items-center gap-2 rounded-[14px] border px-2.5 py-2.5 text-left transition-[border-color,background-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-black active:scale-[0.995]",
+                                    active
+                                      ? "border-[#C3F432]/40 bg-[#C3F432]/[0.05] hover:border-[#C3F432]/55"
+                                      : "border-white/[0.09] bg-white/[0.02] hover:border-white/[0.18] hover:bg-white/[0.035]"
+                                  )}
+                                >
+                                  <PlatformIcon platform={option.id as Platform} size="sm" />
+                                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-white/90">
+                                    {option.label}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "grid size-4 shrink-0 place-items-center rounded-full border transition-colors duration-150",
+                                      active
+                                        ? "border-[#C3F432] bg-[#C3F432] text-black"
+                                        : "border-white/20 text-transparent"
+                                    )}
+                                    aria-hidden="true"
+                                  >
+                                    <Check className="size-2.5" strokeWidth={3} />
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="mt-3 text-[12px] leading-relaxed text-white/40">
+                            Keep at least one channel on. Only public posts and pages are searched.
+                          </p>
+                        </div>
+
+                        <StepFooter
+                          onBack={() => goBackFrom("channels")}
+                          primaryLabel="Continue"
+                          onPrimary={() => advanceFrom("channels")}
+                        />
+                      </div>
+                    )}
+
+                    {step === "focus" && (
+                      <div>
+                        <QuestionHeading
+                          headingRef={headingRef}
+                          title="Anywhere we should focus?"
+                          description="Optional. Add markets or topics to narrow the search. You can skip this and Flowmuse will keep the search open."
+                        />
+
+                        <div className="mt-8 space-y-5">
+                          <TagInput
+                            id="onboard-industries"
+                            label="Industries"
+                            values={preferences.industries}
+                            onChange={(industries) => setPreferences((current) => ({ ...current, industries }))}
+                            placeholder="SaaS, fintech, healthcare"
+                            max={12}
+                            suggestions={INDUSTRY_SUGGESTIONS}
+                          />
+                          <TagInput
+                            id="onboard-locations"
+                            label="Locations"
+                            values={preferences.locations}
+                            onChange={(locations) => setPreferences((current) => ({ ...current, locations }))}
+                            placeholder="United States, UK, remote"
+                            max={12}
+                            suggestions={LOCATION_SUGGESTIONS}
+                          />
+
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setMoreFocusOpen((open) => !open)}
+                              aria-expanded={moreFocusOpen}
+                              aria-controls="onboard-more-focus"
+                              className={cn(quietButtonClass, "-ml-2.5")}
+                            >
+                              {moreFocusOpen ? "Fewer options" : "Add topics to avoid"}
+                              <ChevronDown
+                                className={cn(
+                                  "size-4 transition-transform duration-200",
+                                  moreFocusOpen && "rotate-180"
+                                )}
+                                aria-hidden="true"
+                              />
+                            </button>
+                            {moreFocusOpen && (
+                              <div id="onboard-more-focus" className="mt-3.5">
+                                <TagInput
+                                  id="onboard-exclude"
+                                  label="Topics to avoid"
+                                  values={preferences.excludeTerms}
+                                  onChange={(excludeTerms) =>
+                                    setPreferences((current) => ({ ...current, excludeTerms }))
+                                  }
+                                  placeholder="job seekers, free templates"
+                                  max={20}
+                                  helper="Flowmuse will skip posts that mention these topics."
+                                  suggestions={EXCLUDE_SUGGESTIONS}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <StepFooter
+                          onBack={() => goBackFrom("focus")}
+                          onSkip={startAnalysis}
+                          primaryLabel="Build my brief"
+                          onPrimary={startAnalysis}
+                          primaryIcon={<Sparkles className="size-4" aria-hidden="true" />}
+                        />
+                      </div>
+                    )}
+
+                    {step === "research" && analysisInput && (
+                      <ScanningStep
+                        input={analysisInput}
+                        headingRef={headingRef}
+                        onDone={handleScanDone}
+                        onBack={() => updateStage("focus", -1)}
+                        onCancel={onCancel}
+                        onStatus={setScanStatus}
+                      />
+                    )}
+
+                    {step === "review" && details && (
+                      <ReviewStep
+                        details={details}
+                        headingRef={headingRef}
+                        variant={variant}
+                        confirming={confirming}
+                        error={confirmError}
+                        onBack={handleBackFromReview}
+                        onEdit={handleEditFromReview}
+                        onConfirm={handleConfirm}
+                      />
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </div>
+          </section>
+
+          {!isReview && (
+            <aside
+              aria-label="Live buyer brief"
+              className="hidden min-h-0 flex-col overflow-y-auto border-l border-white/[0.07] bg-[#070807] lg:flex"
+            >
+              {briefPanel}
+            </aside>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-/* ---------- Step 4: Live AI Research Stream ---------- */
+function SizeGlyph({ count, active }: { count: number; active: boolean }) {
+  return (
+    <span className="hidden shrink-0 items-end gap-[3px] sm:flex" aria-hidden="true">
+      {Array.from({ length: 6 }, (_, index) => (
+        <span
+          key={index}
+          className={cn(
+            "w-[3px] rounded-full transition-colors duration-150",
+            index >= count ? "bg-white/[0.07]" : active ? "bg-[#C3F432]" : "bg-white/20"
+          )}
+          style={{ height: `${8 + index * 2}px` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/* ---------- Research step ---------- */
 
 function ScanningStep({
   input,
+  headingRef,
   onDone,
   onBack,
   onCancel,
+  onStatus,
 }: {
   input: BusinessInput;
-  onDone: (d: BusinessDetails) => void;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  onDone: (details: BusinessDetails) => void;
   onBack: () => void;
   onCancel?: () => void;
+  onStatus?: (status: ScanStatus) => void;
 }) {
   const [current, setCurrent] = useState(0);
-  const [activity, setActivity] = useState<string>("Starting the research agent…");
+  const [activity, setActivity] = useState("Starting the research agent…");
   const [pagesRead, setPagesRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const onDoneRef = useRef(onDone);
+
   useEffect(() => {
     onDoneRef.current = onDone;
   }, [onDone]);
@@ -673,29 +1367,31 @@ function ScanningStep({
       setActivity("Starting the research agent…");
       analyzeBusiness(input, {
         signal: controller.signal,
-        onEvent: (e) => {
-          if (e.event === "step") {
-            setCurrent((c) => Math.max(c, e.data.index));
-            if (e.data.detail) {
-              setActivity(e.data.url ? `${e.data.detail} · ${shortUrl(e.data.url)}` : e.data.detail);
+        onEvent: (event) => {
+          if (event.event === "step") {
+            setCurrent((value) => Math.max(value, event.data.index));
+            if (event.data.detail) {
+              setActivity(
+                event.data.url ? `${event.data.detail} · ${shortUrl(event.data.url)}` : event.data.detail
+              );
             }
-          } else if (e.event === "page_crawled") {
-            if (e.data.ok) setPagesRead((n) => n + 1);
+          } else if (event.event === "page_crawled") {
+            if (event.data.ok) setPagesRead((value) => value + 1);
             setActivity(
-              e.data.ok
-                ? `Read ${e.data.title || shortUrl(e.data.url)}`
-                : `Skipped ${shortUrl(e.data.url)} — ${e.data.error ?? "failed"}`
+              event.data.ok
+                ? `Read ${event.data.title || shortUrl(event.data.url)}`
+                : `Skipped ${shortUrl(event.data.url)} — ${event.data.error ?? "failed"}`
             );
           }
         },
       })
-        .then((d) => {
+        .then((result) => {
           if (controller.signal.aborted) return;
           setCurrent(analyzeSteps.length);
-          onDoneRef.current(d);
+          onDoneRef.current(result);
         })
-        .catch((err: Error) => {
-          if (!controller.signal.aborted) setError(err.message || "Something went wrong.");
+        .catch((reason: Error) => {
+          if (!controller.signal.aborted) setError(reason.message || "Something went wrong.");
         });
     }, 0);
 
@@ -706,339 +1402,564 @@ function ScanningStep({
   }, [input, attempt]);
 
   const percent = Math.round((Math.min(current, analyzeSteps.length) / analyzeSteps.length) * 100);
+  const reportedPercent = error ? 0 : percent;
+
+  useEffect(() => {
+    onStatus?.({ percent: reportedPercent, activity, pagesRead, error });
+  }, [reportedPercent, activity, pagesRead, error, onStatus]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">
-            Analyzing {input.name}
-          </h2>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Globe className="size-3.5 shrink-0" />
-            {shortUrl(input.website)}
-          </p>
-        </div>
-        <span className="rounded-full border border-border bg-background/70 px-2.5 py-1 font-mono text-xs tabular-nums text-muted-foreground">
-          {error ? "Paused" : `${percent}%`}
-        </span>
-      </div>
-
-      <Progress value={error ? 0 : percent} className="h-1.5" />
+    <div>
+      <QuestionHeading
+        headingRef={headingRef}
+        title="Building your buyer brief"
+        description={
+          <>
+            Reading <span className="text-white/75">{shortUrl(input.website)}</span> for {input.name}. Flowmuse
+            maps your audience, pain points, and search phrases.
+          </>
+        }
+      />
 
       {error ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          {error}
+        <div
+          className="mt-7 flex items-start gap-3 rounded-[16px] border border-red-400/20 bg-red-400/[0.06] p-4"
+          role="alert"
+        >
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-red-300" aria-hidden="true" />
+          <div>
+            <p className="text-[13.5px] font-medium text-red-100">Research paused</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-red-200/80">{error}</p>
+          </div>
         </div>
       ) : (
-        <ul className="space-y-3 rounded-xl border border-border/80 bg-background/40 p-4">
-          {analyzeSteps.map((label, i) => {
-            const done = i < current;
-            const active = i === current;
-            return (
-              <li
-                key={label}
-                className={cn(
-                  "flex items-start gap-3 text-sm transition-colors",
-                  i > current && "text-muted-foreground/50"
-                )}
-              >
-                <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
-                  {done ? (
-                    <span className="grid size-5 place-items-center rounded-full bg-brand/15 text-brand-bright">
-                      <Check className="size-3.5" />
-                    </span>
-                  ) : active ? (
-                    <Spinner className="size-4 text-brand-bright" />
-                  ) : (
-                    <span className="size-1.5 rounded-full bg-muted-foreground/35" />
+        <>
+          <div className="mt-7">
+            <div className="flex items-center justify-between gap-3 text-[12px]">
+              <span className="text-white/40">
+                {pagesRead > 0
+                  ? `${pagesRead} page${pagesRead === 1 ? "" : "s"} read`
+                  : "Starting research"}
+              </span>
+              <span className="font-medium tabular-nums text-white/65">{percent}%</span>
+            </div>
+            <div
+              className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.07]"
+              role="progressbar"
+              aria-label="Research progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+            >
+              <div
+                className="h-full rounded-full bg-[#C3F432] transition-[width] duration-500 ease-out"
+                style={{ width: `${Math.max(percent, 3)}%` }}
+              />
+            </div>
+          </div>
+
+          <ul className="mt-5 overflow-hidden rounded-[18px] border border-white/[0.08] bg-white/[0.02]">
+            {analyzeSteps.map((label, index) => {
+              const done = index < current;
+              const active = index === current;
+              return (
+                <li
+                  key={label}
+                  className={cn(
+                    "flex items-start gap-3 px-4 py-3 transition-colors sm:px-5",
+                    index !== analyzeSteps.length - 1 && "border-b border-white/[0.06]",
+                    index > current && "opacity-55"
                   )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className={cn("block font-medium", active && "text-foreground")}>{label}</span>
-                  {active && (
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {activity}
-                      {pagesRead > 0 && ` · ${pagesRead} page${pagesRead === 1 ? "" : "s"} read`}
+                >
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center" aria-hidden="true">
+                    {done ? (
+                      <span className="grid size-5 place-items-center rounded-full bg-[#C3F432]/[0.12] text-[#C3F432]">
+                        <Check className="size-3" strokeWidth={3} />
+                      </span>
+                    ) : active ? (
+                      <Spinner className="size-4 text-[#C3F432]" />
+                    ) : (
+                      <span className="size-1.5 rounded-full bg-white/20" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        "block text-[13.5px]",
+                        done
+                          ? "font-medium text-white/70"
+                          : active
+                            ? "font-medium text-white"
+                            : "text-white/40"
+                      )}
+                    >
+                      {label}
                     </span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                    {active && (
+                      <span className="mt-0.5 block truncate text-[12px] leading-relaxed text-white/45">
+                        {activity}
+                        {pagesRead > 0 && ` · ${pagesRead} page${pagesRead === 1 ? "" : "s"} read`}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
-      <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-5">
-        {error ? (
-          <>
-            <Button type="button" variant="outline" onClick={onBack} className="h-10 gap-2">
-              <ArrowLeft className="size-4" />
-              Edit targeting
-            </Button>
-            <Button type="button" onClick={() => setAttempt((a) => a + 1)} className="h-10 px-5">
-              Try again
-            </Button>
-          </>
-        ) : (
-          <>
-            <span className="text-xs text-muted-foreground">Usually takes 10–25 seconds</span>
-            {onCancel && (
-              <Button type="button" variant="outline" onClick={onCancel} className="h-10">
-                Cancel
-              </Button>
-            )}
-          </>
-        )}
-      </div>
+      {error ? (
+        <div className={cn(footerClass, "mt-7")}>
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-white/60 transition-colors hover:bg-white/[0.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Edit answers</span>
+            <span className="sm:hidden">Back</span>
+          </button>
+          <button type="button" onClick={() => setAttempt((value) => value + 1)} className={primaryButtonClass}>
+            <RefreshCw className="size-4" aria-hidden="true" />
+            Try again
+          </button>
+        </div>
+      ) : (
+        <div className={cn(footerClass, "mt-7")}>
+          <p className="text-[12px] leading-relaxed text-white/40">
+            This usually takes 10–25 seconds. Keep this tab open.
+          </p>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex h-10 shrink-0 items-center rounded-lg border border-white/[0.1] px-4 text-[13px] font-medium text-white/65 transition-colors hover:bg-white/[0.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-/* ---------- Step 5: ICP Review & Launch ---------- */
+/* ---------- Review & launch step ---------- */
 
 function ReviewStep({
   details,
-  onBack,
-  onConfirm,
-  confirming,
+  headingRef,
   variant,
+  confirming,
+  error,
+  onBack,
+  onEdit,
+  onConfirm,
 }: {
   details: BusinessDetails;
-  onBack: () => void;
-  onConfirm: () => void;
-  confirming?: boolean;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   variant: "page" | "dialog";
+  confirming: boolean;
+  error: string | null;
+  onBack: () => void;
+  onEdit: (target: QuestionId) => void;
+  onConfirm: () => void;
 }) {
   const icp = details.idealCustomerProfile;
+  const targeting = details.targetingPreferences;
   const socials = [
     { key: "x" as const, label: "X", href: details.socialLinks.x },
     { key: "linkedin" as const, label: "LinkedIn", href: details.socialLinks.linkedin },
     { key: "instagram" as const, label: "Instagram", href: details.socialLinks.instagram },
-  ].filter((s): s is { key: "x" | "linkedin" | "instagram"; label: string; href: string } => Boolean(s.href));
+  ].filter(
+    (social): social is { key: "x" | "linkedin" | "instagram"; label: string; href: string } =>
+      Boolean(social.href)
+  );
+  const hasMoreResearch =
+    icp.roles.length > 0 ||
+    icp.industries.length > 0 ||
+    details.pricing.plans.length > 0 ||
+    socials.length > 0;
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start gap-3.5">
-        <BusinessLogo name={details.name} logoUrl={details.logoUrl} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-lg font-semibold sm:text-xl">{details.name}</h2>
-            {details.productType !== "other" && <Badge>{details.productType}</Badge>}
-            {details.industry && <Badge variant="outline">{details.industry}</Badge>}
+    <div>
+      <QuestionHeading
+        headingRef={headingRef}
+        title="Your buyer radar is ready"
+        description="Check what Flowmuse found. Edit any answer, then launch your workspace."
+      />
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-7">
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-start gap-3.5">
+            <BusinessLogo name={details.name} logoUrl={details.logoUrl} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[20px] leading-tight font-semibold tracking-[-0.02em] break-words text-white">
+                  {details.name}
+                </h2>
+                {details.productType !== "other" && (
+                  <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-white/65">
+                    {details.productType}
+                  </span>
+                )}
+                {details.industry && (
+                  <span className="rounded-md border border-white/[0.08] px-2 py-0.5 text-[11px] text-white/50">
+                    {details.industry}
+                  </span>
+                )}
+              </div>
+              {details.tagline && (
+                <p className="mt-1 text-[13.5px] leading-relaxed text-white/55">{details.tagline}</p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/45">
+                <a
+                  href={details.website}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+                >
+                  <Globe className="size-3.5" aria-hidden="true" />
+                  {shortUrl(details.website)}
+                  <ExternalLink className="size-3 text-white/35" aria-hidden="true" />
+                </a>
+                {details.pagesCrawled > 0 && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <FileText className="size-3.5" aria-hidden="true" />
+                    {details.pagesCrawled} page{details.pagesCrawled === 1 ? "" : "s"} analyzed
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-          {details.tagline && <p className="mt-1 text-sm text-muted-foreground">{details.tagline}</p>}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <a
-              href={details.website}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
-            >
-              <Globe className="size-3.5" />
-              {shortUrl(details.website)}
-            </a>
-            {details.pagesCrawled > 0 && (
-              <span className="inline-flex items-center gap-1">
-                <FileText className="size-3.5" />
-                {details.pagesCrawled} page{details.pagesCrawled === 1 ? "" : "s"} analyzed
+
+          <section className="rounded-[18px] border border-white/[0.08] bg-white/[0.02] p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-[13px] font-medium text-white/65">What Flowmuse read</h3>
+              <EditButton onClick={() => onEdit("product")} label="Edit offer" disabled={confirming} />
+            </div>
+            <p className="mt-2.5 text-[13.5px] leading-[1.65] text-white/75">{details.summary}</p>
+            {details.usedDescriptionFallback && (
+              <p className="mt-3 flex items-start gap-2 rounded-xl bg-white/[0.04] px-3 py-2.5 text-[12px] leading-relaxed text-white/50">
+                <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                The site had limited readable text, so this profile uses your description.
+              </p>
+            )}
+          </section>
+
+          <section className="overflow-hidden rounded-[18px] border border-white/[0.08] bg-white/[0.02]">
+            <div className="border-b border-white/[0.06] px-5 py-3.5">
+              <h3 className="text-[13px] font-medium text-white/65">Your answers</h3>
+            </div>
+            <ul className="divide-y divide-white/[0.06]">
+              <AnswerRow
+                label="Buyer type"
+                onEdit={() => onEdit("customerType")}
+                disabled={confirming}
+              >
+                {customerTypeLabel(targeting.customerType)}
+              </AnswerRow>
+              <AnswerRow label="Buyer roles" onEdit={() => onEdit("roles")} disabled={confirming}>
+                <InlineTags items={targeting.buyerRoles} empty="Let Flowmuse infer" />
+              </AnswerRow>
+              <AnswerRow
+                label="Company size"
+                onEdit={() => onEdit("companySize")}
+                disabled={confirming}
+              >
+                <InlineTags items={targeting.companySizes} empty="Any size" />
+              </AnswerRow>
+              <AnswerRow label="Buying signals" onEdit={() => onEdit("signals")} disabled={confirming}>
+                <InlineTags items={targeting.signals.map((signal) => labelForSignal(signal))} />
+              </AnswerRow>
+              <AnswerRow label="Channels" onEdit={() => onEdit("channels")} disabled={confirming}>
+                <InlineTags items={targeting.sources.map((source) => labelForSource(source))} />
+              </AnswerRow>
+              <AnswerRow label="Focus" onEdit={() => onEdit("focus")} disabled={confirming}>
+                {targeting.industries.length > 0 ||
+                targeting.locations.length > 0 ||
+                targeting.excludeTerms.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {targeting.industries.map((item) => (
+                      <span key={`industry-${item}`} className={tagClass}>
+                        {item}
+                      </span>
+                    ))}
+                    {targeting.locations.map((item) => (
+                      <span key={`location-${item}`} className={tagClass}>
+                        {item}
+                      </span>
+                    ))}
+                    {targeting.excludeTerms.map((item) => (
+                      <span
+                        key={`exclude-${item}`}
+                        className={cn(tagClass, "text-white/45 line-through decoration-white/25")}
+                      >
+                        Avoid: {item}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[12.5px] text-white/40">Open focus</span>
+                )}
+              </AnswerRow>
+            </ul>
+          </section>
+        </div>
+
+        <aside aria-label="Research findings" className="min-w-0">
+          <div className="rounded-[18px] border border-white/[0.08] bg-[#070807] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-medium text-white/65">Found by research</h2>
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#C3F432]">
+                <span className="size-1.5 rounded-full bg-[#C3F432]" aria-hidden="true" />
+                Ready
               </span>
+            </div>
+
+            <div className="mt-5 space-y-5">
+              <Finding title="Target audience">
+                <InlineTags items={details.targetAudience} empty="Not detected" />
+              </Finding>
+              <Finding title="Pain points">
+                <BulletList items={icp.painPoints} limit={4} />
+              </Finding>
+              <Finding title="Search keywords">
+                <InlineTags items={details.keywords} limit={10} empty="Not detected" />
+              </Finding>
+              <Finding title="Competitors">
+                <InlineTags items={details.competitors} limit={8} empty="Not detected" />
+              </Finding>
+            </div>
+
+            {hasMoreResearch && (
+              <details className="group mt-5 border-t border-white/[0.07] pt-4">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded text-[12.5px] font-medium text-white/50 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 [&::-webkit-details-marker]:hidden">
+                  More research
+                  <ChevronDown
+                    className="size-4 transition-transform duration-200 group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="mt-4 space-y-4">
+                  {icp.roles.length > 0 && (
+                    <Finding title="Decision makers">
+                      <InlineTags items={icp.roles} />
+                    </Finding>
+                  )}
+                  {icp.industries.length > 0 && (
+                    <Finding title="Industries">
+                      <InlineTags items={icp.industries} />
+                    </Finding>
+                  )}
+                  {details.pricing.plans.length > 0 && (
+                    <Finding title="Detected pricing">
+                      <ul className="space-y-1.5">
+                        {details.pricing.plans.slice(0, 4).map((plan) => (
+                          <li
+                            key={`${plan.name}-${plan.price}`}
+                            className="flex items-start justify-between gap-3 rounded-lg border border-white/[0.07] px-2.5 py-1.5 text-[12px]"
+                          >
+                            <span className="text-white/65">{plan.name}</span>
+                            <span className="shrink-0 font-medium text-white/80">{plan.price}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Finding>
+                  )}
+                  {socials.length > 0 && (
+                    <Finding title="Social profiles">
+                      <div className="flex flex-wrap gap-2">
+                        {socials.map(({ key, label, href }) => (
+                          <a
+                            key={key}
+                            href={href}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-2.5 py-1 text-[12px] text-white/65 transition-colors hover:bg-white/[0.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+                          >
+                            <PlatformIcon platform={key} size="xs" />
+                            {label}
+                            <ExternalLink className="size-3 text-white/35" aria-hidden="true" />
+                          </a>
+                        ))}
+                      </div>
+                    </Finding>
+                  )}
+                </div>
+              </details>
             )}
           </div>
-        </div>
+        </aside>
       </div>
 
-      <div className={cn("grid gap-3", variant === "dialog" && "max-h-[54vh] overflow-y-auto pr-1")}>
-        <ReviewSection icon={Building2} title="Offer summary">
-          <p className="text-sm leading-relaxed text-foreground/90">{details.summary}</p>
-          {details.usedDescriptionFallback && (
-            <p className="flex items-start gap-1.5 rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground">
-              <Info className="mt-px size-3.5 shrink-0" />
-              The site had limited readable text, so this profile uses your description.
-            </p>
-          )}
-        </ReviewSection>
-
-        <ReviewSection icon={Target} title="Targeting & channels">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field icon={Users} label={`Customer type · ${details.targetingPreferences.customerType}`}>
-              <Tags items={details.targetingPreferences.buyerRoles.length ? details.targetingPreferences.buyerRoles : ["Any buyer role"]} />
-            </Field>
-            <Field icon={Briefcase} label="Company size">
-              <Tags items={details.targetingPreferences.companySizes.length ? details.targetingPreferences.companySizes : ["Any size"]} />
-            </Field>
-            <Field icon={Target} label="Buying signals">
-              <Tags items={details.targetingPreferences.signals.map((signal) => targetSignalOptions.find((o) => o.id === signal)?.label ?? signal)} />
-            </Field>
-            <Field icon={Share2} label="Active sources">
-              <Tags items={details.targetingPreferences.sources.map((source) => targetSourceOptions.find((o) => o.id === source)?.label ?? source)} />
-            </Field>
-          </div>
-        </ReviewSection>
-
-        <div className="grid gap-3 md:grid-cols-2">
-          <ReviewSection icon={UserCheck} title="Ideal customer profile">
-            <div className="space-y-3">
-              <Field icon={Users} label="Target audience">
-                <Tags items={details.targetAudience} />
-              </Field>
-              <Field icon={Factory} label="Decision makers">
-                <Tags items={icp.roles} />
-              </Field>
-            </div>
-          </ReviewSection>
-
-          <ReviewSection icon={TriangleAlert} title="Customer pain points">
-            <BulletList items={icp.painPoints} />
-          </ReviewSection>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-2">
-          <ReviewSection icon={Hash} title="Buyer-intent keywords">
-            <Tags items={details.keywords} />
-          </ReviewSection>
-          <ReviewSection icon={Swords} title="Competitors">
-            <Tags items={details.competitors} variant="outline" />
-          </ReviewSection>
-        </div>
-
-        {(details.pricing.plans.length > 0 || socials.length > 0) && (
-          <div className="grid gap-3 md:grid-cols-2">
-            {details.pricing.plans.length > 0 && (
-              <ReviewSection icon={CircleDollarSign} title="Detected pricing">
-                <div className="grid gap-1.5">
-                  {details.pricing.plans.slice(0, 4).map((p) => (
-                    <div
-                      key={`${p.name}-${p.price}`}
-                      className="flex items-start justify-between gap-3 rounded-md border px-2.5 py-1.5 text-xs"
-                    >
-                      <span>{p.name}</span>
-                      <span className="font-medium">{p.price}</span>
-                    </div>
-                  ))}
-                </div>
-              </ReviewSection>
-            )}
-            {socials.length > 0 && (
-              <ReviewSection icon={Share2} title="Social profiles">
-                <div className="flex flex-wrap gap-2">
-                  {socials.map(({ key, label, href }) => (
-                    <a
-                      key={key}
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
-                    >
-                      <PlatformIcon platform={key} size="xs" />
-                      {label}
-                      <ExternalLink className="size-3 text-muted-foreground" />
-                    </a>
-                  ))}
-                </div>
-              </ReviewSection>
-            )}
+      <div
+        className={cn(
+          footerClass,
+          "flex-col items-stretch justify-start gap-3 lg:sticky lg:bottom-0 lg:z-10 lg:mt-7 lg:border-t lg:border-white/[0.08] lg:bg-black/95 lg:px-0 lg:pt-4 lg:pb-4 lg:backdrop-blur-md"
+        )}
+      >
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[13px] leading-relaxed text-red-200"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-red-300" aria-hidden="true" />
+            <span>{error}</span>
           </div>
         )}
-      </div>
-
-      <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-5">
-        <Button type="button" variant="outline" onClick={onBack} disabled={confirming} className="h-10 gap-2">
-          <ArrowLeft className="size-4" />
-          Adjust targeting
-        </Button>
-        <Button type="button" onClick={onConfirm} disabled={confirming} className="h-10 gap-2 px-5">
-          {confirming ? <Spinner /> : <Plus className="size-4" />}
-          {variant === "page" ? "Launch workspace" : "Add business"}
-        </Button>
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            disabled={confirming}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-white/60 transition-colors hover:bg-white/[0.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 disabled:pointer-events-none disabled:opacity-40"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Adjust targeting</span>
+            <span className="sm:hidden">Back</span>
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={confirming}
+            aria-busy={confirming || undefined}
+            className={primaryButtonClass}
+          >
+            {confirming ? (
+              <Spinner className="size-4" />
+            ) : (
+              <Sparkles className="size-4" aria-hidden="true" />
+            )}
+            {variant === "page" ? "Launch workspace" : "Add business"}
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
-function shortUrl(url: string) {
-  try {
-    const u = new URL(url);
-    return u.pathname === "/" ? u.hostname : `${u.hostname}${u.pathname}`;
-  } catch {
-    return url;
-  }
-}
-
-function BusinessLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl border bg-muted text-base font-semibold">
-      {logoUrl && !failed ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logoUrl} alt="" className="size-full object-contain p-1" onError={() => setFailed(true)} />
-      ) : (
-        name.charAt(0).toUpperCase()
-      )}
-    </div>
-  );
-}
-
-function ReviewSection({
-  icon: Icon,
-  title,
-  children,
+function EditButton({
+  onClick,
+  label,
+  ariaLabel,
+  disabled,
 }: {
-  icon: LucideIcon;
-  title: string;
-  children: React.ReactNode;
+  onClick: () => void;
+  label: string;
+  ariaLabel?: string;
+  disabled?: boolean;
 }) {
   return (
-    <section className="grid min-w-0 content-start gap-2.5 rounded-xl border bg-background/45 p-3.5">
-      <h3 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-brand/12 text-brand-bright">
-          <Icon className="size-3.5" />
-        </span>
-        {title}
-      </h3>
-      {children}
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className="shrink-0 rounded-lg px-2 py-1 text-[12.5px] font-medium text-white/45 transition-colors hover:bg-white/[0.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50 disabled:pointer-events-none disabled:opacity-40"
+    >
+      {label}
+    </button>
+  );
+}
+
+function AnswerRow({
+  label,
+  onEdit,
+  disabled,
+  children,
+}: {
+  label: string;
+  onEdit: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex items-start gap-4 px-5 py-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-[11.5px] font-medium text-white/45">{label}</p>
+        <div className="mt-1 text-[13px] leading-relaxed text-white/80">{children}</div>
+      </div>
+      <EditButton
+        onClick={onEdit}
+        label="Edit"
+        ariaLabel={`Edit ${label.toLowerCase()}`}
+        disabled={disabled}
+      />
+    </li>
+  );
+}
+
+function Finding({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="text-[11.5px] font-medium text-white/45">{title}</h3>
+      <div className="mt-2">{children}</div>
     </section>
   );
 }
 
-function Field({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: React.ReactNode }) {
+const tagClass =
+  "inline-flex max-w-full items-center rounded-[7px] border border-white/[0.08] bg-white/[0.035] px-2 py-1 text-[12px] leading-[1.3] break-words text-white/75";
+
+function InlineTags({
+  items,
+  empty = "Not detected",
+  limit,
+}: {
+  items: string[];
+  empty?: string;
+  limit?: number;
+}) {
+  const shown = limit ? items.slice(0, limit) : items;
+  const hidden = limit ? Math.max(0, items.length - shown.length) : 0;
+
+  if (shown.length === 0) {
+    return <span className="text-[12.5px] text-white/40">{empty}</span>;
+  }
+
   return (
-    <div className="grid content-start gap-1.5">
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Icon className="size-3.5" /> {label}
-      </p>
-      {children}
+    <div className="flex flex-wrap gap-1.5">
+      {shown.map((item) => (
+        <span key={item} className={tagClass}>
+          {item}
+        </span>
+      ))}
+      {hidden > 0 && <span className="px-1 py-1 text-[12px] text-white/35">+{hidden} more</span>}
     </div>
   );
 }
 
-function BulletList({ items }: { items: string[] }) {
-  if (!items.length) return <Empty />;
+function BulletList({ items, limit }: { items: string[]; limit?: number }) {
+  if (items.length === 0) {
+    return <span className="text-[12.5px] text-white/40">Not detected</span>;
+  }
+
+  const shown = limit ? items.slice(0, limit) : items;
+
   return (
-    <ul className="grid gap-1.5">
-      {items.slice(0, 5).map((t) => (
-        <li key={t} className="flex items-start gap-2 text-xs leading-relaxed">
-          <Check className="mt-0.5 size-3.5 shrink-0 text-brand-bright" />
-          <span>{t}</span>
+    <ul className="space-y-2">
+      {shown.map((item) => (
+        <li key={item} className="flex items-start gap-2 text-[12.5px] leading-relaxed text-white/70">
+          <span className="mt-[7px] size-1 shrink-0 rounded-full bg-[#C3F432]" aria-hidden="true" />
+          <span>{item}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-function Empty() {
-  return <p className="text-xs text-muted-foreground">Not detected</p>;
-}
-
-function Tags({ items, variant = "secondary" }: { items: string[]; variant?: "secondary" | "outline" }) {
-  if (!items.length) return <Empty />;
+function BusinessLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.slice(0, 10).map((t) => (
-        <Badge key={t} variant={variant} className="h-auto max-w-full py-0.5 text-[11px] font-normal whitespace-normal">
-          {t}
-        </Badge>
-      ))}
+    <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.04] text-base font-semibold text-white/80">
+      {logoUrl && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logoUrl} alt="" className="size-full object-contain p-1" onError={() => setFailed(true)} />
+      ) : (
+        name.charAt(0).toUpperCase()
+      )}
     </div>
   );
 }

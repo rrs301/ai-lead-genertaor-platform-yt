@@ -1,6 +1,5 @@
 import { BusinessOnboardingWizard } from "@/components/app/business-onboarding-wizard";
 import { LeadDashboard } from "@/components/app/lead-dashboard";
-import { PageShell } from "@/components/app/page-placeholder";
 import { getBusinessSwitcherData, getDbUser } from "@/lib/businesses";
 import { getDashboardData } from "@/lib/leads";
 
@@ -17,10 +16,6 @@ export default async function DashboardPage() {
     return <LeadDashboard business={{ id: active.id, name: active.name }} initial={data} firstName={firstName} />;
   }
 
-  // First-time onboarding: dedicated multi-step wizard instead of empty placeholder tiles.
-  return (
-    <PageShell>
-      <BusinessOnboardingWizard variant="page" firstName={firstName} />
-    </PageShell>
-  );
+  // First-time onboarding: dedicated full-screen multi-step wizard instead of empty placeholder tiles.
+  return <BusinessOnboardingWizard variant="page" firstName={firstName} />;
 }
