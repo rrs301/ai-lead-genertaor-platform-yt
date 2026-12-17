@@ -1,5 +1,6 @@
 import "server-only";
 import type { LeadPlatform } from "@/db/schema";
+import { HttpStatusError, isTransient, parseRetryAfter, withResilience } from "@/lib/resilience";
 
 /** Common shape every search/fetch tool returns. */
 export type SourceResult = {
@@ -165,16 +166,34 @@ export function cached<T>(ctx: ToolContext, key: string, fallback: T, fn: () => 
   return p;
 }
 
-/** fetch with a timeout tied to the run's signal. Throws on non-2xx. */
+/**
+ * fetch with a timeout tied to the run's signal. Throws HttpStatusError on non-2xx.
+ * Transient faults (socket errors, 429/5xx, honouring Retry-After) are retried with
+ * backoff; timeouts are not, so a hung host cannot multiply the tool latency.
+ */
 export async function getJson<T>(url: string, init: RequestInit & { signal?: AbortSignal } = {}): Promise<T> {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const res = await fetch(url, {
-    ...init,
-    cache: "no-store",
-    signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}`);
-  return (await res.json()) as T;
+  const host = new URL(url).hostname;
+  return withResilience(
+    host,
+    async () => {
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      const res = await fetch(url, {
+        ...init,
+        cache: "no-store",
+        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+      });
+      if (!res.ok) {
+        throw new HttpStatusError(res.status, `HTTP ${res.status} from ${host}`, parseRetryAfter(res.headers.get("retry-after")));
+      }
+      return (await res.json()) as T;
+    },
+    {
+      retries: 2,
+      signal: init.signal,
+      isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
+      label: `getJson:${host}`,
+    }
+  );
 }
 
 /* ---------- Text helpers ---------- */

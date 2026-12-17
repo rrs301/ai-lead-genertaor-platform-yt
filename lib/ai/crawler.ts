@@ -5,6 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { normalizeWebsite } from "@/lib/business-schema";
+import { isTransient, withResilience } from "@/lib/resilience";
 
 export const PAGE_TIMEOUT_MS = 10_000;
 export const MAX_TEXT_CHARS = 15_000;
@@ -149,20 +150,35 @@ function headerString(value: string | string[] | undefined): string {
 
 export async function fetchHtml(rawUrl: string, signal?: AbortSignal) {
   let target = await resolvePublicUrl(rawUrl);
-  const timeout = AbortSignal.timeout(PAGE_TIMEOUT_MS);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  // The 10s budget spans the whole redirect chain (and any retry), as before.
+  const deadline = Date.now() + PAGE_TIMEOUT_MS;
 
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const res = await fetchPinned(target, {
-        signal: combined,
-        headers: {
-          "user-agent":
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 FlowmuseBot/1.0",
-          accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-          "accept-language": "en-US,en;q=0.9",
+      const host = target.url.hostname;
+      // One quick retry for socket-level blips only: timeouts, HTTP responses and
+      // caller aborts keep their existing behaviour (the reader fallback covers the rest).
+      const res = await withResilience(
+        host,
+        async () => {
+          const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+          try {
+            return await fetchPinned(target, {
+              signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+              headers: {
+                "user-agent":
+                  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 FlowmuseBot/1.0",
+                accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                "accept-language": "en-US,en;q=0.9",
+              },
+            });
+          } catch (err) {
+            if (timeout.aborted) throw new CrawlError(`Timed out after ${PAGE_TIMEOUT_MS / 1000}s`);
+            throw err;
+          }
         },
-      });
+        { retries: 1, baseDelayMs: 300, signal, isRetryable: (err) => !(err instanceof CrawlError) && isTransient(err), label: `fetch:${host}` }
+      );
 
       if (res.status >= 300 && res.status < 400 && headerString(res.headers.location)) {
         target = await resolvePublicUrl(new URL(headerString(res.headers.location), target.url).toString());
@@ -180,7 +196,6 @@ export async function fetchHtml(rawUrl: string, signal?: AbortSignal) {
     }
     throw new CrawlError("Too many redirects");
   } catch (err) {
-    if (timeout.aborted) throw new CrawlError(`Timed out after ${PAGE_TIMEOUT_MS / 1000}s`);
     if (signal?.aborted) throw err;
     if (err instanceof CrawlError) throw err;
     throw new CrawlError(`Could not load page: ${(err as Error).message}`);

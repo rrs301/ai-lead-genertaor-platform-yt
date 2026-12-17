@@ -1,5 +1,6 @@
 import "server-only";
 import * as cheerio from "cheerio";
+import { HttpStatusError, isTransient, parseRetryAfter, withResilience } from "@/lib/resilience";
 import {
   BROWSER_UA,
   REQUEST_TIMEOUT_MS,
@@ -113,18 +114,31 @@ async function tavily(
 
 async function duckduckgo(query: string, evergreen: boolean, signal?: AbortSignal): Promise<SourceResult[]> {
   await throttle("html.duckduckgo.com", 2_000, signal);
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const df = evergreen ? "" : "&df=m";
-  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}${df}`, {
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: {
-      "user-agent": BROWSER_UA,
-      accept: "text/html,application/xhtml+xml",
-      "accept-language": "en-US,en;q=0.9",
+  // One quick retry for socket blips / 5xx; a bot check or timeout fails over to the next provider.
+  const res = await withResilience(
+    "html.duckduckgo.com",
+    async () => {
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}${df}`, {
+        cache: "no-store",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: {
+          "user-agent": BROWSER_UA,
+          accept: "text/html,application/xhtml+xml",
+          "accept-language": "en-US,en;q=0.9",
+        },
+      });
+      if (!r.ok) throw new HttpStatusError(r.status, `HTTP ${r.status}`, parseRetryAfter(r.headers.get("retry-after")));
+      return r;
     },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    {
+      retries: 1,
+      signal,
+      isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
+      label: "duckduckgo",
+    }
+  );
   const $ = cheerio.load(await res.text());
 
   const results: SourceResult[] = [];

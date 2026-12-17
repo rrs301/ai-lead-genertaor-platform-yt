@@ -1,6 +1,7 @@
 import "server-only";
 import * as cheerio from "cheerio";
 import { CrawlError, MAX_TEXT_CHARS, assertPublicUrl, fetchHtml, fetchPinned, resolvePublicUrl } from "@/lib/ai/crawler";
+import { isTransient, withResilience } from "@/lib/resilience";
 import {
   BROWSER_UA,
   REQUEST_TIMEOUT_MS,
@@ -109,15 +110,29 @@ function extract(html: string, url: string): PageContent {
 async function jinaReader(url: string, signal?: AbortSignal) {
   await assertPublicUrl(url);
   await throttle("r.jina.ai", 3_000, signal);
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   // Pinned connection to r.jina.ai, redirects never followed (a redirect could
   // otherwise leave the validated host), body capped before it is buffered.
   const target = await resolvePublicUrl(`https://r.jina.ai/${url}`);
-  const res = await fetchPinned(target, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { "user-agent": BROWSER_UA, accept: "text/plain", "x-return-format": "text" },
-    maxBytes: 1_000_000,
-  });
+  // One retry for socket blips; backoff stays ≥ the 3s per-host spacing. Status
+  // errors and timeouts surface immediately — this is already the fallback path.
+  const res = await withResilience(
+    "r.jina.ai",
+    async () => {
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      return fetchPinned(target, {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { "user-agent": BROWSER_UA, accept: "text/plain", "x-return-format": "text" },
+        maxBytes: 1_000_000,
+      });
+    },
+    {
+      retries: 1,
+      baseDelayMs: 6_000,
+      signal,
+      isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
+      label: "jinaReader",
+    }
+  );
   if (res.status >= 300 && res.status < 400) throw new Error("Reader fallback attempted a redirect; refusing to follow it.");
   if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
   return res.text.trim();

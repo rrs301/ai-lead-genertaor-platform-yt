@@ -4,7 +4,7 @@ import type {
   ChatCompletionContentPart,
   ChatCompletionCreateParamsNonStreaming,
 } from "openai/resources/chat/completions";
-import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
+import { isK3, kimiChat, kimiConfig } from "@/lib/ai/kimi";
 import { extractJson } from "@/lib/ai/json";
 import { isAiBudgetExceeded, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
 
@@ -56,7 +56,7 @@ export async function kimiLookJson<S extends z.ZodType>(
   };
   if (isK3(model)) params.reasoning_effort = reasoningEffort;
   try {
-    const res = await kimi().chat.completions.create(params, { signal });
+    const res = await kimiChat(params, { signal });
     recordAiUsage(cost, model, res.usage);
     const parsed = schema.safeParse(extractJson(res.choices[0]?.message?.content ?? ""));
     return parsed.success ? parsed.data : null;

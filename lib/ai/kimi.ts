@@ -1,5 +1,7 @@
 import "server-only";
 import OpenAI from "openai";
+import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
+import { withResilience } from "@/lib/resilience";
 /**
  * Model requests go through Requesty using its OpenAI-compatible API. Server-only: the key never reaches the browser.
  *
@@ -33,6 +35,24 @@ export function kimi() {
     client = new OpenAI({ apiKey, baseURL, timeout: 120_000, maxRetries: 2 });
   }
   return client;
+}
+
+/**
+ * One non-streaming chat completion behind the "ai" circuit breaker.
+ * The OpenAI client already retries transient HTTP failures (maxRetries: 2)
+ * with its own backoff, so this layer adds only fail-fast: once the gateway has
+ * failed repeatedly, later calls throw CircuitOpenError immediately instead of
+ * each one burning minutes of the run budget.
+ */
+export function kimiChat(
+  params: ChatCompletionCreateParamsNonStreaming,
+  options: { signal?: AbortSignal } = {}
+): Promise<ChatCompletion> {
+  return withResilience("ai", () => kimi().chat.completions.create(params, options), {
+    retries: 0,
+    signal: options.signal,
+    label: "kimi",
+  });
 }
 
 /** True for the K3 family, which rejects custom temperature/top_p and uses `reasoning_effort`. */

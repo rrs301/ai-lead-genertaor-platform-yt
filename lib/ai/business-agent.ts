@@ -7,7 +7,7 @@ import type {
 import { businessProfileSchema, type BusinessProfile } from "@/lib/business-schema";
 import { analyzeSteps, type BusinessInput } from "@/lib/analyze-business";
 import type { CrawledPage } from "@/db/schema";
-import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
+import { isK3, kimiChat, kimiConfig } from "@/lib/ai/kimi";
 import { fetchPage, isOnSite, type FetchedPage } from "@/lib/ai/crawler";
 
 const MAX_STEPS = 8;
@@ -206,7 +206,7 @@ export async function runBusinessAgent(
       max_tokens: 16_000,
     };
     if (isK3(model)) params.reasoning_effort = reasoningEffort;
-    const res = await kimi().chat.completions.create(params, { signal });
+    const res = await kimiChat(params, { signal });
     const message = res.choices[0]?.message;
     if (!message) throw new Error("Requesty returned an empty response");
     return message;
