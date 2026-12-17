@@ -243,6 +243,41 @@
 .brand-aura-center {
   background-image: radial-gradient(62% 88% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 72%);
 }
+/* ---------- Auth experience ---------- */
+@keyframes auth-card-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.auth-card-rise { animation: auth-card-in 700ms cubic-bezier(.16, 1, .3, 1) both; }
+
+@keyframes auth-card-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.auth-card-bob { animation: auth-card-float 9s ease-in-out infinite; }
+
+@keyframes auth-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+.auth-particle {
+  animation-name: auth-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes auth-flow-drift {
+  from { transform: translateX(-12px); }
+  to { transform: translateX(12px); }
+}
+.auth-flow-drift { animation: auth-flow-drift 18s ease-in-out infinite alternate; }
+
+@keyframes auth-promo-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.auth-promo-enter { animation: auth-promo-in 520ms cubic-bezier(.16, 1, .3, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

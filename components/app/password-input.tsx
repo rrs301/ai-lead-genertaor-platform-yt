@@ -11,6 +11,8 @@ type PasswordInputProps = {
   autoComplete: "current-password" | "new-password";
   minLength?: number;
   required?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
   className?: string;
 };
 
@@ -21,6 +23,8 @@ export function PasswordInput({
   autoComplete,
   minLength,
   required = true,
+  invalid = false,
+  describedBy,
   className = "",
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
@@ -41,6 +45,8 @@ export function PasswordInput({
         spellCheck={false}
         minLength={minLength}
         required={required}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         className={`${className} pr-11`}
       />
       <button
@@ -50,7 +56,7 @@ export function PasswordInput({
         aria-pressed={visible}
         title={visible ? "Hide password" : "Show password"}
         onClick={() => setVisible((current) => !current)}
-        className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-white/40 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
       >
         {visible ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
       </button>
