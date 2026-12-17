@@ -57,12 +57,22 @@ export function createPageMetadata({
 const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
 const bingVerification = process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION?.trim();
 
+// ChatGPT business profile verification token for flowmuse.app (expires
+// Dec 18, 2026; regenerate on the OpenAI side if verification is retried later).
+const chatGptVerification = "asiK2_e8u08qfmBCR_XaNs_CPRXxgKYVtcRyru2xiDE";
+
+const verificationOther: Record<string, string> = {};
+if (bingVerification) verificationOther["msvalidate.01"] = bingVerification;
+if (chatGptVerification) verificationOther["business-profile-verification"] = chatGptVerification;
+
 export const rootMetadata: Metadata = {
-  ...(googleVerification || bingVerification
+  ...(googleVerification || Object.keys(verificationOther).length > 0
     ? {
         verification: {
           ...(googleVerification ? { google: googleVerification } : {}),
-          ...(bingVerification ? { other: { "msvalidate.01": bingVerification } } : {}),
+          ...(Object.keys(verificationOther).length > 0
+            ? { other: verificationOther }
+            : {}),
         },
       }
     : {}),
