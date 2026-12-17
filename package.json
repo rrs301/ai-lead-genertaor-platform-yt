@@ -18,8 +18,9 @@
     "doctor": "node scripts/doctor.mjs",
     "doctor:prod": "node scripts/doctor.mjs --prod",
     "check": "npx tsc --noEmit && npm run lint",
-    "test": "npm run test:resilience && npm run test:billing && npm run test:workspace",
+    "test": "npm run test:resilience && npm run test:health && npm run test:billing && npm run test:workspace",
     "test:resilience": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/resilience.test.ts",
+    "test:health": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/health-resilience.test.ts",
     "test:billing": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/plans-and-entitlements.test.ts tests/payment-lifecycle.test.ts tests/billing-integration.test.ts",
     "test:workspace": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/workspace-access.test.ts tests/jobs-config.test.ts"
   },

@@ -109,6 +109,20 @@ function errorMessage(err: unknown): string {
   return String(err);
 }
 
+/**
+ * Surface a breaker trip where an operator will actually see it: a Sentry error
+ * event (the project's alerting channel, when a DSN is configured) plus
+ * console.error — Vercel log-based alerts can catch that too. Never throws:
+ * alerting must not affect the failure path it is reporting.
+ */
+function alertCircuitOpen(key: string, detail: string) {
+  console.error(`[resilience:${key}] ${detail}`);
+  if (!process.env.SENTRY_DSN && !process.env.NEXT_PUBLIC_SENTRY_DSN) return;
+  void import("@sentry/nextjs")
+    .then((sentry) => sentry.captureMessage(`[resilience] "${key}": ${detail}`, "error"))
+    .catch(() => {});
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (!signal) {
@@ -317,8 +331,9 @@ export class CircuitBreaker {
       this.currentState = "open";
       this.openedAt = Date.now();
       this.probing = false;
-      console.warn(
-        `[resilience:${this.key}] circuit opened after ${this.consecutiveFailures} consecutive failure(s) (${this.lastError}); failing fast for ${this.resetMs / 1000}s`
+      alertCircuitOpen(
+        this.key,
+        `circuit opened after ${this.consecutiveFailures} consecutive failure(s) (${this.lastError}); failing fast for ${this.resetMs / 1000}s`
       );
     }
   }

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { cloudhikeConfig, publicAppUrl } from "@/lib/jobs/config";
+import { resilienceSnapshot } from "@/lib/resilience";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,6 +89,10 @@ export async function GET() {
       version: process.env.VERCEL_GIT_COMMIT_SHA?.trim() || null,
       timestamp: new Date().toISOString(),
       checks,
+      // Phase 3: process-local circuit-breaker states for the instance serving
+      // this request — which outbound dependency is currently failing fast.
+      // Informational: an open breaker does not make the app itself unhealthy.
+      resilience: { breakers: resilienceSnapshot() },
     },
     { status: databaseOk ? 200 : 503, headers: { "cache-control": "no-store" } }
   );
