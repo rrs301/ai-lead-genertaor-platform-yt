@@ -32,7 +32,7 @@ export async function kimiJson<S extends z.ZodType>(
   schema: S,
   system: string,
   user: string,
-  { signal, maxTokens = 8_000, cost }: { signal?: AbortSignal; maxTokens?: number; cost?: import("@/lib/ai/tools/shared").RunCost } = {}
+  { signal, maxTokens = 8_000, cost }: { signal?: AbortSignal; maxTokens?: number; cost?: RunCost } = {}
 ): Promise<z.infer<S> | null> {
   const { model, reasoningEffort } = kimiConfig();
   const messages: ChatCompletionMessageParam[] = [
