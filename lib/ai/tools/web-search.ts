@@ -118,11 +118,11 @@ async function duckduckgo(query: string, evergreen: boolean, signal?: AbortSigna
   // One quick retry for socket blips / 5xx; a bot check or timeout fails over to the next provider.
   const res = await withResilience(
     "html.duckduckgo.com",
-    async () => {
+    async (attemptSignal) => {
       const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}${df}`, {
         cache: "no-store",
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        signal: attemptSignal ? AbortSignal.any([attemptSignal, timeout]) : timeout,
         headers: {
           "user-agent": BROWSER_UA,
           accept: "text/html,application/xhtml+xml",
@@ -135,6 +135,9 @@ async function duckduckgo(query: string, evergreen: boolean, signal?: AbortSigna
     {
       retries: 1,
       signal,
+      // 15s ceiling over two attempts; the search provider failover downstream
+      // should not wait behind a host that is timing out repeatedly.
+      totalBudgetMs: REQUEST_TIMEOUT_MS * 1.5,
       isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
       label: "duckduckgo",
     }

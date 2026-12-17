@@ -117,10 +117,10 @@ async function jinaReader(url: string, signal?: AbortSignal) {
   // errors and timeouts surface immediately — this is already the fallback path.
   const res = await withResilience(
     "r.jina.ai",
-    async () => {
+    async (attemptSignal) => {
       const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       return fetchPinned(target, {
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        signal: attemptSignal ? AbortSignal.any([attemptSignal, timeout]) : timeout,
         headers: { "user-agent": BROWSER_UA, accept: "text/plain", "x-return-format": "text" },
         maxBytes: 1_000_000,
       });
@@ -129,6 +129,9 @@ async function jinaReader(url: string, signal?: AbortSignal) {
       retries: 1,
       baseDelayMs: 6_000,
       signal,
+      // 18s ceiling: a full first attempt (10s) + the mandated 6s spacing +
+      // the start of a second attempt. The reader is a fallback — never linger.
+      totalBudgetMs: REQUEST_TIMEOUT_MS + 8_000,
       isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
       label: "jinaReader",
     }

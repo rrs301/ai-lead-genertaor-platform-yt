@@ -175,12 +175,12 @@ export async function getJson<T>(url: string, init: RequestInit & { signal?: Abo
   const host = new URL(url).hostname;
   return withResilience(
     host,
-    async () => {
+    async (attemptSignal) => {
       const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       const res = await fetch(url, {
         ...init,
         cache: "no-store",
-        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+        signal: attemptSignal ? AbortSignal.any([attemptSignal, timeout]) : timeout,
       });
       if (!res.ok) {
         throw new HttpStatusError(res.status, `HTTP ${res.status} from ${host}`, parseRetryAfter(res.headers.get("retry-after")));
@@ -190,6 +190,9 @@ export async function getJson<T>(url: string, init: RequestInit & { signal?: Abo
     {
       retries: 2,
       signal: init.signal,
+      // 15s ceiling: one full per-attempt timeout plus room for fast retries.
+      // Without it, three slow attempts + backoff could stretch past 30s.
+      totalBudgetMs: REQUEST_TIMEOUT_MS * 1.5,
       isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
       label: `getJson:${host}`,
     }

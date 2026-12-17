@@ -3,7 +3,8 @@ import "server-only";
 /**
  * Self-healing primitives for outbound calls (Phase 1 of the resilience plan):
  *
- *  - withRetry:      exponential backoff + equal jitter for transient faults.
+ *  - withRetry:      exponential backoff + equal jitter for transient faults,
+ *                    optionally bounded by a totalBudgetMs watchdog.
  *  - CircuitBreaker: fail fast while a dependency is down, then probe for recovery.
  *  - withResilience: both composed — retry runs *inside* the breaker, so the
  *                    breaker only sees the final outcome of an operation.
@@ -137,6 +138,14 @@ export type RetryOptions = {
   baseDelayMs?: number;
   /** Backoff cap in ms. Default 4000. */
   maxDelayMs?: number;
+  /**
+   * Hard wall-clock budget for the whole operation (all attempts + backoff).
+   * `fn` receives a signal that fires at the deadline, so a hung attempt is cut
+   * off — not just the gaps between attempts — and expiry throws a TimeoutError
+   * (transient, so it counts toward opening the breaker). Only bounds attempts
+   * that honour the signal they are given.
+   */
+  totalBudgetMs?: number;
   /** Caller cancellation: stops retrying immediately. */
   signal?: AbortSignal;
   /** Defaults to isTransient — non-transient errors are thrown at once. */
@@ -147,34 +156,63 @@ export type RetryOptions = {
   label?: string;
 };
 
-/** Retries transient failures with exponential backoff + equal jitter. */
-export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}): Promise<T> {
+/** Retries transient failures with exponential backoff + equal jitter.
+ *  When `totalBudgetMs` is set, a watchdog bounds the whole operation: `fn`
+ *  gets a signal that fires at the deadline and the retry loop never starts an
+ *  attempt (or sleeps) that would outlive the budget. */
+export async function withRetry<T>(fn: (signal?: AbortSignal) => Promise<T>, opts: RetryOptions = {}): Promise<T> {
   const {
     retries = 2,
     baseDelayMs = 400,
     maxDelayMs = 4_000,
+    totalBudgetMs,
     signal,
     isRetryable = isTransient,
     onRetry,
     label = "resilience",
   } = opts;
 
-  for (let attempt = 0; ; attempt++) {
-    if (signal?.aborted) throw signal.reason;
-    try {
-      return await fn();
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      const remaining = retries - attempt;
-      if (remaining <= 0 || !isRetryable(err)) throw err;
-      const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
-      let delay = Math.round(exp / 2 + Math.random() * (exp / 2)); // equal jitter
-      const retryAfter = err instanceof HttpStatusError ? err.retryAfterMs : undefined;
-      if (retryAfter != null) delay = Math.min(Math.max(delay, retryAfter), MAX_RETRY_AFTER_MS);
-      console.warn(`[resilience:${label}] attempt ${attempt + 1}/${retries + 1} failed (${errorMessage(err)}); retrying in ${delay}ms`);
-      onRetry?.(err, attempt + 1, delay);
-      await sleep(delay, signal);
+  // Watchdog for the whole operation. It aborts with a TimeoutError reason, so a
+  // hung attempt rejects with exactly the transient error the breaker counts.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let watchdog: AbortController | undefined;
+  let budgetErr: Error | undefined;
+  if (totalBudgetMs != null) {
+    budgetErr = new Error(`Operation exceeded its ${totalBudgetMs}ms time budget.`);
+    budgetErr.name = "TimeoutError";
+    watchdog = new AbortController();
+    timer = setTimeout(() => watchdog?.abort(budgetErr), totalBudgetMs);
+  }
+  // What fn and the backoff sleep observe: caller cancellation and the watchdog.
+  const stop: AbortSignal | undefined = watchdog ? (signal ? AbortSignal.any([signal, watchdog.signal]) : watchdog.signal) : signal;
+  const startedAt = Date.now();
+
+  try {
+    for (let attempt = 0; ; attempt++) {
+      if (signal?.aborted) throw signal.reason;
+      if (watchdog?.signal.aborted) throw watchdog.signal.reason;
+      try {
+        return await fn(stop);
+      } catch (err) {
+        if (signal?.aborted) throw err; // caller cancelled — propagate its reason untouched
+        if (watchdog?.signal.aborted) throw watchdog.signal.reason; // budget expired mid-attempt
+        const remaining = retries - attempt;
+        if (remaining <= 0 || !isRetryable(err)) throw err;
+        const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
+        let delay = Math.round(exp / 2 + Math.random() * (exp / 2)); // equal jitter
+        const retryAfter = err instanceof HttpStatusError ? err.retryAfterMs : undefined;
+        if (retryAfter != null) delay = Math.min(Math.max(delay, retryAfter), MAX_RETRY_AFTER_MS);
+        if (watchdog && budgetErr) {
+          // Sleeping past the deadline only defers the same failure — fail now.
+          if (delay >= totalBudgetMs! - (Date.now() - startedAt)) throw budgetErr;
+        }
+        console.warn(`[resilience:${label}] attempt ${attempt + 1}/${retries + 1} failed (${errorMessage(err)}); retrying in ${delay}ms`);
+        onRetry?.(err, attempt + 1, delay);
+        await sleep(delay, stop);
+      }
     }
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -313,7 +351,7 @@ export type ResilienceOptions = RetryOptions & {
 };
 
 /** Retry inside the circuit breaker: transient faults retried, open breaker fails fast. */
-export function withResilience<T>(key: string, fn: () => Promise<T>, opts: ResilienceOptions = {}): Promise<T> {
+export function withResilience<T>(key: string, fn: (signal?: AbortSignal) => Promise<T>, opts: ResilienceOptions = {}): Promise<T> {
   const { breaker, ...retry } = opts;
   return getBreaker(key, breaker).exec(() => withRetry(fn, retry));
 }

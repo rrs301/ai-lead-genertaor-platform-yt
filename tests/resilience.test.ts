@@ -119,6 +119,68 @@ describe("withRetry", () => {
   });
 });
 
+describe("watchdog (totalBudgetMs)", () => {
+  it("cuts off a hung attempt through the signal it hands to fn", async () => {
+    const started = Date.now();
+    await assert.rejects(
+      withRetry(
+        (sig) =>
+          new Promise((_resolve, reject) => {
+            const safety = setTimeout(() => reject(new Error("watchdog never fired")), 2_000);
+            sig?.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(safety);
+                reject(sig.reason);
+              },
+              { once: true }
+            );
+          }),
+        { retries: 3, totalBudgetMs: 60, label: "watchdog-hang" }
+      ),
+        (err: unknown) => (err as Error).name === "TimeoutError"
+      );
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 1_500, `watchdog should fire near 60ms, took ${elapsed}ms`);
+  });
+
+  it("stops the retry loop once the budget is gone, with a transient error", async () => {
+    let attempts = 0;
+    let caught: unknown;
+    try {
+      // Cumulative backoff (5 delays of 20–40ms = ≥100ms) always exceeds the
+      // 60ms budget, so the outcome is deterministic: TimeoutError, not exhaustion.
+      await withRetry(
+        async () => {
+          attempts++;
+          throw transient();
+        },
+        { retries: 5, baseDelayMs: 40, maxDelayMs: 40, totalBudgetMs: 60, label: "watchdog-retries" }
+      );
+      assert.fail("should have thrown");
+    } catch (err) {
+      caught = err;
+    }
+    assert.equal((caught as Error).name, "TimeoutError");
+    assert.equal(isTransient(caught), true); // budget expiry counts toward the breaker
+    assert.ok(attempts >= 1 && attempts < 6, `budget should cut retries short, saw ${attempts}`);
+  });
+
+  it("retries normally when the budget is generous", async () => {
+    let attempts = 0;
+    const result = await withRetry(
+      async () => {
+        attempts++;
+        if (attempts < 3) throw transient();
+        return "ok";
+      },
+      { retries: 3, baseDelayMs: 1, maxDelayMs: 2, totalBudgetMs: 5_000 }
+    );
+    assert.equal(result, "ok");
+    assert.equal(attempts, 3);
+  });
+});
+
 describe("circuit breaker via withResilience", () => {
   it("opens after consecutive transient failures and fails fast", async () => {
     const key = "test:opens";
