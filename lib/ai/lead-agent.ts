@@ -31,6 +31,7 @@ import {
   type ToolArgs,
 } from "@/lib/ai/tools";
 import { clip, hostOf, isAiBudgetExceeded, isLoginWalled, limiter, createRunCost, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
+import { enqueueRunReplay, isReplayableFailure } from "@/lib/dead-letter";
 import {
   HOT_SCORE,
   MAX_LEAD_AGE_DAYS,
@@ -483,6 +484,17 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
       await createRunAlert(runId, "failed", error).catch((e) => console.error("[notifications] Could not create failed run alert:", e));
       await deliverImmediateNotifications(claimed.userId).catch((e) => console.error("[notifications] Could not send immediate alerts:", e));
     }
+
+    // Phase 4: dependency-caused failures are parked for automatic replay
+    // (never user stops or business errors — see isReplayableFailure).
+    if (claimed.userId && !latestRunRow?.stopRequested && isReplayableFailure(err)) {
+      await enqueueRunReplay({
+        runId,
+        target: { userId: claimed.userId, businessId: claimed.businessId, mode: claimed.mode, evergreen: claimed.evergreen },
+        error: err,
+      });
+    }
+
     console.log("[cost] run", runId, "mode", claimed.mode, "FAILED", JSON.stringify(cost));
     return { status: "failed", leadsFound: state.leadsFound, error, cost };
   } finally {

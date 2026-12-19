@@ -9,6 +9,7 @@ import {
   type PlanTransaction,
 } from "@/lib/plans";
 import { reserveCreditsForRun } from "@/lib/credits";
+import { sweepDeadLetters } from "@/lib/dead-letter";
 import { EntitlementError, resolveUserEntitlements } from "@/lib/entitlements";
 import { MAX_COMPUTER_TURNS, RUN_BUDGET_MS } from "@/lib/ai/lead-common";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
@@ -153,6 +154,8 @@ export async function getOwnedRunRow(userId: number, runId: string) {
 
 export async function getLatestRun(businessId: string) {
   await expireStaleLeadRuns(eq(leadRuns.businessId, businessId));
+  // Lazy dead-letter sweep (Phase 4): replay owed runs whenever run state is read.
+  await sweepDeadLetters().catch((e) => console.error("[dead-letter] sweep failed:", e));
   const [run] = await db
     .select()
     .from(leadRuns)
@@ -164,6 +167,9 @@ export async function getLatestRun(businessId: string) {
 
 export async function getActiveRun(businessId: string, connection: typeof db | PlanTransaction = db) {
   await expireStaleLeadRuns(eq(leadRuns.businessId, businessId), connection);
+  // Lazy dead-letter sweep (Phase 4): runs outside the caller's transaction
+  // (it uses its own connection) and is reentrancy-guarded.
+  await sweepDeadLetters().catch((e) => console.error("[dead-letter] sweep failed:", e));
   const [run] = await connection
     .select()
     .from(leadRuns)

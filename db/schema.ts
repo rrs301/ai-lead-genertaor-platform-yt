@@ -940,6 +940,45 @@ export const apiKeys = pgTable(
   (t) => [index("api_keys_user_idx").on(t.userId)]
 );
 
+/* ---------- Self-healing: dead letters for dependency-caused run failures ---------- */
+
+/**
+ * A lead run that failed because an outbound dependency was down (circuit open,
+ * exhausted retries, watchdog timeout) is parked here so the lazy sweep in
+ * lib/dead-letter.ts can replay it with backoff instead of the user losing the
+ * run. Business/plan errors and user stops are never recorded.
+ */
+export const deadLetters = pgTable(
+  "dead_letters",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // What kind of work failed; only "lead-run" today, kept for future kinds.
+    kind: text("kind").notNull().default("lead-run"),
+    // The failed run this replay derives from (audit trail; kept if the run row goes away).
+    runId: uuid("run_id").references(() => leadRuns.id, { onDelete: "set null" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    mode: leadRunMode("mode").notNull(),
+    evergreen: boolean("evergreen").notNull().default(false),
+    // pending = replay owed (scheduled, in flight, or awaiting the new run's outcome);
+    // replayed = the obligation was met (a run for this business succeeded);
+    // abandoned = attempts exhausted, replay refused (quota/plan), or the user stopped it.
+    status: text("status").notNull().default("pending"),
+    // Replay dispatches already made toward max_attempts.
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    nextAttemptAt: timestamp("next_attempt_at").defaultNow().notNull(),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [index("dead_letters_due_idx").on(t.status, t.nextAttemptAt), index("dead_letters_business_idx").on(t.businessId)]
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Post = typeof posts.$inferSelect;
