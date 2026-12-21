@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { readConsent } from "@/lib/consent";
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
@@ -16,6 +17,10 @@ function scrubReplayUrl(raw: string): string {
     return raw;
   }
 }
+
+// Evaluated once at page load: without a stored "Accept all" the replay sample
+// rates below stay at zero, so nothing is recorded before consent exists.
+const analyticsAllowed = readConsent()?.analytics === true;
 
 Sentry.init({
   dsn,
@@ -52,9 +57,12 @@ Sentry.init({
 
   tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
 
-  // Sample 10% of sessions, but always record the session where an error happens.
-  replaysSessionSampleRate: 0.1,
-  replaysOnErrorSampleRate: 1.0,
+  // Session replay records what a person did on the page, so it is opt-in: the
+  // rates stay at zero until an explicit "Accept all" is on file, and
+  // components/cookie-consent.tsx starts or stops the integration when the
+  // visitor changes the choice without reloading.
+  replaysSessionSampleRate: analyticsAllowed ? 0.1 : 0,
+  replaysOnErrorSampleRate: analyticsAllowed ? 1.0 : 0,
 });
 
 // Instruments client-side navigations so errors carry the route they happened on.

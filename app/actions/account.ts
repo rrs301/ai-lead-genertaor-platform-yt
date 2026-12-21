@@ -8,6 +8,8 @@ import { auth, getSignInMethods } from "@/lib/auth";
 import { revokeAllUserApiKeys } from "@/lib/api-keys";
 import { getDbUser } from "@/lib/businesses";
 import { isAdminUser } from "@/lib/entitlements";
+import { enforceActionRateLimit } from "@/lib/rate-limit";
+import { cleanSingleLine } from "@/lib/sanitize";
 
 export type AccountFormState = { error?: string; success?: string } | null;
 
@@ -44,7 +46,7 @@ export async function updateProfileAction(
   const user = await getDbUser();
   if (!user) return { error: "Please sign in again." };
 
-  const name = String(form.get("name") ?? "").trim();
+  const name = cleanSingleLine(form.get("name"), MAX_NAME * 4);
   if (name.length < MIN_NAME) return { error: "Enter a name with at least 2 characters." };
   if (name.length > MAX_NAME) return { error: `Keep your name under ${MAX_NAME} characters.` };
   if (name === (user.name ?? "")) return { success: "Your profile is already up to date." };
@@ -76,6 +78,11 @@ export async function changePasswordAction(
   const methods = await getSignInMethods();
   if (!methods.hasPassword) {
     return { error: "This account signs in with Google, so it has no password to change." };
+  }
+
+  // Password changes are the main password-guessing target.
+  if (!(await enforceActionRateLimit("authAccount", [user.id, "password-change"]))) {
+    return { error: "Too many attempts. Please wait a moment and try again." };
   }
 
   const currentPassword = String(form.get("currentPassword") ?? "");
@@ -139,6 +146,11 @@ export async function deleteAccountAction(
 ): Promise<AccountFormState> {
   const user = await getDbUser();
   if (!user) return { error: "Please sign in again." };
+
+  // Account deletion is irreversible; make repeated attempts expensive.
+  if (!(await enforceActionRateLimit("authAccount", [user.id, "delete-account"]))) {
+    return { error: "Too many attempts. Please wait a moment and try again." };
+  }
 
   const confirmation = String(form.get("email") ?? "").trim().toLowerCase();
   if (confirmation !== user.email.toLowerCase()) {

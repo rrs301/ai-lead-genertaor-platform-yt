@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { businesses, db, leads, outreachActivities } from "@/db";
 import { getDbUser } from "@/lib/businesses";
+import { cleanMultiline } from "@/lib/sanitize";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import { uuidRe } from "@/lib/leads";
 
@@ -39,6 +40,10 @@ export async function saveLeadOutreachAction(id: string, payload: unknown) {
   }).from(leads).where(and(eq(leads.id, id), inArray(leads.businessId, owned))).limit(1);
   if (!previous) return { error: "Lead not found." };
 
+  // Notes are free text pasted by a person: strip control and invisible
+  // characters (bidi overrides can visually rewrite a line) before storing.
+  const notes = cleanMultiline(value.notes, 5_000);
+
   const legacyStatus = value.status === "contacted" ? "contacted"
     : value.status === "replied" ? "replied"
     : value.status === "not_a_fit" ? "ignored" : "new";
@@ -48,7 +53,7 @@ export async function saveLeadOutreachAction(id: string, payload: unknown) {
   await db.transaction(async (tx) => {
     await tx.update(leads).set({
       outreachStatus: value.status,
-      outreachNotes: value.notes,
+      outreachNotes: notes,
       followUpAt: value.followUpAt ? new Date(value.followUpAt) : null,
       ...(followUpChanged ? { followUpNotifiedAt: null } : {}),
       drafts: value.drafts,
@@ -58,7 +63,7 @@ export async function saveLeadOutreachAction(id: string, payload: unknown) {
 
     const activityRows: { userId: number; leadId: string; kind: string; detail: string }[] = [];
     if (previous.status !== value.status) activityRows.push({ userId: user.id, leadId: id, kind: "status", detail: `Moved from ${previous.status} to ${value.status}.` });
-    if (previous.notes !== value.notes && value.notes.trim()) activityRows.push({ userId: user.id, leadId: id, kind: "note", detail: value.notes.trim().slice(0, 1_000) });
+    if (previous.notes !== notes && notes.trim()) activityRows.push({ userId: user.id, leadId: id, kind: "note", detail: notes.trim().slice(0, 1_000) });
     if (JSON.stringify(previous.drafts) !== JSON.stringify(value.drafts)) activityRows.push({ userId: user.id, leadId: id, kind: "drafts", detail: "Outreach drafts updated." });
     const beforeDate = previous.followUpAt?.toISOString() ?? null;
     if (beforeDate !== value.followUpAt) activityRows.push({ userId: user.id, leadId: id, kind: "follow_up", detail: value.followUpAt ? `Follow-up set for ${value.followUpAt}.` : "Follow-up reminder cleared." });

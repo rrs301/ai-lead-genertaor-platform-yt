@@ -16,19 +16,7 @@ import {
 } from "@/lib/notifications";
 import { isResendConfigured, syncDigestSchedule } from "@/lib/notification-settings";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
-
-const TEST_WEBHOOK_LIMIT = 10;
-const TEST_WEBHOOK_WINDOW_MS = 60_000;
-const testWebhookStamps = new Map<number, number[]>();
-
-function rateLimited(userId: number): boolean {
-  const now = Date.now();
-  const stamps = (testWebhookStamps.get(userId) ?? []).filter((t) => now - t < TEST_WEBHOOK_WINDOW_MS);
-  testWebhookStamps.set(userId, stamps);
-  if (stamps.length >= TEST_WEBHOOK_LIMIT) return true;
-  stamps.push(now);
-  return false;
-}
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const preferencesSchema = z.object({
   inAppEnabled: z.boolean(),
@@ -141,7 +129,8 @@ export async function notificationAction(payload: unknown) {
     const [delivery] = await db.select({ id: notificationDeliveries.id, attempts: notificationDeliveries.attempts }).from(notificationDeliveries)
       .where(and(eq(notificationDeliveries.notificationId, parsed.data.id), eq(notificationDeliveries.userId, user.id), eq(notificationDeliveries.status, "failed"))).limit(1);
     if (!delivery) return { error: "There is no failed email to retry for this alert." };
-    if (rateLimited(user.id)) {
+    const retryBudget = await checkRateLimit("notifyAction", [user.id]);
+    if (!retryBudget.ok) {
       return { error: "Too many delivery retries. Please wait a moment and try again." };
     }
     // Atomic guarded reset: only a still-failed row moves back to pending, with
@@ -159,7 +148,8 @@ export async function notificationAction(payload: unknown) {
     if (!ent.limits.features.webhooks || ent.paidFeaturesRestricted || ent.suspended) {
       return { error: "Slack, Discord, and webhook alerts require Growth or Agency." };
     }
-    if (rateLimited(user.id)) {
+    const webhookBudget = await checkRateLimit("notifyAction", [user.id]);
+    if (!webhookBudget.ok) {
       return { error: "Too many test webhooks. Please wait a moment and try again." };
     }
     try {

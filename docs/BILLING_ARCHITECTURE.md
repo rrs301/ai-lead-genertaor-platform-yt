@@ -90,6 +90,7 @@ Verified directly against `@bachs/sdk` v2.0.0:
 | Capability | Status in Bachs SDK | FlowMuse Handling |
 | --- | --- | --- |
 | Hosted Checkout (subscriptions & top-ups) | Supported (`checkoutSessions.create/get`) | Implemented in `/api/billing/checkout` and `/api/billing/topup` with UUID idempotency keys. |
+| **Restricting a checkout to payment methods** | Supported — `payment_method_types: PaymentMethodCorridor[]` on `checkoutSessions.create`. There is **no** preselection/`preferred` parameter and no per-brand (MTN vs Airtel) granularity in the SDK or the API. | Every checkout is created with exactly one corridor chosen by the customer in the payment-method picker: `USD_CARD` for subscriptions, `MOMO_<currency>` for a prepaid mobile money period. The value is validated server-side against `lib/payment-methods.ts` and never taken from the client unverified. See §8.1. |
 | Signed Webhooks (`X-Bachs-Signature-V2`) | Supported (`webhooks.constructEvent`) | Verified on raw request bytes with timestamp tolerance, event persistence, and idempotency. |
 | Period-end & immediate cancellation | Supported (`subscriptions.cancel`) | Both supported in `/api/billing/cancel`. |
 | Hosted Customer Portal (card updates/invoices) | Supported (`customerPortal.createSession`) | Implemented in `/api/billing/portal`. |
@@ -138,12 +139,22 @@ Existing `"pro"` accounts are preserved in the `user_plan` enum and never silent
 
 Bachs collects mobile money in nine currencies: GHS, KES, TZS, UGX, RWF, MWK, ZMW, XAF and XOF. Bachs can renew only cards, so a mobile money payment buys **one prepaid plan period** or **one 5-credit top-up pack** and never creates a subscription.
 
-- **Route**: `POST /api/billing/mobile-money` with `{ kind: "plan", plan, cadence }` for a plan period, or `{ kind: "topup" }` for the top-up pack. It creates a raw-priced checkout (`pricing`, no product) and sets `payment_method_types` to the mobile money corridors. No Bachs product is needed for this flow.
+- **Route**: `POST /api/billing/mobile-money` with `{ kind: "plan", plan, cadence }` for a plan period, or `{ kind: "topup" }` for the top-up pack. It creates a raw-priced checkout (`pricing`, no product) and sets `payment_method_types` to the mobile money corridors. No Bachs product is needed for this flow. Plan checkouts are normally started through the unified `POST /api/billing/checkout` with `paymentMethod` (§8.1); this route stays available for the top-up pack and for older clients.
 - **Fulfilment**: the signed webhook (`collection.succeeded` or `checkout.completed`) grants the plan for 1 month (monthly) or 12 months (yearly), sets `subscription_state = active`, `bachs_cancel_at_period_end = true` and a period end. The entitlement check returns the account to Free after that date. A top-up pack adds 5 credits with the existing 12-month expiry.
 - **Renewal**: the customer pays again. There is no auto-charge.
 - **Guard**: a user with an active card subscription cannot start a mobile money checkout. Cancel the card subscription first.
 - **Bachs account settings**: enable mobile money and Adaptive Pricing. The checkout is priced in USD and lets the customer pay the local equivalent. Without Adaptive Pricing the checkout fails with `CHECKOUT_RESTRICTION_LEAVES_NO_PAYMENT_METHOD`, and the route returns a clear message.
 - **Return URLs**: `getBillingReturnUrls()` uses `BACHS_CHECKOUT_SUCCESS_URL` / `BACHS_CHECKOUT_CANCEL_URL` when they are public, else `<APP_URL>/billing?checkout=success|cancelled`. Bachs refuses a localhost URL, so a local URL is dropped.
+
+### 8.1 Payment-method selection at checkout
+
+Clicking **Subscribe** opens `components/app/billing/payment-method-dialog.tsx` instead of redirecting immediately. The customer picks one option and Continue starts a hosted checkout restricted to that option's corridor.
+
+- **Catalog**: `lib/payment-methods.ts` is shared by client and server. It derives one option per Bachs corridor — `card` → `USD_CARD`, plus one `MOMO_<currency>` option per market in `MOBILE_MONEY_MARKETS` — and exposes `isSupportedPaymentMethod()` / `paymentMethodCorridor()` for validation. Brand marks come from authentic SVGs in `public/payments/` (Visa, Mastercard, Amex, M-Pesa, MTN MoMo, Airtel Money, Orange Money); brands without an official asset (Telecel, AirtelTigo, Tigo, TNM, Moov) appear as plain text only.
+- **Server validation**: `POST /api/billing/checkout` accepts `paymentMethod`, parses it with `parsePaymentMethod()`, and rejects unknown values with `400` — never silently substituting. The idempotency key includes the method (`checkout-<method>-<user>-<uuid>`), so a retry can never replay a session created for a different method.
+- **Restriction, not preselection**: Bachs has no preselect parameter, so the selected corridor is enforced with `payment_method_types: [corridor]`. Verified live via `bachs accounts get-checkout-settings`: `USD_CARD` and all nine `MOMO_*` corridors are enabled on the FlowMuse account, with `adaptive_pricing: true`.
+- **Card vs mobile money**: card checkouts keep `product_cart` + `billing_currency` (recurring subscription). Mobile money checkouts use raw `pricing` with `kind: "plan_period"` metadata (one prepaid period, no auto-renewal) and are refused with `409` while an active card subscription exists.
+- **No DB migration**: the chosen method is stored in the checkout's `metadata.payment_method` and returned to the client; entitlement fulfilment is unchanged.
 
 ---
 

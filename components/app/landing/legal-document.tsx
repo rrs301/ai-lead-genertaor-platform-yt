@@ -25,6 +25,6 @@ export function LegalDocument({
   );
 }
 
-export function LegalSection({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-3"><h2 className="text-xl font-semibold tracking-tight text-foreground">{title}</h2>{children}</section>;
+export function LegalSection({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+  return <section id={id} className="scroll-mt-24 space-y-3"><h2 className="text-xl font-semibold tracking-tight text-foreground">{title}</h2>{children}</section>;
 }

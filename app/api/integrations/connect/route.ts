@@ -3,6 +3,7 @@ import { getDbUser } from "@/lib/businesses";
 import { createConnectLink, isProviderConfigured } from "@/lib/integrations/composio";
 import { isIntegrationProvider } from "@/lib/integrations/providers";
 import { assertCanConnectApp, EntitlementError } from "@/lib/entitlements";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,10 @@ function resolveOrigin(request: Request) {
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return Response.json({ error: "Please sign in again." }, { status: 401 });
+
+  // Creating a connect link opens an OAuth handshake against a paid provider.
+  const throttled = await enforceRateLimit("integrations", request, [user.id]);
+  if (throttled) return throttled;
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success || !isIntegrationProvider(parsed.data.provider)) {

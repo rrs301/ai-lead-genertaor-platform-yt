@@ -2,6 +2,7 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { ThemeProvider } from "@/components/app/theme-provider";
+import { CookieConsent } from "@/components/cookie-consent";
 import { JsonLd } from "@/components/seo/json-ld";
 import { rootMetadata } from "@/lib/seo/metadata";
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from "@/lib/seo/schema";
@@ -30,6 +31,7 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-background text-foreground antialiased">
         <ThemeProvider>{children}</ThemeProvider>
+        <CookieConsent />
         <JsonLd data={[organizationSchema(), websiteSchema(), softwareApplicationSchema()]} />
       </body>
     </html>

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
+import { checkProxyRateLimit } from "@/lib/proxy-rate-limit";
 import { signupsEnabled } from "@/lib/site-gate";
 
 // Page protection lives in app/(app)/layout.tsx. That layout wraps the whole
@@ -47,7 +48,39 @@ export default function proxy(request: NextRequest) {
   if (pathname === "/sign-up" && !signupsEnabled()) {
     return NextResponse.redirect(new URL("/sign-in", request.url));
   }
-  if (!withPrefix(pathname, "/api")) return refreshPageSession(request);
+  // Coarse per-IP flood guard, applied before any route boots. It covers the
+  // whole API surface plus mutating page requests, because server actions are
+  // POSTs to page paths rather than to /api. The precise per-user budgets live
+  // in each handler. Health is excluded so deployment smoke checks and uptime
+  // polling never trip it.
+  const mutating =
+    request.method === "POST" ||
+    request.method === "PUT" ||
+    request.method === "PATCH" ||
+    request.method === "DELETE";
+  const isApi = withPrefix(pathname, "/api");
+  if ((isApi && !withPrefix(pathname, "/api/health")) || (!isApi && mutating)) {
+    const throttle = checkProxyRateLimit(
+      request.headers.get("x-vercel-forwarded-for") ||
+        request.headers.get("x-real-ip") ||
+        request.headers.get("x-forwarded-for") ||
+        "",
+    );
+    if (!throttle.ok) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again shortly.", code: "RATE_LIMITED" },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(throttle.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+  }
+
+  if (!isApi) return refreshPageSession(request);
   if (PUBLIC_API_PREFIXES.some((prefix) => withPrefix(pathname, prefix))) {
     return NextResponse.next();
   }

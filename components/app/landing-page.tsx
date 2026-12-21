@@ -7,6 +7,7 @@ import Link from "next/link";
 import { siFacebook, siInstagram } from "simple-icons/icons";
 import styles from "@/components/app/landing/stitch-landing.module.css";
 import { Logo } from "@/components/app/brand";
+import { WaitlistForm } from "@/components/app/landing/waitlist-form";
 import { SOURCES } from "@/components/app/landing/landing-data";
 import { ScrollProgress, useSpotlight } from "@/components/app/landing/motion-system";
 import {
@@ -166,6 +167,7 @@ export function LandingPage({ signedIn }: LandingPageProps) {
             <div className={`${styles.heroActions} ${styles.enterFour}`}>
               <Link className={styles.button} href={startHref}>{startLabel}</Link>
               <a className={styles.secondaryButton} href="#how">See how it works</a>
+              <a className={styles.secondaryButton} href="#waitlist" onClick={() => { try { window.sessionStorage.setItem("flowmuse_waitlist_source", "hero"); } catch { /* Storage can be disabled. */ } }}>Get early access</a>
             </div>
             <p className={`${styles.heroNote} ${styles.enterFive}`}>No card required · Public sources only</p>
           </div>
@@ -339,6 +341,21 @@ export function LandingPage({ signedIn }: LandingPageProps) {
           <h2 className={styles.heading}>Start with your website. See what people are asking.</h2>
           <p className={styles.ctaCopy}>Review the conversation and its context before you decide what to do next.</p>
           <div className={styles.heroActions}><Link className={styles.button} href={startHref}>{startLabel}</Link><a className={styles.secondaryButton} href="#how">See how it works</a></div>
+        </section>
+
+        <section id="waitlist" className={`${styles.container} ${styles.waitlistSection}`}>
+          <svg className={styles.waitlistSignal} viewBox="0 0 460 260" fill="none" aria-hidden="true">
+            <path d="M460 36H344c-28 0-32 46-60 46H211c-24 0-31 36-56 36H98" />
+            <path d="M460 130H322c-30 0-31-30-62-30h-48c-27 0-32 49-61 49H0" />
+            <path d="M460 224H365c-27 0-34-46-63-46h-91c-25 0-31-28-56-28H0" />
+            <circle cx="98" cy="118" r="3" /><circle cx="151" cy="165" r="3" /><circle cx="211" cy="82" r="3" /><circle cx="365" cy="224" r="3" />
+          </svg>
+          <div className={styles.waitlistContent}>
+            <p className={styles.waitlistEyebrow}>FLOWMUSE · EARLY ACCESS</p>
+            <h2 className={styles.waitlistTitle}>Be first to discover your <span>next customers.</span></h2>
+            <p className={styles.waitlistDescription}>Discover the conversations that matter. Get early access to FlowMuse and be among the first to turn real customer conversations into opportunities.</p>
+            <WaitlistForm />
+          </div>
         </section>
       </main>
 

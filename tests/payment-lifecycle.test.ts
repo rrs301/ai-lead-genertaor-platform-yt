@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import {
   assertTransition,
   canTransition,
@@ -10,6 +12,14 @@ import {
   PaymentStateError,
 } from "../lib/billing/payment-state";
 import { evaluatePayment, toCents, type PaymentExpectation, type ProviderPaymentSnapshot } from "../lib/billing/verify";
+import {
+  CARD_PAYMENT_OPTION,
+  isSupportedPaymentMethod,
+  parsePaymentMethod,
+  PAYMENT_METHOD_OPTIONS,
+  paymentMethodCorridor,
+} from "../lib/payment-methods";
+import { MOBILE_MONEY_MARKETS } from "../lib/plans-config";
 
 const expectation: PaymentExpectation = {
   amountCents: 2900,
@@ -117,5 +127,90 @@ describe("Server-side payment verification", () => {
     const result = evaluatePayment(expectation, snapshot({ amountCents: null }));
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.reason, "amount_missing");
+  });
+});
+
+describe("Payment method selection (hosted checkout restriction)", () => {
+  const publicFile = (src: string) => path.join(process.cwd(), "public", ...src.split("/").filter(Boolean));
+
+  it("offers card plus exactly one option per Bachs mobile money corridor", () => {
+    assert.equal(PAYMENT_METHOD_OPTIONS.length, MOBILE_MONEY_MARKETS.length + 1);
+    assert.equal(PAYMENT_METHOD_OPTIONS[0].id, "card");
+    assert.equal(PAYMENT_METHOD_OPTIONS[0].category, "card");
+    const corridors = PAYMENT_METHOD_OPTIONS.map((option) => option.corridor);
+    assert.equal(new Set(corridors).size, corridors.length, "corridors must be unique");
+    for (const market of MOBILE_MONEY_MARKETS) {
+      assert.ok(
+        PAYMENT_METHOD_OPTIONS.some((option) => option.corridor === `MOMO_${market.currency}`),
+        `missing option for ${market.currency}`
+      );
+    }
+  });
+
+  it("restricts each option to its documented Bachs corridor", () => {
+    assert.equal(paymentMethodCorridor("card"), "USD_CARD");
+    assert.equal(paymentMethodCorridor("MOMO_GHS"), "MOMO_GHS");
+    assert.equal(paymentMethodCorridor("MOMO_KES"), "MOMO_KES");
+    assert.equal(paymentMethodCorridor(CARD_PAYMENT_OPTION.id), "USD_CARD");
+  });
+
+  it("accepts only methods FlowMuse actually offers", () => {
+    assert.equal(isSupportedPaymentMethod("card"), true);
+    assert.equal(isSupportedPaymentMethod("MOMO_UGX"), true);
+    for (const bogus of ["paypal", "CRYPTO", "NGN_CARD", "MOMO_USD", "CARD", "Card", " card", "", 42, {}, []]) {
+      assert.equal(isSupportedPaymentMethod(bogus), false, `must reject ${JSON.stringify(bogus)}`);
+      assert.equal(paymentMethodCorridor(bogus), null);
+    }
+  });
+
+  it("defaults to card only when the client supplies no method, never for an invalid one", () => {
+    assert.equal(parsePaymentMethod(undefined), "card");
+    assert.equal(parsePaymentMethod(null), "card");
+    assert.equal(parsePaymentMethod("MOMO_XOF"), "MOMO_XOF");
+    assert.equal(parsePaymentMethod("MOMO_USD"), null);
+    assert.equal(parsePaymentMethod(""), null);
+    assert.equal(parsePaymentMethod({ corridor: "MOMO_GHS" }), null);
+  });
+
+  it("lists the brands of every market so no option is silently empty", () => {
+    for (const option of PAYMENT_METHOD_OPTIONS) {
+      assert.ok(option.brands.length > 0, `${option.id} has no brands`);
+      assert.ok(option.description.length > 0, `${option.id} has no description`);
+      assert.ok(option.label.length > 0, `${option.id} has no label`);
+    }
+    const ghana = PAYMENT_METHOD_OPTIONS.find((option) => option.corridor === "MOMO_GHS");
+    assert.ok(ghana?.brands.includes("MTN MoMo"));
+    const kenya = PAYMENT_METHOD_OPTIONS.find((option) => option.corridor === "MOMO_KES");
+    assert.ok(kenya?.brands.includes("M-Pesa"));
+  });
+
+  it("ships an authentic brand logo file for every logo referenced by an option", () => {
+    const referenced = new Set<string>();
+    for (const option of PAYMENT_METHOD_OPTIONS) {
+      for (const logo of option.logos) referenced.add(logo.src);
+    }
+    assert.ok(referenced.has("/payments/visa.svg"));
+    assert.ok(referenced.has("/payments/mastercard.svg"));
+    assert.ok(referenced.has("/payments/amex.svg"));
+    assert.ok(referenced.has("/payments/mtn-momo.svg"));
+    assert.ok(referenced.has("/payments/airtel-money.svg"));
+    for (const src of referenced) {
+      assert.ok(existsSync(publicFile(src)), `missing logo asset for ${src}`);
+      const svg = readFileSync(publicFile(src), "utf8");
+      assert.match(svg, /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i, `${src} is not an SVG`);
+      assert.doesNotMatch(svg, /<script/i, `${src} must not contain script`);
+    }
+  });
+
+  it("never fabricates a logo for a brand we hold no asset for", () => {
+    // Brands without an official mark are shown as plain text only.
+    const ghana = PAYMENT_METHOD_OPTIONS.find((option) => option.corridor === "MOMO_GHS");
+    assert.ok(ghana);
+    assert.equal(ghana.logos.some((logo) => /telecel|airteltigo/i.test(logo.alt)), false);
+    for (const option of PAYMENT_METHOD_OPTIONS) {
+      for (const logo of option.logos) {
+        assert.ok(existsSync(publicFile(logo.src)), `${option.id} references a missing asset`);
+      }
+    }
   });
 });

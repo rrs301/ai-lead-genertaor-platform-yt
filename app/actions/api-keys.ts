@@ -4,10 +4,14 @@ import { revalidatePath } from "next/cache";
 import { getDbUser } from "@/lib/businesses";
 import { createUserApiKey, revokeAllUserApiKeys, revokeUserApiKey } from "@/lib/api-keys";
 import { EntitlementError } from "@/lib/entitlements";
+import { enforceActionRateLimit } from "@/lib/rate-limit";
 
 export async function createApiKeyAction(name: string) {
   const user = await getDbUser();
   if (!user) return { error: "Please sign in again." };
+  if (!(await enforceActionRateLimit("action", [user.id, "api-key"]))) {
+    return { error: "Too many requests. Please wait a moment and try again." };
+  }
   try {
     const created = await createUserApiKey(user.id, name);
     revalidatePath("/billing");

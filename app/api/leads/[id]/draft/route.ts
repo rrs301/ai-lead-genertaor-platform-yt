@@ -10,6 +10,7 @@ import { getDbUser } from "@/lib/businesses";
 import { DRAFT_TONES } from "@/lib/draft-tones";
 import { resolveUserEntitlements } from "@/lib/entitlements";
 import { uuidRe } from "@/lib/leads";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
@@ -20,25 +21,12 @@ const bodySchema = z.object({
   tone: z.enum(["helpful", "direct", "concise", "curious"]),
 });
 
-  const textDraftSchema = z.object({ text: z.string().trim().min(1) });
-  const bothDraftSchema = z.object({ replyComment: z.string().trim().min(1), directMessage: z.string().trim().min(1) });
-  const emailDraftSchema = z.object({
-    subject: z.string().trim().min(1),
-    body: z.string().trim().min(1),
-  });
-
-const DRAFT_RATE_LIMIT = 20;
-const DRAFT_RATE_WINDOW_MS = 60_000;
-const draftTimestamps = new Map<number, number[]>();
-
-function draftRateLimited(ownerId: number): boolean {
-  const now = Date.now();
-  const stamps = (draftTimestamps.get(ownerId) ?? []).filter((t) => now - t < DRAFT_RATE_WINDOW_MS);
-  draftTimestamps.set(ownerId, stamps);
-  if (stamps.length >= DRAFT_RATE_LIMIT) return true;
-  stamps.push(now);
-  return false;
-}
+const textDraftSchema = z.object({ text: z.string().trim().min(1) });
+const bothDraftSchema = z.object({ replyComment: z.string().trim().min(1), directMessage: z.string().trim().min(1) });
+const emailDraftSchema = z.object({
+  subject: z.string().trim().min(1),
+  body: z.string().trim().min(1),
+});
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getDbUser();
@@ -56,10 +44,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (ent.suspended || ent.paidFeaturesRestricted) {
     return Response.json({ error: "Draft generation is unavailable while the workspace subscription needs attention." }, { status: 403 });
   }
-  if (draftRateLimited(ownerId)) {
-    return Response.json({ error: "Too many draft requests. Please wait a moment and try again." }, { status: 429 });
-  }
-
+  const draftBudget = await checkRateLimit("leadDraft", [ownerId]);
+  if (!draftBudget.ok) return rateLimitResponse(draftBudget);
   const [row] = await db
     .select({ lead: leads, business: businesses })
     .from(leads)

@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { businesses, db, leads } from "@/db";
 import { authenticateApiKey } from "@/lib/api-keys";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,10 @@ export async function GET(request: Request) {
       { status: 403 }
     );
   }
+
+  // Keyed by the key's owner, so one busy integration cannot exhaust another's budget.
+  const throttled = await enforceRateLimit("apiV1", request, [auth.userId]);
+  if (throttled) return throttled;
 
   const { searchParams } = new URL(request.url);
   const businessId = searchParams.get("businessId");

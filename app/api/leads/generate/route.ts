@@ -5,6 +5,7 @@ import { createLeadRun, getActiveRun, getOwnedBusiness } from "@/lib/leads";
 import { DEEP_SEARCH_COMING_SOON_MESSAGE, DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 import { quotaMessage } from "@/lib/plans";
 import { startLeadRun } from "@/lib/jobs/runner";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,10 @@ export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return json(401, { error: "Please sign in again." });
   if (isSuspendedUser(user)) return json(403, { error: "Your account is suspended. Contact support." });
+
+  // A run spends AI and search credits, so cap the burst before any provider work.
+  const throttled = await enforceRateLimit("leadGenerate", request, [user.id]);
+  if (throttled) return throttled;
 
   const body = (await request.json().catch(() => null)) as { businessId?: string; mode?: string; evergreen?: boolean } | null;
   const requestedDeep = body?.mode === "deep";

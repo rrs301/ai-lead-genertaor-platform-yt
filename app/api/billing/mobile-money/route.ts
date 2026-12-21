@@ -17,6 +17,7 @@ import {
 } from "@/lib/billing/bachs";
 import { resolveUserEntitlements } from "@/lib/entitlements";
 import { canManageWorkspaceBilling } from "@/lib/workspaces";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { PLAN_PERIOD_MONTHS, TOPUP_PACK } from "@/lib/plans-config";
 
 const requestSchema = z.object({
@@ -45,6 +46,10 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+
+  // Billing mutations spend money: cap them per workspace owner.
+  const throttled = await enforceRateLimit("billing", request, [user.id]);
+  if (throttled) return throttled;
 
   const ent = await resolveUserEntitlements(user.id);
   if (ent.suspended) {

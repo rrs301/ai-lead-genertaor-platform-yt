@@ -6,6 +6,7 @@ import { kimiConfig } from "@/lib/ai/kimi";
 import { isSuspendedUser } from "@/lib/auth";
 import { getDbUser, toBusinessDetails } from "@/lib/businesses";
 import { assertCanAddBusiness, EntitlementError } from "@/lib/entitlements";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import type { AnalyzeEvent } from "@/lib/analyze-business";
 
@@ -20,6 +21,10 @@ export async function POST(request: Request) {
   if (!user) return json(401, "Please sign in again.");
   if (isSuspendedUser(user)) return json(403, "Your account is suspended. Contact support.");
   const ownerId = await getWorkspaceOwnerId(user.id);
+
+  // Adding a business triggers an AI analysis of the customer's site.
+  const throttled = await enforceRateLimit("business", request, [user.id]);
+  if (throttled) return throttled;
 
   try {
     kimiConfig();

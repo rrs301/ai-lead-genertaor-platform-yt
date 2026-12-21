@@ -46,6 +46,7 @@ import {
   MotionButtonWrap,
   RevealBlock,
 } from "@/components/app/landing/motion-system";
+import { OPEN_CONSENT_EVENT } from "@/lib/consent";
 import { cn } from "@/lib/utils";
 
 type AuthProps = {
@@ -643,7 +644,7 @@ export function LandingFooter({ signedIn }: { signedIn: boolean }) {
   return (
     <footer className="border-t border-border/70 bg-card/20 dark:border-white/8">
       <RevealBlock distance={10} className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
           <div>
             <Logo />
             <p className="mt-3 max-w-xs text-sm leading-6 text-muted-foreground">
@@ -654,13 +655,45 @@ export function LandingFooter({ signedIn }: { signedIn: boolean }) {
           <div>
             <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Product</p>
             <ul className="mt-3 space-y-2.5 text-sm">
-              {[...NAV_LINKS, { href: "/contact", label: "Contact" }, { href: "/privacy", label: "Privacy" }, { href: "/terms", label: "Terms" }].map(({ href, label }) => (
+              {[...NAV_LINKS, { href: "/contact", label: "Contact" }].map(({ href, label }) => (
                 <li key={href}>
                   <Link href={href} className="text-muted-foreground transition-colors duration-150 hover:text-foreground">
                     {label}
                   </Link>
                 </li>
               ))}
+            </ul>
+          </div>
+
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Legal</p>
+            <ul className="mt-3 space-y-2.5 text-sm">
+              {[
+                { href: "/privacy", label: "Privacy" },
+                { href: "/terms", label: "Terms" },
+                { href: "/cookies", label: "Cookies" },
+                { href: "/refunds", label: "Refunds" },
+                { href: "/acceptable-use", label: "Acceptable use" },
+                { href: "/dpa", label: "DPA" },
+                { href: "/subprocessors", label: "Subprocessors" },
+                { href: "/ai-disclosure", label: "AI disclosure" },
+                { href: "/legal", label: "Legal notice" },
+              ].map(({ href, label }) => (
+                <li key={href}>
+                  <Link href={href} className="text-muted-foreground transition-colors duration-150 hover:text-foreground">
+                    {label}
+                  </Link>
+                </li>
+              ))}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event(OPEN_CONSENT_EVENT))}
+                  className="text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                >
+                  Cookie settings
+                </button>
+              </li>
             </ul>
           </div>
 

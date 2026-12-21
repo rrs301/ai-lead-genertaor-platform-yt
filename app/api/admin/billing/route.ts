@@ -18,6 +18,7 @@ import {
 import { getDbUser } from "@/lib/businesses";
 import { adminAdjustCredits, lockUserBilling, syncCreditBalanceInTx } from "@/lib/credits";
 import { isAdminUser, pauseSchedulesAboveLimit } from "@/lib/entitlements";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { PLAN_CATALOG, type Plan, type SubscriptionState } from "@/lib/plans-config";
 
 const actionSchema = z.discriminatedUnion("action", [
@@ -77,6 +78,10 @@ export async function POST(request: Request) {
   if (!isAdminUser(admin)) {
     return NextResponse.json({ error: "Administrator privileges required." }, { status: 403 });
   }
+
+  // Administrator billing actions change entitlements and credits.
+  const throttled = await enforceRateLimit("adminBilling", request, [admin.id]);
+  if (throttled) return throttled;
 
   const parsed = actionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

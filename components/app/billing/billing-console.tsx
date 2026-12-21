@@ -155,7 +155,6 @@ export function BillingConsole({
 }) {
   const router = useRouter();
   const [cadence, setCadence] = useState<BillingInterval>(subscription.billingInterval ?? "monthly");
-  const [paymentMethod, setPaymentMethod] = useState<"card" | "mobile-money">("card");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
 
@@ -171,6 +170,9 @@ export function BillingConsole({
   const isPaidActive =
     (subscription.hasSubscription || isPrepaid) &&
     ["active", "trialing", "past_due", "payment_failed", "canceling"].includes(usage.subscriptionState);
+  // A card subscription renews on its own; a prepaid mobile money period on top
+  // of it would charge the customer twice.
+  const hasActiveCardSubscription = subscription.hasSubscription && isPaidActive;
   const periodEndLabel = subscription.periodEnd ? dateFmt.format(new Date(subscription.periodEnd)) : null;
 
   async function startTrial() {
@@ -205,24 +207,6 @@ export function BillingConsole({
       window.location.assign(data.checkoutUrl);
     } catch (err) {
       setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not start top-up checkout." });
-      setBusy(null);
-    }
-  }
-
-  async function startMobileMoneyCheckout(plan: Exclude<PublicPlanSlug, "free">) {
-    setNotice(null);
-    setBusy(`mobile-money:${plan}`);
-    try {
-      const response = await fetch("/api/billing/mobile-money", {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-        body: JSON.stringify({ plan, cadence }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not start mobile money checkout.");
-      window.location.assign(result.checkoutUrl);
-    } catch (cause) {
-      setNotice({ type: "error", text: cause instanceof Error ? cause.message : "Could not start mobile money checkout." });
       setBusy(null);
     }
   }
@@ -538,57 +522,15 @@ export function BillingConsole({
           </div>
         </div>
 
-        <div id="mobile-money" className="flex flex-col gap-4 rounded-xl border border-border bg-card px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-[13px] font-medium">How would you like to pay?</p>
-            <p className="mt-0.5 text-[12px] leading-[1.5] text-muted-foreground">
-              Card renews automatically. Mobile money prepays one period and never renews automatically.
-            </p>
-          </div>
-          <div role="group" aria-label="Payment method" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:w-[360px] sm:shrink-0">
-            <button
-              type="button"
-              aria-pressed={paymentMethod === "card"}
-              onClick={() => setPaymentMethod("card")}
-              className={cn(
-                "rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                paymentMethod === "card"
-                  ? "bg-background font-medium text-foreground shadow-sm ring-1 ring-border"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <span className="block text-[13px]">Card</span>
-              <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">Automatic renewal</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={paymentMethod === "mobile-money"}
-              onClick={() => setPaymentMethod("mobile-money")}
-              className={cn(
-                "rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                paymentMethod === "mobile-money"
-                  ? "bg-background font-medium text-foreground shadow-sm ring-1 ring-border"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <span className="block text-[13px]">Mobile money</span>
-              <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">Prepaid · no renewal</span>
-            </button>
-          </div>
-        </div>
-
-        {!mobileMoneyEnabled && paymentMethod === "mobile-money" && (
-          <p role="status" className="text-sm text-muted-foreground">Mobile money checkout is temporarily unavailable. Choose card or try again later.</p>
-        )}
-        {paymentMethod === "mobile-money" && subscription.hasSubscription && isPaidActive && (
-          <p role="status" className="text-sm text-muted-foreground">Your card subscription is still active. End it before starting a prepaid mobile money plan.</p>
-        )}
+        <p className="text-[12px] leading-[1.5] text-muted-foreground">
+          Subscribing opens a payment-method picker. Cards renew automatically; mobile money prepays one period and never renews on its own.
+        </p>
 
         <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4">
           {PUBLIC_PLAN_SLUGS.map((slug) => {
             const def = PLAN_CATALOG[slug];
             const isCurrent = usage.plan === slug && !isTrialing;
-            const canRenewPrepaid = paymentMethod === "mobile-money" && isPrepaid && isCurrent;
+            const canRenewPrepaid = isPrepaid && isCurrent;
             const isFree = slug === "free";
             const live = !isFree ? livePrices[slug] : null;
             const monthlyCents = live?.monthlyCents ?? def.monthlyPriceCents;
@@ -683,39 +625,50 @@ export function BillingConsole({
                 </ul>
 
                 <div className="mt-5 space-y-2">
-                  {canTogglePlan && !isCurrent && paymentMethod === "card" && <PlanChangeForm plan={slug} />}
+                  {canTogglePlan && !isCurrent && <PlanChangeForm plan={slug} />}
 
                   {!isFree && (!isCurrent || isIntervalSwitch || canRenewPrepaid) && (
-                    bachsConfigured && (paymentMethod === "mobile-money" ? mobileMoneyEnabled : productConfigured) ? (
-                      isDowngrade && isPaidActive && paymentMethod === "card" ? (
+                    bachsConfigured && (productConfigured || mobileMoneyEnabled) ? (
+                      isDowngrade && isPaidActive && subscription.hasSubscription ? (
                         <p className="rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-4 text-muted-foreground">
                           Bachs does not support automated mid-cycle downgrades via API. Schedule cancellation at period end above, then select {def.name} after your period ends.
                         </p>
-                      ) : paymentMethod === "card" ? (
+                      ) : (
                         <BachsBillingActions
                           plan={slug}
                           cadence={cadence}
                           checkoutLabel={
                             isIntervalSwitch
                               ? `Switch to ${cadence}`
-                              : isUpgrade || isTrialing
-                                ? `Upgrade to ${def.name}`
-                                : `Subscribe to ${def.name}`
+                              : canRenewPrepaid
+                                ? `Renew ${def.name}`
+                                : isUpgrade || isTrialing
+                                  ? `Upgrade to ${def.name}`
+                                  : `Subscribe to ${def.name}`
                           }
                           showCheckout
                           showPortal={false}
                           highlight={slug === "growth"}
                           fullWidth
+                          amountCents={cadence === "monthly" ? monthlyCents : annualTotalCents}
+                          currency={live?.currency ?? "USD"}
+                          cardEnabled={productConfigured}
+                          cardDisabledReason={
+                            !productConfigured
+                              ? `Card checkout for ${def.name} (${cadence}) isn't configured yet.`
+                              : isDowngrade && isPaidActive
+                                ? "Bachs does not support automated mid-cycle downgrades via API. Choose mobile money, or schedule cancellation at period end first."
+                                : null
+                          }
+                          mobileMoneyEnabled={mobileMoneyEnabled && !hasActiveCardSubscription}
+                          mobileMoneyDisabledReason={
+                            hasActiveCardSubscription
+                              ? "You already have a card subscription. Cancel it in Manage billing before you pay with mobile money."
+                              : !mobileMoneyEnabled
+                                ? "Mobile money checkout is temporarily unavailable."
+                                : null
+                          }
                         />
-                      ) : (
-                        <Button
-                          className="w-full"
-                          variant={slug === "growth" ? "default" : "outline"}
-                          disabled={!mobileMoneyEnabled || busy !== null || (subscription.hasSubscription && isPaidActive)}
-                          onClick={() => startMobileMoneyCheckout(slug)}
-                        >
-                          {busy === `mobile-money:${slug}` ? "Opening checkout…" : `Pay with mobile money`}
-                        </Button>
                       )
                     ) : (
                       <p className="text-[11px] leading-4 text-muted-foreground">
