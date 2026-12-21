@@ -36,10 +36,26 @@ export const DEFAULT_CONSENT: Consent = {
   decidedAt: "",
 };
 
+function cookieValue(source: string): string | null {
+  for (const part of source.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(`${CONSENT_COOKIE}=`)) {
+      return trimmed.slice(CONSENT_COOKIE.length + 1);
+    }
+  }
+  return null;
+}
+
 function parse(raw: string | undefined | null): Consent | null {
   if (!raw) return null;
   try {
-    const value = JSON.parse(raw) as Partial<Consent>;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      // Fall back to the raw value for any unencoded cookie written by an older build.
+    }
+    const value = JSON.parse(decoded) as Partial<Consent>;
     if (typeof value !== "object" || value === null) return null;
     if (typeof value.v !== "number" || typeof value.analytics !== "boolean") return null;
     // A choice made under an older notice has to be asked again.
@@ -62,10 +78,7 @@ export function readConsent(cookieString?: string): Consent | null {
       : typeof document !== "undefined"
         ? document.cookie
         : "";
-  const match = source
-    .split("; ")
-    .find((part) => part.startsWith(`${CONSENT_COOKIE}=`));
-  return parse(match ? match.slice(CONSENT_COOKIE.length + 1) : null);
+  return parse(cookieValue(source));
 }
 
 /** Serialise a choice into a `document.cookie` assignment. */
@@ -95,8 +108,7 @@ export function getConsentSnapshot(): Consent | null {
   const raw = typeof document !== "undefined" ? document.cookie : "";
   if (raw !== lastRaw) {
     lastRaw = raw;
-    const match = raw.split("; ").find((part) => part.startsWith(`${CONSENT_COOKIE}=`));
-    snapshot = parse(match ? match.slice(CONSENT_COOKIE.length + 1) : null);
+    snapshot = readConsent(raw);
   }
   return snapshot;
 }
