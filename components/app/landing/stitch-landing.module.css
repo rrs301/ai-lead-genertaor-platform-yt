@@ -284,46 +284,6 @@
 .ctaCopy { position: relative; max-width: 560px; margin: 20px auto 0; color: var(--muted); font-size: 15.5px; line-height: 1.7; }
 .finalCta .heroActions { position: relative; justify-content: center; margin-top: 32px; }
 
-/* ---------- Launch waitlist ---------- */
-.waitlistSection { position: relative; isolation: isolate; overflow: hidden; margin: 0 auto 112px; border: 0; border-radius: 0; background: transparent; padding: clamp(42px, 6.5vw, 78px) clamp(26px, 6.5vw, 76px); text-align: left; }
-.waitlistSignal { position: absolute; z-index: -1; top: 50%; right: -2%; width: min(49%, 500px); transform: translateY(-50%); overflow: visible; stroke: #C3F432; stroke-width: 1; opacity: .14; pointer-events: none; }
-.waitlistSignal circle { fill: #C3F432; stroke: none; opacity: .75; }
-.waitlistContent { position: relative; max-width: 790px; }
-.waitlistEyebrow { margin: 0 0 20px; color: #C3F432; font-size: 11px; font-weight: 650; letter-spacing: .2em; line-height: 1.4; }
-.waitlistTitle { max-width: 760px; margin: 0; color: #fff; font-family: var(--font-space), sans-serif; font-size: clamp(40px, 5.4vw, 68px); font-weight: 600; letter-spacing: -.05em; line-height: 1.02; text-wrap: balance; }
-.waitlistTitle span { color: #C3F432; }
-.waitlistDescription { max-width: 630px; margin: 20px 0 0; color: #a1a1aa; font-size: 15px; line-height: 1.75; text-wrap: pretty; }
-.waitlistForm { width: min(100%, 660px); margin: 30px 0 0; text-align: left; }
-.waitlistInputRow { display: flex; gap: 8px; padding: 6px; border: 1px solid rgba(255,255,255,.13); border-radius: 14px; background: #0c0c0c; transition: border-color .18s ease, box-shadow .18s ease; }
-.waitlistInputRow:focus-within { border-color: rgba(195,244,50,.7); box-shadow: 0 0 0 3px rgba(195,244,50,.08); }
-.waitlistInputRow input { min-width: 0; min-height: 50px; flex: 1; border: 0; outline: 0; background: transparent; padding: 0 14px; color: #fff; font: inherit; font-size: 14px; }
-.waitlistInputRow input::placeholder { color: #777; }
-.waitlistInputRow input:focus-visible { outline: none; }
-.waitlistInputRow input[aria-invalid="true"] { color: #fecaca; }
-.waitlistButton { min-height: 48px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 9px; border: 0; border-radius: 10px; background: #C3F432; padding: 0 20px; color: #080808; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .16s ease, background .16s ease; }
-.waitlistButton:hover:not(:disabled) { transform: translateY(-1px); background: #d4ff4a; }
-.waitlistButton:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.waitlistButton:disabled { cursor: wait; opacity: .68; }
-.waitlistConsent { display: flex; align-items: flex-start; gap: 10px; margin: 16px 7px 0; color: #a1a1aa; font-size: 11.5px; line-height: 1.6; cursor: pointer; }
-.waitlistConsent input { width: 15px; height: 15px; flex: 0 0 15px; margin: 2px 0 0; accent-color: #C3F432; }
-.waitlistConsent input:focus-visible { outline: 2px solid #C3F432; outline-offset: 2px; }
-.waitlistFootnote { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 17px 7px 0; color: #858585; font-size: 11px; line-height: 1.6; }
-.waitlistFootnote > svg { flex: 0 0 auto; color: #a4c943; }
-.waitlistFootnote a { color: #a1a1aa; text-underline-offset: 3px; transition: color .16s ease; }
-.waitlistFootnote a:hover { color: #C3F432; }
-.waitlistFootnoteDivider { color: #555; }
-.waitlistStatus { margin: 10px 7px 0; color: #C3F432; font-size: 12px; line-height: 1.55; }
-.waitlistStatus:empty { display: none; }
-.waitlistStatus[data-error="true"] { color: #fca5a5; }
-.waitlistSuccess { display: flex; align-items: flex-start; gap: 16px; width: min(100%, 660px); margin-top: 30px; border-top: 1px solid rgba(255,255,255,.1); padding-top: 25px; }
-.waitlistSuccessIcon { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border: 1px solid rgba(195,244,50,.24); border-radius: 12px; color: #C3F432; }
-.waitlistSuccessEyebrow { margin: 0 0 7px; color: #C3F432; font-size: 10px; font-weight: 700; letter-spacing: .15em; }
-.waitlistSuccess h3 { margin: 0; color: #fff; font-family: var(--font-space), sans-serif; font-size: 25px; font-weight: 600; letter-spacing: -.035em; }
-.waitlistSuccessCopy { margin: 7px 0 0; color: #b4b4b4; font-size: 14px; line-height: 1.65; }
-.waitlistSuccessNext { margin: 12px 0 0; color: #858585; font-size: 12px; line-height: 1.65; }
-.waitlistHoneypot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
-
 /* ---------- Footer ---------- */
 .footer { position: relative; overflow: hidden; border-top: 1px solid rgba(255,255,255,.08); background: #050505; padding-top: 52px; }
 .footer::after { position: absolute; z-index: 0; inset: 0; background: radial-gradient(ellipse at 48% 4%, rgba(255,255,255,.05), transparent 54%); content: ""; pointer-events: none; }
@@ -429,16 +389,6 @@
   .planCard { min-height: 0; padding: 26px 4px 30px; }
   .planTagline { min-height: 0; }
   .finalCta { width: calc(100% - 36px); margin: 8px auto 84px; padding-top: 56px; }
-  .waitlistSection { width: calc(100% - 36px); margin-bottom: 78px; border-radius: 18px; padding: 38px 24px; }
-  .waitlistSignal { top: 0; right: -18%; width: 90%; transform: none; opacity: .09; }
-  .waitlistEyebrow { font-size: 10px; }
-  .waitlistTitle { max-width: 560px; font-size: clamp(38px, 10vw, 52px); }
-  .waitlistDescription { margin-top: 16px; font-size: 14px; }
-  .waitlistInputRow { align-items: stretch; flex-direction: column; padding: 7px; }
-  .waitlistInputRow input { min-height: 50px; }
-  .waitlistButton { width: 100%; }
-  .waitlistSuccess { gap: 12px; margin-top: 24px; padding-top: 21px; }
-  .waitlistSuccess h3 { font-size: 22px; }
   .finalCta .heroActions { align-items: stretch; flex-direction: column; }
   .integrationChip { font-size: 13px; }
   .faqItem summary { font-size: 14px; padding: 19px 2px; }

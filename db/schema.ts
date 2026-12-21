@@ -940,45 +940,6 @@ export const apiKeys = pgTable(
   (t) => [index("api_keys_user_idx").on(t.userId)]
 );
 
-export const waitlistSubscribers = pgTable("waitlist_subscribers", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull(),
-  status: text("status").notNull().default("pending"),
-  consentAt: timestamp("consent_at").notNull(),
-  confirmedAt: timestamp("confirmed_at"),
-  source: text("source").notNull().default("landing_page"),
-  confirmationTokenHash: text("confirmation_token_hash").unique(),
-  confirmationExpiresAt: timestamp("confirmation_expires_at"),
-  unsubscribeTokenHash: text("unsubscribe_token_hash").notNull().unique(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (t) => [uniqueIndex("waitlist_subscribers_email_unique").on(sql`lower(${t.email})`), index("waitlist_subscribers_status_created_idx").on(t.status, t.createdAt)]);
-
-export const waitlistEmailDeliveries = pgTable("waitlist_email_deliveries", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  subscriberId: uuid("subscriber_id").notNull().references(() => waitlistSubscribers.id, { onDelete: "cascade" }),
-  kind: text("kind").notNull(),
-  status: text("status").notNull().default("pending"),
-  attempts: integer("attempts").notNull().default(0),
-  nextAttemptAt: timestamp("next_attempt_at").defaultNow().notNull(),
-  sentAt: timestamp("sent_at"),
-  lastError: text("last_error"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (t) => [uniqueIndex("waitlist_email_deliveries_subscriber_kind_unique").on(t.subscriberId, t.kind), index("waitlist_email_deliveries_retry_idx").on(t.status, t.nextAttemptAt)]);
-
-export const waitlistCampaigns = pgTable("waitlist_campaigns", {
-  id: text("id").primaryKey(),
-  status: text("status").notNull().default("queued"),
-  startedByUserId: integer("started_by_user_id").notNull().references(() => users.id),
-  startedAt: timestamp("started_at").defaultNow().notNull(),
-  completedAt: timestamp("completed_at"),
-});
-
-export const waitlistRateLimits = pgTable("waitlist_rate_limits", {
-  key: text("key").primaryKey(),
-  windowStartedAt: timestamp("window_started_at").notNull(),
-  attempts: integer("attempts").notNull().default(1),
-});
-
 /**
  * Shared fixed-window counters for every rate-limited route and server action.
  * The key is a salted SHA-256 digest (see lib/rate-limit.ts), so raw IP
