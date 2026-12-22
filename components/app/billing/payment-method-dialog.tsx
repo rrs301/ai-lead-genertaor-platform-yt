@@ -132,7 +132,7 @@ function PaymentMethodForm({
           disabled={disabled || submitting}
           onClick={() => select(CARD_PAYMENT_OPTION.id)}
           className={cn(
-            "flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+            "flex w-full items-center gap-3.5 rounded-xl border px-4 py-3.5 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
             isSelected
               ? "border-primary bg-primary/[0.05] ring-1 ring-primary/40"
               : "border-border bg-card hover:border-border-strong hover:bg-muted/40",
@@ -141,8 +141,8 @@ function PaymentMethodForm({
         >
           <SelectionDot selected={isSelected} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-medium">Card</span>
-            <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+            <span className="block truncate text-sm font-medium">Card</span>
+            <span className="mt-1 block truncate text-[12.5px] text-muted-foreground">
               {CARD_PAYMENT_OPTION.description}
             </span>
           </span>
@@ -154,7 +154,7 @@ function PaymentMethodForm({
           />
         </button>
         {disabled && cardDisabledReason && (
-          <p className="mt-1.5 pl-1 text-[11.5px] leading-[1.45] text-muted-foreground">
+          <p className="mt-2 pl-1 text-xs leading-[1.5] text-muted-foreground">
             {cardDisabledReason}
           </p>
         )}
@@ -165,146 +165,152 @@ function PaymentMethodForm({
   const mobileMoneyOptions = PAYMENT_METHOD_OPTIONS.filter((o) => o.category === "mobile_money");
 
   return (
-    <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
-      <div className="px-5 pt-5 pb-4">
-        <DialogTitle>Choose a payment method</DialogTitle>
-        <DialogDescription className="mt-2 text-[12.5px] leading-[1.55]">
+    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl md:max-w-2xl lg:max-w-4xl">
+      <div className="px-6 pt-6 pb-4 sm:px-7 sm:pt-7">
+        <DialogTitle className="text-lg leading-snug sm:text-xl">
+          Choose a payment method
+        </DialogTitle>
+        <DialogDescription className="mt-2.5 text-[13px] leading-[1.6] sm:text-sm">
           Your plan and price stay attached to this checkout. You&apos;ll review and complete the
           payment on Bachs&apos;s secure hosted page.
         </DialogDescription>
       </div>
 
-      {/* Checkout summary */}
-      <div className="mx-5 rounded-xl border border-border bg-muted/40 px-4 py-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="truncate text-[13.5px] font-semibold">{definition.name}</p>
-            <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-              {cadence === "monthly"
-                ? "Billed monthly · cancel anytime"
-                : "Prepaid 12 months · billed annually"}
-            </p>
-          </div>
-          <p className="shrink-0 text-right">
-            <span className="text-[17px] font-semibold tracking-tight tabular-nums">
-              {formatUsdCents(monthlyEquivalent)}
-            </span>
-            <span className="text-[11.5px] text-muted-foreground">/mo</span>
-            {cadence === "yearly" && (
-              <span className="mt-0.5 block text-[11px] text-muted-foreground tabular-nums">
-                {formatUsdCents(amountCents)}/yr
-              </span>
+      {/* Scrollable body: stacked on small screens, summary + options side by side on wide ones */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 sm:px-7">
+        <div className="grid gap-5 lg:grid-cols-[19rem_minmax(0,1fr)] lg:gap-7">
+          {/* Checkout summary */}
+          <div className="rounded-xl border border-border bg-muted/40 px-4 py-4 lg:pr-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{definition.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {cadence === "monthly"
+                    ? "Billed monthly · cancel anytime"
+                    : "Prepaid 12 months · billed annually"}
+                </p>
+              </div>
+              <p className="shrink-0 text-right">
+                <span className="text-xl font-semibold tracking-tight tabular-nums">
+                  {formatUsdCents(monthlyEquivalent)}
+                </span>
+                <span className="text-xs text-muted-foreground">/mo</span>
+                {cadence === "yearly" && (
+                  <span className="mt-0.5 block text-[11.5px] text-muted-foreground tabular-nums">
+                    {formatUsdCents(amountCents)}/yr
+                  </span>
+                )}
+              </p>
+            </div>
+            <dl className="mt-4 space-y-2 border-t border-border pt-3.5 text-[13px]">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground">Billing interval</dt>
+                <dd className="font-medium capitalize">{cadence}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground">Payment method</dt>
+                <dd className={cn("font-medium", !option && "text-muted-foreground")}>
+                  {option
+                    ? option.category === "card"
+                      ? "Card"
+                      : `${option.label} mobile money`
+                    : "Not selected yet"}
+                </dd>
+              </div>
+            </dl>
+            {option && option.category === "mobile_money" && (
+              <p className="mt-3 text-xs leading-[1.5] text-muted-foreground">
+                One prepaid {cadence === "monthly" ? "month" : "year"} in your local currency. It
+                does not auto-renew — pay again when the period ends.
+              </p>
             )}
-          </p>
-        </div>
-        <dl className="mt-3 space-y-1.5 border-t border-border pt-3 text-[12px]">
-          <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-muted-foreground">Billing interval</dt>
-            <dd className="font-medium capitalize">{cadence}</dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-muted-foreground">Payment method</dt>
-            <dd className={cn("font-medium", !option && "text-muted-foreground")}>
-              {option
-                ? option.category === "card"
-                  ? "Card"
-                  : `${option.label} mobile money`
-                : "Not selected yet"}
-            </dd>
-          </div>
-        </dl>
-        {option && option.category === "mobile_money" && (
-          <p className="mt-2 text-[11px] leading-[1.45] text-muted-foreground">
-            One prepaid {cadence === "monthly" ? "month" : "year"} in your local currency. It does
-            not auto-renew — pay again when the period ends.
-          </p>
-        )}
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          Final price in {currency} is confirmed by Bachs before you pay.
-        </p>
-      </div>
-
-      {/* Options */}
-      <div className="max-h-[46vh] overflow-y-auto px-5 py-4">
-        <section aria-label="Card payment">
-          <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            Card
-          </h3>
-          <div className="mt-2">{renderCardOption()}</div>
-        </section>
-
-        <section aria-label="Mobile money payment" className="mt-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-              Mobile money
-            </h3>
-            <span className="text-[11px] text-muted-foreground">
-              One prepaid period · no auto-renewal
-            </span>
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {mobileMoneyOptions.map((o) => (
-              <MarketOption
-                key={o.id}
-                option={o}
-                isSelected={selected === o.id}
-                disabled={!mobileMoneyEnabled}
-                submitting={submitting}
-                onSelect={() => select(o.id)}
-              />
-            ))}
-          </div>
-          {!mobileMoneyEnabled && mobileMoneyDisabledReason && (
-            <p className="mt-2 text-[11.5px] leading-[1.45] text-muted-foreground">
-              {mobileMoneyDisabledReason}
+            <p className="mt-3 text-xs leading-[1.5] text-muted-foreground">
+              Final price in {currency} is confirmed by Bachs before you pay.
             </p>
-          )}
-        </section>
+          </div>
 
-        {error && (
-          <p
-            role="alert"
-            className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-[12.5px] text-destructive"
-          >
-            {error}
-          </p>
-        )}
+          {/* Options */}
+          <div className="min-w-0">
+            <section aria-label="Card payment">
+              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Card
+              </h3>
+              <div className="mt-2.5">{renderCardOption()}</div>
+            </section>
+
+            <section aria-label="Mobile money payment" className="mt-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  Mobile money
+                </h3>
+                <span className="text-xs text-muted-foreground">
+                  One prepaid period · no auto-renewal
+                </span>
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5 md:grid-cols-3">
+                {mobileMoneyOptions.map((o) => (
+                  <MarketOption
+                    key={o.id}
+                    option={o}
+                    isSelected={selected === o.id}
+                    disabled={!mobileMoneyEnabled}
+                    submitting={submitting}
+                    onSelect={() => select(o.id)}
+                  />
+                ))}
+              </div>
+              {!mobileMoneyEnabled && mobileMoneyDisabledReason && (
+                <p className="mt-2.5 text-[13px] leading-[1.5] text-muted-foreground">
+                  {mobileMoneyDisabledReason}
+                </p>
+              )}
+            </section>
+
+            {error && (
+              <p
+                role="alert"
+                className="mt-5 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive"
+              >
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Footer */}
-      <div className="border-t border-border bg-muted/30 px-5 py-4">
-        <p className="flex items-start gap-1.5 text-[11px] leading-[1.45] text-muted-foreground">
-          <Lock aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      <div className="border-t border-border bg-muted/30 px-6 py-4 sm:px-7 sm:py-5">
+        <p className="flex items-start gap-2 text-xs leading-[1.5] text-muted-foreground">
+          <Lock aria-hidden="true" className="mt-px size-4 shrink-0" />
           Payments are processed by Bachs on its hosted checkout. FlowMuse never sees or stores
           your card details or mobile money PIN.
         </p>
-        <div className="mt-3 flex items-center justify-between gap-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             disabled={submitting}
             onClick={() => onOpenChange(false)}
-            className="gap-1.5 text-muted-foreground"
+            className="gap-2 text-muted-foreground"
           >
-            <RotateCcw className="size-3.5" />
+            <RotateCcw className="size-4" />
             Back to plans
           </Button>
           <Button
             type="button"
             disabled={!selected || submitting}
             onClick={continueToCheckout}
-            className="min-w-[9.5rem] gap-1.5"
+            className="min-w-[11rem] gap-2"
           >
             {submitting ? (
               <>
-                <Spinner className="size-3.5" />
+                <Spinner className="size-4" />
                 Opening checkout…
               </>
             ) : (
               <>
                 Continue
-                <ArrowRight className="size-3.5" />
+                <ArrowRight className="size-4" />
               </>
             )}
           </Button>
@@ -349,7 +355,7 @@ function MarketOption({
       disabled={disabled || submitting}
       onClick={onSelect}
       className={cn(
-        "flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+        "flex min-h-[7.5rem] flex-col gap-2.5 rounded-xl border p-4 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
         isSelected
           ? "border-primary bg-primary/[0.05] ring-1 ring-primary/40"
           : "border-border bg-card hover:border-border-strong hover:bg-muted/40",
@@ -357,9 +363,9 @@ function MarketOption({
       )}
     >
       <span className="flex items-center justify-between gap-1.5">
-        <span className="truncate text-[12.5px] font-medium">{option.label}</span>
+        <span className="truncate text-[13.5px] font-medium">{option.label}</span>
         {isSelected && (
-          <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary" strokeWidth={3} />
+          <Check aria-hidden="true" className="size-4 shrink-0 text-primary" strokeWidth={3} />
         )}
       </span>
       <PaymentLogos
@@ -367,7 +373,7 @@ function MarketOption({
         ariaLabel={`${option.label} supported networks`}
         size="sm"
       />
-      <span className="line-clamp-2 text-[10.5px] leading-[1.4] text-muted-foreground">
+      <span className="line-clamp-2 text-[12px] leading-[1.45] text-muted-foreground">
         {option.description}
       </span>
     </button>
