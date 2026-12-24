@@ -545,6 +545,7 @@ export function BusinessOnboardingWizard({
   const customRoles = preferences.buyerRoles.filter((role) => !STANDARD_ROLES.includes(role));
   const isReview = step === "review";
   const isPage = variant === "page";
+  const pageSplit = isPage && !isReview;
   const answeredCount = QUESTION_IDS.filter((id) => resolved.has(id)).length;
 
   const stepVariants = {
@@ -567,13 +568,24 @@ export function BusinessOnboardingWizard({
 
   return (
     <div className={cn("bg-black text-white", isPage ? "fixed inset-0 z-[60]" : "min-h-0 flex-1")}>
-      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div
+        className={cn(
+          "flex h-full min-h-0 flex-col overflow-hidden",
+          pageSplit &&
+            "lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_350px]"
+        )}
+      >
         <div className="sr-only" role="status" aria-live="polite">
           {progress.announcement}
         </div>
 
-        <header className="shrink-0">
-          <div className="mx-auto flex w-full max-w-[1240px] items-center justify-between gap-3 px-6 pt-5 pb-1 sm:px-8 lg:px-10 lg:pt-7">
+        <header className={cn("shrink-0", pageSplit && "lg:col-start-1 lg:row-start-1")}>
+          <div
+            className={cn(
+              "mx-auto flex w-full items-center justify-between gap-3 px-6 pt-5 pb-1 sm:px-8 lg:px-10 lg:pt-7",
+              isPage ? "max-w-none" : "max-w-[1240px]"
+            )}
+          >
             <Logo className="origin-left scale-[0.96]" />
             <div className="flex items-center gap-1.5">
               {!isReview && (
@@ -613,17 +625,31 @@ export function BusinessOnboardingWizard({
 
         <div
           className={cn(
-            "mx-auto flex min-h-0 w-full max-w-[1240px] flex-1 flex-col lg:grid",
-            isReview
-              ? "lg:grid-cols-1"
-              : "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px]"
+            "mx-auto flex min-h-0 w-full flex-1 flex-col",
+            pageSplit
+              ? "lg:contents"
+              : cn(
+                  "lg:grid",
+                  isPage ? "max-w-none" : "max-w-[1240px]",
+                  isReview
+                    ? "lg:grid-cols-1"
+                    : "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px]"
+                )
           )}
         >
           <section
             aria-label={step === "review" ? "Review your buyer brief" : step === "research" ? "Research progress" : "Onboarding questions"}
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+            className={cn(
+              "flex min-h-0 flex-1 flex-col overflow-y-auto",
+              pageSplit && "lg:col-start-1 lg:row-start-2"
+            )}
           >
-            <div className="flex min-h-full flex-1 flex-col px-6 pt-6 sm:px-8 lg:px-10 lg:pt-7">
+            <div
+              className={cn(
+                "flex min-h-full flex-1 flex-col px-6 pt-6 sm:px-8 lg:px-10 lg:pt-7",
+                isPage && (isReview ? "mx-auto w-full max-w-[1160px]" : "mx-auto w-full max-w-[680px]")
+              )}
+            >
               <div className="shrink-0">
                 <div className="flex items-center justify-between gap-4">
                   <p className="text-[12.5px] leading-none text-white/50">
@@ -1301,7 +1327,10 @@ export function BusinessOnboardingWizard({
           {!isReview && (
             <aside
               aria-label="Live buyer brief"
-              className="hidden min-h-0 flex-col overflow-y-auto border-l border-white/[0.07] bg-[#070807] lg:flex"
+              className={cn(
+                "hidden min-h-0 flex-col overflow-y-auto border-l border-white/[0.07] bg-[#070807] lg:flex",
+                pageSplit && "lg:col-start-2 lg:row-span-2 lg:row-start-1"
+              )}
             >
               {briefPanel}
             </aside>
