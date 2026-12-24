@@ -143,6 +143,7 @@ export default async function BillingPage({
           currency: p.currency,
           billingReason: p.billingReason,
           failureMessage: p.failureMessage,
+          invoiceId: p.bachsInvoiceId,
           createdAt: p.createdAt.toISOString(),
         }))}
         ledger={history.ledger.map((l) => ({

@@ -7,8 +7,10 @@ import {
   AlertTriangle,
   Check,
   CreditCard,
+  ExternalLink,
   Minus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -43,6 +45,8 @@ type PaymentRow = {
   currency: string;
   billingReason: string | null;
   failureMessage: string | null;
+  /** Bachs invoice id, when the provider issued one for this transaction. */
+  invoiceId: string | null;
   createdAt: string;
 };
 
@@ -247,6 +251,22 @@ export function BillingConsole({
     }
   }
 
+  // Bachs exposes no un-cancel or hosted receipt URLs, so resuming a pending
+  // cancellation and opening an invoice both route through the Customer Portal.
+  async function openPortal() {
+    setNotice(null);
+    setBusy("portal");
+    try {
+      const res = await fetch("/api/billing/portal", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not open billing portal.");
+      window.location.assign(data.portalUrl);
+    } catch (err) {
+      setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not open billing portal." });
+      setBusy(null);
+    }
+  }
+
   const currentPriceLabel =
     usage.plan === "free"
       ? "$0/mo"
@@ -371,9 +391,31 @@ export function BillingConsole({
             </dl>
 
             {subscription.cancelAtPeriodEnd && isPaidActive && (
-              <p className="mt-3 rounded-lg border border-border bg-muted/40 px-3.5 py-3 text-[12.5px] leading-[1.55]">
-                Cancellation scheduled for {periodEndLabel ?? "the end of your billing period"}. You keep {currentPlan.name} until then and will not be charged again. Manage pending changes in the Bachs Customer Portal.
-              </p>
+              <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3.5 py-3 text-[12.5px] leading-[1.55]">
+                <p>
+                  Cancellation scheduled for {periodEndLabel ?? "the end of your billing period"}. You keep {currentPlan.name} until
+                  then and will not be charged again.
+                </p>
+                {subscription.hasSubscription && subscription.hasCustomer ? (
+                  <>
+                    <p className="mt-1.5">
+                      Changed your mind? Resume it from the Bachs Customer Portal, where you can also manage other pending changes.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2.5 gap-1.5"
+                      disabled={busy !== null}
+                      onClick={openPortal}
+                    >
+                      <RotateCcw className="size-3.5" />
+                      Resume subscription
+                    </Button>
+                  </>
+                ) : (
+                  <p className="mt-1.5">Manage this period in the Bachs Customer Portal.</p>
+                )}
+              </div>
             )}
 
             {isPrepaid && (
@@ -704,19 +746,32 @@ export function BillingConsole({
                         {dateFmt.format(new Date(p.createdAt))}
                         {p.failureMessage ? ` · ${p.failureMessage}` : ""}
                       </p>
+                      {p.invoiceId && (
+                        <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+                          Invoice <span className="font-mono">{p.invoiceId}</span>
+                        </p>
+                      )}
                     </div>
-                    <Badge
-                      variant={
-                        p.status === "succeeded"
-                          ? "default"
-                          : p.status === "failed" || p.status === "disputed"
-                            ? "destructive"
-                            : "secondary"
-                      }
-                      className="shrink-0 capitalize"
-                    >
-                      {p.status}
-                    </Badge>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {["succeeded", "refunded", "partially_refunded"].includes(p.status) && (
+                        <Button variant="ghost" size="sm" className="gap-1.5" disabled={busy !== null} onClick={openPortal}>
+                          <ExternalLink className="size-3.5" />
+                          Receipt
+                        </Button>
+                      )}
+                      <Badge
+                        variant={
+                          p.status === "succeeded"
+                            ? "default"
+                            : p.status === "failed" || p.status === "disputed"
+                              ? "destructive"
+                              : "secondary"
+                        }
+                        className="capitalize"
+                      >
+                        {p.status}
+                      </Badge>
+                    </div>
                   </li>
                 ))}
               </ul>
