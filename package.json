@@ -24,7 +24,7 @@
     "test:deadletter": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/dead-letter.test.ts",
     "test:billing": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/plans-and-entitlements.test.ts tests/payment-lifecycle.test.ts tests/billing-integration.test.ts tests/cancellation-reason.test.ts",
     "test:workspace": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/workspace-access.test.ts tests/jobs-config.test.ts",
-    "test:auth": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/email-verification.test.ts"
+    "test:auth": "node --import ./tests/register-alias.mjs --conditions=react-server --test tests/email-verification.test.ts tests/auth-origin.test.ts"
   },
   "dependencies": {
     "@bachs/sdk": "^2.0.0",

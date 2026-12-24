@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { guardAuthRequest } from "@/lib/auth-origin";
 import { checkRateLimit, clientIp, rateLimitResponse } from "@/lib/rate-limit";
 
 const handlers = auth.handler();
@@ -43,28 +44,40 @@ async function throttleAuthAttempt(request: Request): Promise<Response | null> {
   }
 }
 
-type PostContext = Parameters<typeof handlers.POST>[1];
+type RequestContext = Parameters<typeof handlers.POST>[1];
 
-export async function POST(request: Request, ctx: PostContext) {
-  const throttled = await throttleAuthAttempt(request);
+export async function POST(request: Request, ctx: RequestContext) {
+  // Same-origin check and upstream origin rewrite land before any throttling
+  // or feature gates; rejected requests never consume rate-limit budget.
+  const guarded = await guardAuthRequest(request);
+  if (guarded instanceof Response) return guarded;
+  const throttled = await throttleAuthAttempt(guarded);
   if (throttled) return throttled;
-  const blocked = blockDirectDeleteUser(request);
+  const blocked = blockDirectDeleteUser(guarded);
   if (blocked) return blocked;
-  return handlers.POST(request, ctx);
+  return handlers.POST(guarded, ctx);
 }
 
+// GETs are read-only and never origin-checked upstream, so they pass through
+// exactly as the browser sent them.
 export function GET(...args: Parameters<typeof handlers.GET>) {
   return handlers.GET(...args);
 }
 
-export function PUT(...args: Parameters<typeof handlers.PUT>) {
-  return handlers.PUT(...args);
+export async function PUT(request: Request, ctx: RequestContext) {
+  const guarded = await guardAuthRequest(request);
+  if (guarded instanceof Response) return guarded;
+  return handlers.PUT(guarded, ctx);
 }
 
-export function DELETE(...args: Parameters<typeof handlers.DELETE>) {
-  return handlers.DELETE(...args);
+export async function DELETE(request: Request, ctx: RequestContext) {
+  const guarded = await guardAuthRequest(request);
+  if (guarded instanceof Response) return guarded;
+  return handlers.DELETE(guarded, ctx);
 }
 
-export function PATCH(...args: Parameters<typeof handlers.PATCH>) {
-  return handlers.PATCH(...args);
+export async function PATCH(request: Request, ctx: RequestContext) {
+  const guarded = await guardAuthRequest(request);
+  if (guarded instanceof Response) return guarded;
+  return handlers.PATCH(guarded, ctx);
 }
