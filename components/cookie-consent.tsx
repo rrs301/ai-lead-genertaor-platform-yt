@@ -36,13 +36,13 @@ async function applyReplayConsent(analytics: boolean) {
 }
 
 /**
- * Cookie consent banner.
+ * Cookie consent card — a floating card in the bottom-right corner.
  *
  * Mounted once in the root layout, so it is present on marketing pages, the
  * sign-in screens and the app alike. Until a choice is recorded the visitor
- * gets no non-essential storage, and Reject is given exactly the same weight
- * and placement as Accept — a consent prompt that only offers a way to say yes
- * is not consent.
+ * gets no non-essential storage, and Reject sits in the same row, at the same
+ * size, as Accept — a consent prompt that only offers a way to say yes is not
+ * consent. Customize opens the preferences dialog.
  *
  * Consent itself lives in an external cookie store read through
  * `useSyncExternalStore`, so the server render, the hydrated render and every
@@ -79,36 +79,38 @@ export function CookieConsent() {
         <div
           role="region"
           aria-label="Cookie consent"
-          className="fixed inset-x-0 bottom-0 z-50 border-t border-border/60 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+          className="animate-rise fixed right-4 bottom-4 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-xl border border-border/70 bg-card p-5 shadow-2xl shadow-black/40"
         >
-          <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              We use strictly necessary cookies to keep you signed in and remember your workspace.
-              With your permission we also use error monitoring and session replay to catch and fix
-              problems. See our{" "}
-              <a href="/cookies" className="text-primary underline-offset-4 hover:underline">
-                cookie policy
-              </a>
-              .
-            </p>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setDraftAnalytics(analytics);
-                  setPrefsOpen(true);
-                }}
-              >
-                Manage preferences
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => save(false)}>
-                Reject non-essential
-              </Button>
-              <Button size="sm" onClick={() => save(true)}>
-                Accept all
-              </Button>
-            </div>
+          <p className="text-sm font-semibold text-foreground">We use cookies</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            We use strictly necessary cookies to keep you signed in and remember your workspace.
+            With your permission we also use error monitoring and session replay to catch and fix
+            problems. Read our{" "}
+            <a
+              href="/cookies"
+              className="font-semibold text-foreground underline-offset-4 hover:underline"
+            >
+              Cookie Policy
+            </a>
+            .
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              className="h-10 flex-1 border-border-strong"
+              onClick={() => {
+                setDraftAnalytics(analytics);
+                setPrefsOpen(true);
+              }}
+            >
+              Customize
+            </Button>
+            <Button variant="outline" className="h-10 flex-1 border-border-strong" onClick={() => save(false)}>
+              Reject
+            </Button>
+            <Button className="h-10 flex-1" onClick={() => save(true)}>
+              Accept all
+            </Button>
           </div>
         </div>
       )}
