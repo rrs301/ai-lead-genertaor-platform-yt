@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { checkProxyRateLimit } from "@/lib/proxy-rate-limit";
-import { signupsEnabled } from "@/lib/site-gate";
 
 // Page protection lives in app/(app)/layout.tsx. That layout wraps the whole
 // app folder, so every page added under it needs a session by default. Pages
@@ -43,11 +42,6 @@ async function refreshPageSession(request: NextRequest) {
 
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  // Signup pause: /sign-up bounces to sign-in; the API route and getDbUser
-  // enforce the same gate for direct/provider signups (see lib/site-gate.ts).
-  if (pathname === "/sign-up" && !signupsEnabled()) {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
-  }
   // Coarse per-IP flood guard, applied before any route boots. It covers the
   // whole API surface plus mutating page requests, because server actions are
   // POSTs to page paths rather than to /api. The precise per-user budgets live

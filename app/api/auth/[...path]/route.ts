@@ -1,6 +1,5 @@
 import { auth } from "@/lib/auth";
 import { checkRateLimit, clientIp, rateLimitResponse } from "@/lib/rate-limit";
-import { SIGNUPS_PAUSED_MESSAGE, signupsEnabled } from "@/lib/site-gate";
 
 const handlers = auth.handler();
 
@@ -15,11 +14,6 @@ function blockDirectDeleteUser(request: Request) {
     );
   }
   return null;
-}
-
-function isSignupRequest(request: Request): boolean {
-  if (request.method !== "POST") return false;
-  return new URL(request.url).pathname.includes("/sign-up");
 }
 
 /**
@@ -56,12 +50,6 @@ export async function POST(request: Request, ctx: PostContext) {
   if (throttled) return throttled;
   const blocked = blockDirectDeleteUser(request);
   if (blocked) return blocked;
-  if (!signupsEnabled() && isSignupRequest(request)) {
-    return Response.json(
-      { error: SIGNUPS_PAUSED_MESSAGE, code: "SIGNUPS_PAUSED" },
-      { status: 403 }
-    );
-  }
   return handlers.POST(request, ctx);
 }
 

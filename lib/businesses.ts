@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { and, desc, eq } from "drizzle-orm";
 import { businesses, db, users, type Business } from "@/db";
 import { getCurrentUser, syncUser } from "@/lib/auth";
-import { signupsEnabled } from "@/lib/site-gate";
 import { getWorkspaceOwnerId } from "@/lib/workspaces";
 import type { BusinessDetails } from "@/lib/analyze-business";
 
@@ -23,9 +22,6 @@ export async function getDbUser() {
     await getWorkspaceOwnerId(row.id);
     return row;
   }
-  // Signup pause: identities without an existing app row get no account
-  // (email or Google). Existing users above are unaffected.
-  if (!signupsEnabled()) return null;
   const created = await syncUser(authUser, "email");
   await getWorkspaceOwnerId(created.id);
   return created;
