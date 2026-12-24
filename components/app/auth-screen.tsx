@@ -17,6 +17,7 @@ import {
   authButtonClass,
   authInputClass,
 } from "@/components/app/auth-shell";
+import { VerificationCode } from "@/components/app/verification-code";
 import { authClient } from "@/lib/auth-client";
 import { safeContinuePath } from "@/lib/safe-continue";
 import { cn } from "@/lib/utils";
@@ -42,6 +43,9 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  // "code" is the default path; "link" is the escape hatch for users whose code
+  // never arrives, and it reuses the inbox state this screen already had.
+  const [verifyMethod, setVerifyMethod] = useState<"code" | "link">("code");
   const [pending, setPending] = useState(false);
   const [resendPending, setResendPending] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
@@ -142,6 +146,7 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
       if (result.data?.user && !result.data.user.emailVerified) {
         if (!isSignUp) await authClient.signOut().catch(() => {});
         setVerificationEmail(email);
+        setVerifyMethod("code");
         setNotice("Check your inbox for a verification link before continuing.");
         return;
       }
@@ -226,7 +231,17 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
         </Link>
       </nav>
 
-      {isVerifying ? (
+      {verificationEmail && verifyMethod === "code" ? (
+        <AuthHeading
+          title="Enter your code"
+          description={
+            <>
+              We sent a 6-digit code to <span className="font-medium text-white/80">{verificationEmail}</span>. Enter it
+              below to finish signing in.
+            </>
+          }
+        />
+      ) : isVerifying ? (
         <AuthHeading
           title="Check your inbox"
           description={
@@ -246,7 +261,26 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
         />
       )}
 
-      {isVerifying ? (
+      {verificationEmail && verifyMethod === "code" ? (
+        <div className="mt-7" key="verifying-code">
+          <VerificationCode
+            key={verificationEmail}
+            email={verificationEmail}
+            continueTo={safeContinueTo}
+            onUseLink={() => {
+              setVerifyMethod("link");
+              setNotice("Check your inbox for a verification link before continuing.");
+              setError(null);
+            }}
+            onBack={() => {
+              setVerificationEmail(null);
+              setNotice(null);
+              setError(null);
+              setVerifyMethod("code");
+            }}
+          />
+        </div>
+      ) : isVerifying ? (
         <div className="mt-7 space-y-4" key="verifying">
           <div className="flex size-12 items-center justify-center rounded-2xl border border-[#C3F432]/20 bg-[#C3F432]/[0.08]">
             <Mail className="size-5 text-[#C3F432]" aria-hidden="true" />
@@ -259,6 +293,18 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
             {resendPending ? <Spinner /> : <Mail className="size-4" aria-hidden="true" />}
             {resendPending ? "Sending…" : "Resend verification link"}
           </Button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setVerifyMethod("code");
+              setNotice(null);
+              setError(null);
+            }}
+            className="w-full cursor-pointer rounded-lg py-2 text-center text-[13px] text-white/55 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C3F432]/50"
+          >
+            Use a code instead
+          </button>
 
           <button
             type="button"
