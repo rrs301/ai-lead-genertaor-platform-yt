@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, leadRuns } from "@/db";
-import { verifyCloudhikeSignature } from "@/lib/jobs/runner";
+import { isSynchronousRunAnswer, verifyCloudhikeSignature } from "@/lib/jobs/config";
 import { settleRunReservation } from "@/lib/credits";
 import { createRunAlert, deliverImmediateNotifications } from "@/lib/notifications";
 
@@ -17,6 +17,10 @@ type FinishedJob = {
 /**
  * CloudHike posts the finished job here. The agent normally finalizes the run itself; this only
  * repairs runs left non-final (e.g. the job timed out or the worker was cancelled).
+ *
+ * A job only reaches this point a second after dispatch, because /api/jobs/lead-agent answers as
+ * soon as it has taken the run: success therefore means "accepted", not "finished", and must not
+ * settle a run the agent is still working on.
  */
 export async function POST(request: Request) {
   const raw = await request.text();
@@ -34,6 +38,9 @@ export async function POST(request: Request) {
   if (!jobRunId || !job.status || job.status === "queued" || job.status === "running") return Response.json({ ok: true });
 
   const succeeded = job.status === "succeeded";
+  // An acknowledgement (or an answer we cannot read) proves nothing about the run: leave it to the
+  // agent, which finalizes it, and to expireStaleLeadRuns(), which fails one that never does.
+  if (succeeded && !isSynchronousRunAnswer(job.response?.body)) return Response.json({ ok: true });
   const [run] = await db
     .update(leadRuns)
     .set(

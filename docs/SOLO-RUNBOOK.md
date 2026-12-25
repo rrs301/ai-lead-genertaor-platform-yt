@@ -157,8 +157,8 @@ can drive them.
 
 | Endpoint               | Trigger            | Auth                              | Purpose |
 | ---------------------- | ------------------ | --------------------------------- | ------- |
-| `lead-agent`           | per run (dispatch) | CloudHike signature only          | Runs one lead search (≤5 min). Idempotent claim. |
-| `webhook`              | per finished job   | CloudHike signature only          | Repairs runs a job left non-final. |
+| `lead-agent`           | per run (dispatch) | CloudHike signature only          | Takes one lead search and answers at once; the agent finishes it after the response (≤5 min). Idempotent claim. |
+| `webhook`              | per finished job   | CloudHike signature only          | Repairs runs a job left non-final. An accepted run is left to the agent. |
 | `scheduled-run`        | user schedules     | CloudHike signature only          | Fires a recurring search. Paused Deep schedules run as Quick. |
 | `notification-digest`  | per user (daily)   | CloudHike signature only          | Daily email digest for one user. |
 | `billing-reconcile`    | cron (e.g. hourly) | CloudHike **or** `CRON_SECRET`    | Recovers checkouts whose webhook never arrived. Never fails a payment on a timer. |
@@ -182,6 +182,14 @@ Stale queued/running runs expire after 7 minutes and refund reserved credits
 automatically (`expireStaleLeadRuns`). If many runs fail: check
 `/api/health` (`ai`, `jobs`), then Sentry. If `jobs.ok` is false in
 production, runs are using the fragile local runner — fix `JOBS_*`/`APP_URL`.
+
+**“The URL answered 524.”**
+Cloudflare proxies `APP_URL` and answers 524 (`error code: 524`) to any origin
+response it holds open past its proxy timeout; CloudHike then fails the job with
+that message and the run shows it. `/api/jobs/lead-agent` must answer at once
+(`202 { accepted: true }`) and run the agent after the response — never wait for
+the result inside the request. Confirm in the CloudHike Runs page that the job
+lasts milliseconds, not more than 100 s.
 
 **“Checkout button errors”**
 Almost always a missing Bachs product ID for that plan/cadence.
