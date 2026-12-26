@@ -20,7 +20,7 @@ export default function RefundsPage() {
           { name: "Refunds and Cancellations", path: "/refunds" },
         ])}
       />
-      <LegalDocument title="Refunds and Cancellations" updated="December 19, 2026">
+      <LegalDocument title="Refunds and Cancellations" updated="December 24, 2026">
         <p>
           This page explains how to cancel a Flowmuse plan or purchase and when a refund may be
           issued. It sits alongside section 8 of our{" "}
@@ -128,10 +128,8 @@ export default function RefundsPage() {
         <LegalSection title="7. Changes to this page">
           <p>
             We may update this page when plans, prices, or payment providers change. The date above
-            shows when it was last updated. This document is still being finalised alongside our
-            formal business registration, and its effective date will be confirmed once those details
-            are verified. Nothing here limits a refund or remedy that applicable law does not allow
-            us to limit.
+            shows when it was last updated. Nothing here limits a refund or remedy that applicable
+            law does not allow us to limit.
           </p>
         </LegalSection>
       </LegalDocument>
