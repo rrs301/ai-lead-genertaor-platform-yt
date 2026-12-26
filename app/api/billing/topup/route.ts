@@ -13,6 +13,7 @@ import {
 } from "@/lib/billing/bachs";
 import { resolveUserEntitlements } from "@/lib/entitlements";
 import { canManageWorkspaceBilling } from "@/lib/workspaces";
+import { CARD_CORRIDOR } from "@/lib/payment-methods";
 import { TOPUP_PACK } from "@/lib/plans-config";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -62,6 +63,9 @@ export async function POST(request: Request) {
           ? { customer_id: user.bachsCustomerId }
           : { email: user.email, name: user.name?.trim() || user.email.split("@")[0] },
         billing_currency: livePrice.currency,
+        // The picker chose a card, so the hosted checkout is restricted to the
+        // card corridor exactly like a card subscription checkout.
+        payment_method_types: [CARD_CORRIDOR],
         metadata: {
           user_id: String(user.id),
           kind: "topup",
@@ -98,7 +102,26 @@ export async function POST(request: Request) {
       currency: livePrice.currency,
     });
   } catch (error) {
-    console.error("[billing] Top-up checkout creation failed", error);
+    const code =
+      (error as { code?: string; error_code?: string }).code ??
+      (error as { error_code?: string }).error_code;
+    const message = (error as { message?: string }).message ?? "";
+    console.error("[billing] Top-up checkout creation failed", code, error);
+    // A restricted checkout with no usable card capability must be said
+    // plainly — retrying cannot fix it.
+    if (
+      code === "CHECKOUT_RESTRICTION_LEAVES_NO_PAYMENT_METHOD" ||
+      code === "CHECKOUT_HAS_NO_PAYMENT_METHOD" ||
+      /requires a card|no card could be saved/i.test(message)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Card payments are not enabled on the Bachs account yet. Turn on card payments in Bachs, or pay for the top-up with mobile money.",
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: "Could not start top-up checkout. Please try again." }, { status: 502 });
   }
 }
