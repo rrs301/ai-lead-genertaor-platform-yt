@@ -169,6 +169,21 @@ function PlanFeatureBullets({ slug }: { slug: PublicPlanSlug }) {
   );
 }
 
+function PlanComparisonValue({ value }: { value: string | boolean }) {
+  if (typeof value === "boolean") {
+    return value ? (
+      <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
+        <Check aria-hidden="true" className="size-4 text-primary" />
+        <span className="sr-only">Included</span>
+      </span>
+    ) : (
+      <span className="text-muted-foreground/50" aria-label="Not included">—</span>
+    );
+  }
+
+  return <span className="text-[13px] tabular-nums">{value}</span>;
+}
+
 export function PricingExperience({
   signedIn = false,
   livePrices,
@@ -395,7 +410,7 @@ export function PricingExperience({
                 Every capability listed below reflects production-enforced server entitlements.
               </p>
             </div>
-            <div className="overflow-x-auto">
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[680px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/40">
@@ -421,18 +436,7 @@ export function PricingExperience({
                         const val = row.values[slug];
                         return (
                           <td key={slug} className="px-4 py-3 font-medium">
-                            {typeof val === "boolean" ? (
-                              val ? (
-                                <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
-                                  <Check aria-hidden="true" className="size-4 text-primary" />
-                                  <span className="sr-only">Included</span>
-                                </span>
-                              ) : (
-                                <span className="text-muted-foreground/50" aria-label="Not included">—</span>
-                              )
-                            ) : (
-                              <span className="text-[13px] tabular-nums">{val}</span>
-                            )}
+                            <PlanComparisonValue value={val} />
                           </td>
                         );
                       })}
@@ -440,6 +444,23 @@ export function PricingExperience({
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="grid gap-3 md:hidden">
+              {COMPARISON_ROWS.map((row) => (
+                <div key={row.label} className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-sm font-medium text-foreground">{row.label}</p>
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                    {PUBLIC_PLAN_SLUGS.map((slug) => (
+                      <div key={slug} className="rounded-lg bg-muted/40 px-3 py-2">
+                        <dt className="text-xs text-muted-foreground">{PLAN_CATALOG[slug].name}</dt>
+                        <dd className="mt-1 font-medium">
+                          <PlanComparisonValue value={row.values[slug]} />
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ))}
             </div>
           </section>
 
