@@ -38,6 +38,11 @@ ${plans}
 - A 7-day Growth trial with 10 trial credits is available with no credit card required.
 - One-time 5-credit top-up packs ($19) are available without a subscription.
 
+## Category pages
+- ${absoluteUrl("/ai-lead-generation")}: AI lead generator for buyer-intent conversations
+- ${absoluteUrl("/ai-lead-finder")}: AI lead finder for people already looking for a solution
+- ${absoluteUrl("/ai-lead-generation-tools")}: comparison of AI lead generation tools and where their leads come from
+
 ## Key public pages
 ${PUBLIC_ROUTES.filter((r) => r !== "/").map((r) => `- ${absoluteUrl(r)}`).join("\n")}
 

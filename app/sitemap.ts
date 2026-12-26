@@ -8,7 +8,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
     url: absoluteUrl(path),
     lastModified: now,
     changeFrequency: path === "/" ? "weekly" : "monthly",
-    priority: path === "/" ? 1 : path === "/pricing" || path === "/blog" ? 0.8 : 0.7,
+    priority:
+      path === "/"
+        ? 1
+        : path === "/ai-lead-generation" || path === "/ai-lead-finder" || path === "/ai-lead-generation-tools"
+          ? 0.9
+          : path === "/pricing" || path === "/blog"
+            ? 0.8
+            : 0.7,
   }));
 
   const blogEntries: MetadataRoute.Sitemap = getAllBlogPosts().map((post) => ({

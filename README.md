@@ -51,9 +51,13 @@ Account email verification and password resets are handled by Neon Auth. For pro
   No tunnel needed.
 - **Production**: when `NODE_ENV=production` and `JOBS_API_URL`, `JOBS_API_KEY` and a public
   `APP_URL` are set, the run is handed to [CloudHike Jobs](https://cloudhike.dev/docs/md/jobs), which calls
-  `POST /api/jobs/lead-agent` (signed with `x-cloudhike-signature`, 300s timeout, no retries) and
-  reports the outcome to `POST /api/jobs/webhook`. If CloudHike can't be reached, the app falls back
-  to the local runner.
+  `POST /api/jobs/lead-agent` (signed with `x-cloudhike-signature`, no retries) and reports the
+  outcome to `POST /api/jobs/webhook`. The endpoint answers `202 { accepted: true }` as soon as it
+  has taken the run and finishes it after the response: `APP_URL` sits behind Cloudflare, which
+  answers 524 to an origin response held open past its proxy timeout, so waiting for the result
+  inside the request made CloudHike fail every long run with "The URL answered 524.". The agent
+  finalizes the run itself; the webhook only repairs a run the endpoint never took. If CloudHike
+  can't be reached, the app falls back to the local runner.
 
 Runs that are still `queued`/`running` 7 minutes after they started (e.g. the server restarted)
 are marked failed when usage or run status is next checked, so you can retry.

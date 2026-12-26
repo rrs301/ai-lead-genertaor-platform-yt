@@ -655,7 +655,7 @@ export function LandingFooter({ signedIn }: { signedIn: boolean }) {
           <div>
             <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Product</p>
             <ul className="mt-3 space-y-2.5 text-sm">
-              {[...NAV_LINKS, { href: "/contact", label: "Contact" }].map(({ href, label }) => (
+              {[...NAV_LINKS, { href: "/ai-lead-finder", label: "AI lead finder" }, { href: "/ai-lead-generation-tools", label: "Compare AI lead tools" }, { href: "/contact", label: "Contact" }].map(({ href, label }) => (
                 <li key={href}>
                   <Link href={href} className="text-muted-foreground transition-colors duration-150 hover:text-foreground">
                     {label}

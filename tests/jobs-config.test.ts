@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { cloudhikeConfig, publicAppUrl, verifyCloudhikeSignature } from "../lib/jobs/config";
+import { cloudhikeConfig, isSynchronousRunAnswer, publicAppUrl, verifyCloudhikeSignature } from "../lib/jobs/config";
 
 function sign(body: string, key: string, timestamp = Math.floor(Date.now() / 1000)) {
   const digest = createHmac("sha256", key).update(`${timestamp}.${body}`).digest("hex");
@@ -72,5 +72,20 @@ describe("CloudHike jobs configuration and signatures", () => {
     } finally {
       restore();
     }
+  });
+
+  it("tells a run acknowledgement from a synchronous run answer", () => {
+    // What /api/jobs/lead-agent answers now: the run was taken, not finished.
+    assert.equal(isSynchronousRunAnswer({ accepted: true, runId: "7c4f1f1e-0000-4000-8000-000000000000" }), false);
+
+    // What an older synchronous build answered, and what the webhook still repairs.
+    assert.equal(isSynchronousRunAnswer({ leadsFound: 3, status: "succeeded", cost: { credits: 1 } }), true);
+    assert.equal(isSynchronousRunAnswer({ leadsFound: 0, status: "failed", error: "boom" }), true);
+
+    // Cron callbacks, stored error bodies and missing bodies prove nothing about a run.
+    assert.equal(isSynchronousRunAnswer({ ok: true, scanned: 0, recovered: 0 }), false);
+    assert.equal(isSynchronousRunAnswer("error code: 524"), false);
+    assert.equal(isSynchronousRunAnswer(null), false);
+    assert.equal(isSynchronousRunAnswer(undefined), false);
   });
 });

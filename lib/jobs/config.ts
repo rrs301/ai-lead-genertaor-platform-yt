@@ -41,6 +41,21 @@ export function cloudhikeConfig() {
   return { apiUrl: JOBS_API_URL.replace(/\/+$/, ""), apiKey: JOBS_API_KEY, appUrl };
 }
 
+/**
+ * CloudHike's finished-job payload carries our answer to the job's URL in `response.body`.
+ *
+ * `/api/jobs/lead-agent` answers `{ accepted: true }` as soon as it has taken the run — the agent
+ * then finishes the run in the background. An older synchronous build answered
+ * `{ status, leadsFound, cost }` only once the run was really over, and the webhook still repairs
+ * those. Anything unrecognised counts as an acknowledgement: a run may only be marked finished
+ * when the answer proves that it finished.
+ */
+export function isSynchronousRunAnswer(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const answer = body as { accepted?: unknown; status?: unknown; leadsFound?: unknown };
+  return answer.accepted !== true && typeof answer.status === "string" && "leadsFound" in answer;
+}
+
 /** Verifies `x-cloudhike-signature: t=<unix>,v1=<hex>` (HMAC-SHA256 of `${t}.${rawBody}`), max 5 minutes old. */
 export function verifyCloudhikeSignature(rawBody: string, header: string | null) {
   const key = process.env.JOBS_API_KEY;

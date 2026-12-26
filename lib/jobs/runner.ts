@@ -1,6 +1,6 @@
 import "server-only";
 import { after } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, leadRuns } from "@/db";
 import { runLeadAgent } from "@/lib/ai/lead-agent";
 import { settleRunReservation } from "@/lib/credits";
@@ -67,15 +67,32 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
 
   await db.update(leadRuns).set({ runner: "local", jobRunId: null }).where(eq(leadRuns.id, runId));
   // Respond now; keep running the agent in this server process after the response is sent.
+  startLeadAgentInBackground(runId);
+  return "local";
+}
+
+/**
+ * Runs the agent *after* the response has been sent: `after()` becomes `waitUntil` on Vercel, so
+ * the invocation lives until the promise settles, bounded by the route's `maxDuration` (300 s).
+ *
+ * The CloudHike callback route needs this too. Cloudflare proxies APP_URL and answers 524
+ * ("error code: 524") to any origin response it holds open past its proxy timeout — far shorter
+ * than `RUN_BUDGET_MS` — so running the agent inside the request made every long run fail with
+ * CloudHike's "The URL answered 524.". Answering at once removes that ceiling; the agent finalizes
+ * the run itself, and `expireStaleLeadRuns()` fails and refunds one whose process dies.
+ */
+export function startLeadAgentInBackground(runId: string): void {
   after(async () => {
     try {
       await runLeadAgent(runId);
     } catch (err) {
-      console.error("[jobs] local lead run crashed:", err);
+      console.error("[jobs] background lead run crashed:", err);
+      // "queued" as well as "running": a crash before the agent claims the run would otherwise
+      // sit unanswered until the stale-run sweep picks it up.
       const [crashed] = await db.update(leadRuns).set({
         status: "failed", currentStep: "Failed", error: "The lead agent stopped unexpectedly.",
         thinking: null, needsHuman: false, finishedAt: new Date(),
-      }).where(and(eq(leadRuns.id, runId), eq(leadRuns.status, "running")))
+      }).where(and(eq(leadRuns.id, runId), inArray(leadRuns.status, ["queued", "running"])))
         .returning({ userId: leadRuns.userId, mode: leadRuns.mode, leadsFound: leadRuns.leadsFound, stopRequested: leadRuns.stopRequested });
       if (crashed) {
         await settleRunReservation(runId, {
@@ -93,5 +110,4 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
       }
     }
   });
-  return "local";
 }
