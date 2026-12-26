@@ -77,11 +77,14 @@ export const rootMetadata: Metadata = {
       }
     : {}),
   ...createPageMetadata({
-    title: `${SITE_NAME} - AI-Powered Buyer-Intent Lead Discovery`,
+    title: `${SITE_NAME} - AI Lead Generator and Buyer-Intent Lead Finder`,
     description: SITE_DESCRIPTION,
     path: "/",
     keywords: [
+      "AI lead generator",
       "AI lead generation software",
+      "AI lead finder",
+      "AI lead generation tools",
       "buyer intent lead discovery",
       "AI prospect research",
       "customer discovery platform",

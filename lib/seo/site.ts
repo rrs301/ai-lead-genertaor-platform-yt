@@ -1,7 +1,7 @@
 export const SITE_NAME = "Flowmuse";
 export const SITE_LEGAL_NAME = "Flowmuse";
 export const SITE_DESCRIPTION =
-  "Flowmuse is an AI-powered customer discovery platform that helps businesses find potential customers through public conversations, qualify buyer intent, and prepare personalized outreach drafts for review.";
+  "Flowmuse is an AI lead generator and buyer-intent customer discovery platform. It finds potential customers through public conversations, qualifies intent, and prepares personalized outreach drafts for review.";
 export const SITE_TAGLINE = "AI-powered buyer-intent lead discovery";
 export const SITE_TWITTER = "@flowmuse";
 /** Public support address. Override with NEXT_PUBLIC_CONTACT_EMAIL if it changes. */
@@ -19,6 +19,8 @@ export const SITE_LOCALE = "en_US";
 export const PUBLIC_ROUTES = [
   "/",
   "/ai-lead-generation",
+  "/ai-lead-finder",
+  "/ai-lead-generation-tools",
   "/buyer-intent-lead-generation",
   "/reddit-lead-generation",
   "/social-listening-for-sales",

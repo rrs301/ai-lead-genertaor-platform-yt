@@ -84,3 +84,35 @@ export function breadcrumbSchema(items: Array<{ name: string; path: string }>) {
     })),
   };
 }
+
+export function blogPostingSchema(input: {
+  title: string;
+  description: string;
+  path: string;
+  publishedAt: string;
+  updatedAt?: string;
+  author?: string;
+}) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: input.title,
+    description: input.description,
+    url: absoluteUrl(input.path),
+    datePublished: input.publishedAt,
+    dateModified: input.updatedAt || input.publishedAt,
+    author: {
+      "@type": "Organization",
+      name: input.author || SITE_NAME,
+    },
+    publisher: {
+      "@type": "Organization",
+      name: SITE_NAME,
+      logo: {
+        "@type": "ImageObject",
+        url: absoluteUrl("/opengraph-image"),
+      },
+    },
+    mainEntityOfPage: absoluteUrl(input.path),
+  };
+}

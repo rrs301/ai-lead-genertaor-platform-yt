@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createPageMetadata } from "@/lib/seo/metadata";
 import { getAllBlogPosts, getBlogPost } from "@/lib/seo/blog";
 import { JsonLd } from "@/components/seo/json-ld";
-import { breadcrumbSchema } from "@/lib/seo/schema";
+import { blogPostingSchema, breadcrumbSchema } from "@/lib/seo/schema";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -27,6 +27,7 @@ export default async function BlogPostPage({ params }: Props) {
   return (
     <article className="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
       <JsonLd data={breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Blog", path: "/blog" }, { name: post.title, path: `/blog/${post.slug}` }])} />
+      <JsonLd data={blogPostingSchema({ title: post.title, description: post.description, path: `/blog/${post.slug}`, publishedAt: post.publishedAt, updatedAt: post.updatedAt, author: post.author })} />
       <p className="text-sm font-medium text-primary">{post.category}</p>
       <h1 className="mt-3 text-4xl font-semibold tracking-tight">{post.title}</h1>
       <p className="mt-4 text-muted-foreground">{post.description}</p>
