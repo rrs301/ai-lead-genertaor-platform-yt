@@ -20,7 +20,7 @@ export default function AiDisclosurePage() {
           { name: "AI Use Disclosure", path: "/ai-disclosure" },
         ])}
       />
-      <LegalDocument title="AI Use Disclosure" updated="December 19, 2026">
+      <LegalDocument title="AI Use Disclosure" updated="December 24, 2026">
         <p>
           Flowmuse is an AI-assisted product. This page explains where artificial intelligence is
           used, where a person stays in the loop, and what you should and should not rely on. It
@@ -139,8 +139,8 @@ export default function AiDisclosurePage() {
             use AI changes materially and will refresh the date above. Where a jurisdiction requires
             specific disclosure about interacting with an AI system, this page is intended to satisfy
             that requirement for the Flowmuse product; it is not a certification under any AI
-            regulation. This document is being finalised alongside our formal business registration,
-            and its effective date will be confirmed once those details are verified.
+            regulation. This document has been reviewed by counsel and is effective as of the date
+            shown above.
           </p>
         </LegalSection>
       </LegalDocument>

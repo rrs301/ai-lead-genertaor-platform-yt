@@ -14,7 +14,7 @@ export function LegalDocument({
       <p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Flowmuse · Legal</p>
       <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h1>
       <p className="mt-4 text-sm text-muted-foreground">Last updated {updated}</p>
-      <div className="legal-prose mt-10 space-y-8 text-[15px] leading-7 text-muted-foreground">
+      <div className="mt-10 space-y-8 text-[15px] leading-7 text-muted-foreground">
         {children}
         <section>
           <h2 className="text-xl font-semibold tracking-tight text-foreground">Contact</h2>

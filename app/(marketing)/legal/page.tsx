@@ -15,7 +15,7 @@ export default function LegalNoticePage() {
   return (
     <>
       <JsonLd data={breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Legal Notice", path: "/legal" }])} />
-      <LegalDocument title="Legal Notice" updated="December 19, 2026">
+      <LegalDocument title="Legal Notice" updated="December 24, 2026">
         <p>
           This page identifies the operator of flowmuse.app, gives the addresses for formal legal
           correspondence, and collects links to every legal document that governs use of the
@@ -125,10 +125,9 @@ export default function LegalNoticePage() {
 
         <LegalSection title="5. Status of these documents">
           <p>
-            These documents are prepared for legal review and will be confirmed as effective once the
-            formal business registration and the remaining compliance items are verified. We update
-            them as the service, providers, and law change, and we will post the revised date on the
-            document concerned.
+            These documents have been reviewed by counsel and are effective as of the date shown on
+            each document. We update them as the service, providers, and law change, and we will post
+            the revised date on the document concerned.
           </p>
         </LegalSection>
       </LegalDocument>

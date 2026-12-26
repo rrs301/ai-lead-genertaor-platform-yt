@@ -15,7 +15,7 @@ export default function CookiesPage() {
   return (
     <>
       <JsonLd data={breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Cookie Policy", path: "/cookies" }])} />
-      <LegalDocument title="Cookie Policy" updated="December 19, 2026">
+      <LegalDocument title="Cookie Policy" updated="December 24, 2026">
         <p>
           This policy explains what cookies and similar browser storage Flowmuse uses, what each one
           is for, and how to change your choice. It should be read together with our{" "}
@@ -170,9 +170,7 @@ export default function CookiesPage() {
           <p>
             If we add a new category of cookie or a new purpose, we will update this policy, refresh
             the date above, and ask again where the law requires fresh consent. This policy forms
-            part of our legal documents, which are still being finalised alongside our formal
-            business registration; the effective date will be confirmed once those details are
-            verified.
+            part of our legal documents and is effective as of the date shown above.
           </p>
         </LegalSection>
       </LegalDocument>
