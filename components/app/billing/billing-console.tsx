@@ -1,27 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
-  CreditCard,
   ExternalLink,
   Minus,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
 import { BachsBillingActions } from "@/components/app/bachs-billing-actions";
 import { CheckoutStatus } from "@/components/app/billing/checkout-status";
+import { PaymentLogos } from "@/components/app/billing/payment-logos";
 import { CancelSubscriptionButton } from "@/components/app/cancel-subscription-button";
 import { PlanChangeForm } from "@/components/app/plan-change-form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CARD_NETWORK_LOGOS, PAYMENT_METHOD_OPTIONS } from "@/lib/payment-methods";
 import type { Usage } from "@/lib/plans";
 import {
   DEEP_SEARCH_ENABLED,
@@ -33,7 +32,9 @@ import {
   TOPUP_PACK,
   TRIAL_CONFIG,
   type BillingInterval,
+  type PlanDefinition,
   type PublicPlanSlug,
+  type SubscriptionState,
 } from "@/lib/plans-config";
 import { cn } from "@/lib/utils";
 
@@ -70,38 +71,155 @@ type LivePlanPrice = {
 
 const dateFmt = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
-function SectionHeader({
-  icon: Icon,
-  title,
-  description,
-  extra,
-}: {
-  icon: typeof CreditCard;
-  title: string;
-  description?: string;
-  extra?: React.ReactNode;
-}) {
+/** Every mobile money mark we hold an official asset for, de-duplicated across markets. */
+const PREPAID_NETWORK_LOGOS = PAYMENT_METHOD_OPTIONS.filter((option) => option.category === "mobile_money")
+  .flatMap((option) => option.logos)
+  .filter((logo, index, all) => all.findIndex((other) => other.src === logo.src) === index);
+
+const STATE_DOT: Record<SubscriptionState, string> = {
+  free: "bg-muted-foreground",
+  trialing: "bg-primary",
+  active: "bg-primary",
+  past_due: "bg-amber-400",
+  payment_failed: "bg-destructive",
+  canceling: "bg-amber-400",
+  canceled: "bg-muted-foreground",
+  expired: "bg-muted-foreground",
+  suspended: "bg-destructive",
+};
+
+const STATE_TONE: Record<SubscriptionState, string> = {
+  free: "border-border text-muted-foreground",
+  trialing: "border-primary/40 text-primary",
+  active: "border-primary/40 text-primary",
+  past_due: "border-amber-400/40 text-amber-400",
+  payment_failed: "border-destructive/50 text-destructive",
+  canceling: "border-amber-400/40 text-amber-400",
+  canceled: "border-border text-muted-foreground",
+  expired: "border-border text-muted-foreground",
+  suspended: "border-destructive/50 text-destructive",
+};
+
+function StateChip({ state }: { state: SubscriptionState }) {
   return (
-    <div className="flex items-start gap-3.5 px-5 py-4">
-      <span className="mt-px grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-surface-raised text-muted-foreground">
-        <Icon className="size-4" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[14px] font-semibold tracking-[-0.01em]">{title}</h2>
-          {extra}
-        </div>
-        {description && <p className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">{description}</p>}
-      </div>
-    </div>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+        STATE_TONE[state]
+      )}
+    >
+      <span className={cn("size-1.5 rounded-full", STATE_DOT[state])} aria-hidden />
+      {SUBSCRIPTION_STATE_LABELS[state]}
+    </span>
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
+function Panel({
+  title,
+  meta,
+  children,
+  className,
+  bodyClassName,
+}: {
+  title: string;
+  meta?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-2.5">
-      <dt className="text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="text-right text-[13px] font-medium tabular-nums">{value}</dd>
+    <section className={cn("overflow-hidden rounded-xl border bg-card", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {meta}
+      </div>
+      <div className={cn("p-5", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+function Included({ on }: { on: boolean }) {
+  if (on) {
+    return (
+      <>
+        <Check className="size-4 text-primary" aria-hidden />
+        <span className="sr-only">Included</span>
+      </>
+    );
+  }
+  return (
+    <>
+      <Minus className="size-4 text-muted-foreground/40" aria-hidden />
+      <span className="sr-only">Not included</span>
+    </>
+  );
+}
+
+function scheduleLabel(def: PlanDefinition) {
+  if (def.maxActiveSchedules === 0) return "None";
+  if (def.slug === "starter") return "1 weekly";
+  return `Up to ${def.maxActiveSchedules}`;
+}
+
+type FeatureRow = {
+  label: string;
+  value: (slug: PublicPlanSlug, def: PlanDefinition) => ReactNode;
+};
+
+const FEATURE_ROWS: FeatureRow[] = [
+  { label: "Monthly search credits", value: (_s, def) => <span className="tabular-nums">{def.monthlyCredits}</span> },
+  { label: "Leads per search", value: (_s, def) => <span className="tabular-nums">Up to {def.maxLeadsPerSearch}</span> },
+  { label: "Businesses", value: (_s, def) => <span className="tabular-nums">{def.maxBusinesses}</span> },
+  { label: "Team seats", value: (_s, def) => <span className="tabular-nums">{def.maxSeats}</span> },
+  { label: "Scheduled runs", value: (_s, def) => scheduleLabel(def) },
+  {
+    label: "Connected apps",
+    value: (_s, def) =>
+      def.connectedAppsLimit === null ? "Unlimited" : def.connectedAppsLimit === 0 ? "None" : def.connectedAppsLimit,
+  },
+  {
+    label: "Deep search",
+    value: (_s, def) =>
+      DEEP_SEARCH_ENABLED ? <Included on={def.features.deepSearch} /> : <span className="text-muted-foreground">Coming soon</span>,
+  },
+  { label: "Alerts", value: (_s, def) => <Included on={def.features.alerts} /> },
+  { label: "CRM sync", value: (_s, def) => <Included on={def.features.crmSync} /> },
+  { label: "Slack notifications", value: (_s, def) => <Included on={def.features.slack} /> },
+  { label: "White-label exports", value: (_s, def) => <Included on={def.features.whiteLabelExports} /> },
+  { label: "Priority processing", value: (_s, def) => <Included on={def.features.priorityProcessing} /> },
+];
+
+function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+}: {
+  value: T;
+  onChange: (next: T) => void;
+  options: { value: T; label: string; hint?: string }[];
+  ariaLabel: string;
+}) {
+  return (
+    <div role="group" aria-label={ariaLabel} className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              "rounded-[7px] px-3 py-1.5 text-left text-xs transition-colors",
+              active ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <span className="block">{option.label}</span>
+            {option.hint && <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">{option.hint}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -159,6 +277,7 @@ export function BillingConsole({
 }) {
   const router = useRouter();
   const [cadence, setCadence] = useState<BillingInterval>(subscription.billingInterval ?? "monthly");
+  const [historyTab, setHistoryTab] = useState<"payments" | "credits">("payments");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
 
@@ -178,6 +297,7 @@ export function BillingConsole({
   // of it would charge the customer twice.
   const hasActiveCardSubscription = subscription.hasSubscription && isPaidActive;
   const periodEndLabel = subscription.periodEnd ? dateFmt.format(new Date(subscription.periodEnd)) : null;
+  const isCurrent = (slug: PublicPlanSlug) => usage.plan === slug && !isTrialing;
 
   async function startTrial() {
     setNotice(null);
@@ -211,6 +331,22 @@ export function BillingConsole({
       window.location.assign(data.checkoutUrl);
     } catch (err) {
       setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not start top-up checkout." });
+      setBusy(null);
+    }
+  }
+
+  // Bachs exposes no un-cancel or hosted receipt URLs, so resuming a pending
+  // cancellation and opening an invoice both route through the Customer Portal.
+  async function openPortal() {
+    setNotice(null);
+    setBusy("portal");
+    try {
+      const res = await fetch("/api/billing/portal", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not open billing portal.");
+      window.location.assign(data.portalUrl);
+    } catch (err) {
+      setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not open billing portal." });
       setBusy(null);
     }
   }
@@ -251,33 +387,113 @@ export function BillingConsole({
     }
   }
 
-  // Bachs exposes no un-cancel or hosted receipt URLs, so resuming a pending
-  // cancellation and opening an invoice both route through the Customer Portal.
-  async function openPortal() {
-    setNotice(null);
-    setBusy("portal");
-    try {
-      const res = await fetch("/api/billing/portal", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not open billing portal.");
-      window.location.assign(data.portalUrl);
-    } catch (err) {
-      setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not open billing portal." });
-      setBusy(null);
-    }
-  }
-
   const currentPriceLabel =
     usage.plan === "free"
-      ? "$0/mo"
+      ? "$0"
       : isTrialing
-        ? "$0 during 7-day trial"
+        ? "$0 during trial"
         : subscription.billingInterval === "yearly"
           ? `${formatUsdCents(currentPlan.annualTotalCents)}/yr`
           : `${formatUsdCents(currentPlan.monthlyPriceCents)}/mo`;
 
-  const monthlyPercent =
-    usage.monthlyLimit > 0 ? Math.min(100, Math.round((usage.monthlyRemaining / usage.monthlyLimit) * 100)) : 0;
+  const monthlyLimit = Math.max(1, usage.monthlyLimit);
+  const remainingSegs = Math.max(0, Math.min(usage.monthlyRemaining, monthlyLimit));
+  const segmentGap = monthlyLimit > 40 ? "gap-px" : "gap-[3px]";
+
+  function renderPlanCta(slug: PublicPlanSlug) {
+    const def = PLAN_CATALOG[slug];
+    const current = isCurrent(slug);
+    const canRenewPrepaid = isPrepaid && current;
+    const isFree = slug === "free";
+    const live = slug === "free" ? null : livePrices[slug];
+    const monthlyCents = live?.monthlyCents ?? def.monthlyPriceCents;
+    const annualTotalCents = live?.annualTotalCents ?? def.annualTotalCents;
+    const productConfigured =
+      isFree || (cadence === "monthly" ? Boolean(live?.configuredMonthly) : Boolean(live?.configuredYearly));
+
+    const isUpgrade = PLAN_RANK[slug] > PLAN_RANK[usage.plan];
+    const isIntervalSwitch =
+      usage.plan === slug &&
+      isPaidActive &&
+      subscription.billingInterval !== null &&
+      subscription.billingInterval !== cadence;
+    const isDowngrade = PLAN_RANK[slug] < PLAN_RANK[usage.plan] && !isFree;
+
+    if (current && !isIntervalSwitch && !canRenewPrepaid) {
+      return <p className="text-xs text-muted-foreground">Your current plan</p>;
+    }
+
+    if (canTogglePlan && !current) {
+      return <PlanChangeForm plan={slug} />;
+    }
+
+    if (isFree) return <p className="text-xs text-muted-foreground">Included with every workspace</p>;
+
+    if (!bachsConfigured) {
+      return (
+        <p className="text-xs text-muted-foreground">
+          Checkout is unavailable until billing is configured for this environment.
+        </p>
+      );
+    }
+
+    if (!productConfigured && !mobileMoneyEnabled) {
+      return (
+        <p className="text-xs text-muted-foreground">
+          {def.name} ({cadence}) is not available for checkout yet.
+        </p>
+      );
+    }
+
+    if (isDowngrade && isPaidActive && subscription.hasSubscription) {
+      return (
+        <p className="text-xs leading-5 text-muted-foreground">
+          Bachs does not support automated mid-cycle downgrades via API. Schedule cancellation at period end, then choose{" "}
+          {def.name} when your current period ends.
+        </p>
+      );
+    }
+
+    return (
+      <BachsBillingActions
+        plan={slug}
+        cadence={cadence}
+        checkoutLabel={
+          isIntervalSwitch
+            ? `Switch to ${cadence === "yearly" ? "annual" : "monthly"}`
+            : canRenewPrepaid
+              ? `Renew ${def.name}`
+              : isUpgrade || isTrialing
+                ? `Upgrade to ${def.name}`
+                : `Choose ${def.name}`
+        }
+        showCheckout
+        showPortal={false}
+        highlight={slug === "growth"}
+        fullWidth
+        amountCents={cadence === "monthly" ? monthlyCents : annualTotalCents}
+        currency={live?.currency ?? "USD"}
+        cardEnabled={productConfigured}
+        cardDisabledReason={
+          !productConfigured
+            ? `Card checkout for ${def.name} (${cadence}) isn't configured yet.`
+            : isDowngrade && isPaidActive
+              ? "Bachs does not support automated mid-cycle downgrades via API. Choose mobile money, or schedule cancellation at period end first."
+              : null
+        }
+        mobileMoneyEnabled={mobileMoneyEnabled && !hasActiveCardSubscription}
+        mobileMoneyDisabledReason={
+          hasActiveCardSubscription
+            ? "You already have a card subscription. Cancel it in Manage billing before you pay with mobile money."
+            : !mobileMoneyEnabled
+              ? "Mobile money checkout is temporarily unavailable."
+              : null
+        }
+      />
+    );
+  }
+
+  const columns = PUBLIC_PLAN_SLUGS;
 
   return (
     <div className="space-y-5">
@@ -285,19 +501,22 @@ export function BillingConsole({
       <CheckoutStatus banner={checkoutBanner} checkoutId={checkoutId} initialCheckout={initialCheckout} />
 
       {isPastDue && (
-        <div role="alert" className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-destructive/40 bg-destructive/[0.07] p-4 text-sm">
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-destructive/40 bg-destructive/[0.06] p-4 text-sm"
+        >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
             <div>
-              <p className="font-semibold text-destructive">
+              <p className="font-medium text-destructive">
                 {usage.paidFeaturesRestricted
                   ? "Your subscription is past due and paid features are temporarily restricted."
-                  : `Your payment didn't go through. Update your payment method to keep your ${currentPlan.name} subscription active.`}
+                  : `Your payment didn't go through. Update your payment method to keep your ${currentPlan.name} plan active.`}
               </p>
               <p className="mt-1 text-muted-foreground">
-                Your existing leads, businesses, and saved schedules are safe.
+                Your leads, businesses, and saved schedules are safe.
                 {subscription.gracePeriodEndsAt
-                  ? ` Grace period ends on ${dateFmt.format(new Date(subscription.gracePeriodEndsAt))}.`
+                  ? ` The grace period ends on ${dateFmt.format(new Date(subscription.gracePeriodEndsAt))}.`
                   : ""}
               </p>
             </div>
@@ -307,29 +526,36 @@ export function BillingConsole({
       )}
 
       {usage.suspended && (
-        <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/[0.07] p-4 text-sm text-destructive">
-          Your account is currently suspended. New searches and integrations are paused. Please contact support.
+        <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/[0.06] p-4 text-sm">
+          <p className="font-medium text-destructive">Your account is suspended</p>
+          <p className="mt-1 text-muted-foreground">
+            New searches and integrations are paused. Contact support to restore access.
+          </p>
         </div>
       )}
 
       {isTrialing && usage.trialExpiresAt && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/30 bg-primary/[0.06] p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/30 bg-primary/[0.05] p-4 text-sm">
           <div>
-            <p className="font-semibold">7-day Growth trial active</p>
+            <p className="font-medium">Growth trial · {usage.trialRemaining} of {usage.trialGranted} trial credits left</p>
             <p className="mt-0.5 text-muted-foreground">
-              {usage.trialRemaining} of {usage.trialGranted} trial credits remaining · Ends on{" "}
-              {dateFmt.format(new Date(usage.trialExpiresAt))}. No automatic paid conversion.
+              Ends {dateFmt.format(new Date(usage.trialExpiresAt))}. Nothing converts automatically — pick a plan below
+              to keep Growth after the trial.
             </p>
           </div>
-          <Badge className="bg-primary text-primary-foreground">Trialing Growth</Badge>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 px-2.5 py-1 text-xs font-medium text-primary">
+            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+            Trialing Growth
+          </span>
         </div>
       )}
 
       {usage.subscriptionState === "expired" && (
-        <div className="rounded-xl border border-border bg-card p-4 text-sm">
-          <p className="font-medium">Your previous paid plan expired — your account is on Free</p>
+        <div className="rounded-xl border bg-muted/40 p-4 text-sm">
+          <p className="font-medium">Your paid plan ended — this workspace is on Free</p>
           <p className="mt-1 text-muted-foreground">
-            All of your businesses, leads, and historical data are preserved. Choose a plan below to restore higher credit limits and schedules.
+            Your businesses, leads, and history are preserved. Choose a plan below to restore higher credit limits and
+            scheduled runs.
           </p>
         </div>
       )}
@@ -340,7 +566,7 @@ export function BillingConsole({
           className={cn(
             "rounded-xl border px-4 py-3 text-sm",
             notice.type === "error"
-              ? "border-destructive/30 bg-destructive/5 text-destructive"
+              ? "border-destructive/40 bg-destructive/5 text-destructive"
               : "border-primary/30 bg-primary/[0.06] text-foreground"
           )}
         >
@@ -348,470 +574,512 @@ export function BillingConsole({
         </div>
       )}
 
-      {/* Current subscription + credit balance */}
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-        <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
-          <div>
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Current subscription</h2>
-            <p className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">
-              Your plan, billing period and renewal details.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
-              <Link
-                href="/admin/billing"
-                className="rounded-full border border-border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-              >
-                Admin billing
-              </Link>
-            )}
-            <Badge variant={usage.plan === "free" ? "secondary" : "default"}>{currentPlan.name}</Badge>
-            <Badge variant="outline">{SUBSCRIPTION_STATE_LABELS[usage.subscriptionState]}</Badge>
-          </div>
-        </div>
-
-        <div className="grid border-t border-border lg:grid-cols-[minmax(0,1fr)_19rem] lg:divide-x lg:divide-border">
-          <div className="px-5 py-4">
-            <p className="text-[26px] leading-none font-semibold tracking-tight tabular-nums">{currentPriceLabel}</p>
-            <dl className="mt-3 divide-y divide-border">
-              <DetailRow label="Billing interval" value={<span className="capitalize">{subscription.billingInterval ?? "None"}</span>} />
-              <DetailRow
-                label="Current period"
-                value={
-                  subscription.periodStart && subscription.periodEnd
-                    ? `${dateFmt.format(new Date(subscription.periodStart))} – ${dateFmt.format(new Date(subscription.periodEnd))}`
-                    : `${dateFmt.format(new Date())} – ${dateFmt.format(new Date(usage.resetsAt))}`
-                }
-              />
-              <DetailRow
-                label={subscription.cancelAtPeriodEnd ? "Access ends" : "Next renewal"}
-                value={isPaidActive ? periodEndLabel ?? "Pending confirmation" : "—"}
-              />
-            </dl>
-
-            {subscription.cancelAtPeriodEnd && isPaidActive && (
-              <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3.5 py-3 text-[12.5px] leading-[1.55]">
-                <p>
-                  Cancellation scheduled for {periodEndLabel ?? "the end of your billing period"}. You keep {currentPlan.name} until
-                  then and will not be charged again.
-                </p>
-                {subscription.hasSubscription && subscription.hasCustomer ? (
-                  <>
-                    <p className="mt-1.5">
-                      Changed your mind? Resume it from the Bachs Customer Portal, where you can also manage other pending changes.
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-2.5 gap-1.5"
-                      disabled={busy !== null}
-                      onClick={openPortal}
-                    >
-                      <RotateCcw className="size-3.5" />
-                      Resume subscription
-                    </Button>
-                  </>
-                ) : (
-                  <p className="mt-1.5">Manage this period in the Bachs Customer Portal.</p>
+      {/* Where you are: current plan + credit balance */}
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Panel
+          title="Current plan"
+          className="lg:col-span-2"
+          meta={
+            <div className="flex items-center gap-2">
+              {isAdmin && (
+                <Link
+                  href="/admin/billing"
+                  className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  Admin billing
+                </Link>
+              )}
+              <StateChip state={usage.subscriptionState} />
+            </div>
+          }
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+            <div>
+              <p className="text-[32px] leading-none font-semibold tracking-[-0.02em]">{currentPlan.name}</p>
+              <p className="mt-2.5 text-sm text-muted-foreground">
+                <span className="font-medium text-foreground tabular-nums">{currentPriceLabel}</span>
+                {subscription.billingInterval && usage.plan !== "free" && !isTrialing && (
+                  <span> · billed {subscription.billingInterval}</span>
                 )}
-              </div>
-            )}
-
-            {isPrepaid && (
-              <p className="mt-3 rounded-lg border border-border bg-muted/40 px-3.5 py-3 text-[12.5px] leading-[1.55]">
-                This plan was paid in advance with mobile money, so it does not renew on its own.
-                {periodEndLabel ? ` Access ends on ${periodEndLabel}.` : ""} Pay again with mobile money below to renew.
               </p>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-border pt-4">
-              {subscription.hasCustomer && <BachsBillingActions showCheckout={false} showPortal />}
-              {isPaidActive && !subscription.cancelAtPeriodEnd && (
-                <CancelSubscriptionButton periodEndLabel={periodEndLabel} planName={currentPlan.name} />
+              {subscription.hasSubscription && (
+                <PaymentLogos
+                  logos={CARD_NETWORK_LOGOS}
+                  ariaLabel="Accepted card networks"
+                  size="sm"
+                  className="mt-3"
+                />
               )}
-              {subscription.hasCustomer && (
-                <Button variant="ghost" size="sm" onClick={reconcile} disabled={busy === "reconcile"} className="gap-1.5">
-                  <RefreshCw className={cn("size-3.5", busy === "reconcile" && "animate-spin")} />
-                  Sync with Bachs
-                </Button>
-              )}
-              {trialEligible.eligible && (
-                <Button onClick={startTrial} disabled={busy !== null} className="gap-1.5">
-                  <Sparkles className="size-3.5" />
-                  {busy === "trial" ? "Activating trial…" : "Start 7-day Growth trial (10 credits, no card)"}
-                </Button>
+              {isPrepaid && (
+                <PaymentLogos
+                  logos={PREPAID_NETWORK_LOGOS}
+                  ariaLabel="Supported mobile money networks"
+                  size="sm"
+                  className="mt-3"
+                />
               )}
             </div>
+            <p className="max-w-xs text-xs leading-5 text-muted-foreground">{currentPlan.tagline}</p>
           </div>
 
-          <div className="border-t border-border bg-muted/20 px-5 py-4 lg:border-t-0">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[13px] font-semibold">Search credits</h3>
-              <span className="text-[11px] tabular-nums text-muted-foreground">Quick 1 · Deep 3</span>
+          <dl className="mt-5 grid gap-px overflow-hidden rounded-lg border border-border/70 bg-border/70 sm:grid-cols-3">
+            <div className="bg-card px-4 py-3">
+              <dt className="text-[11px] text-muted-foreground">Current period</dt>
+              <dd className="mt-1 text-[13px] font-medium tabular-nums">
+                {subscription.periodStart && subscription.periodEnd
+                  ? `${dateFmt.format(new Date(subscription.periodStart))} – ${dateFmt.format(new Date(subscription.periodEnd))}`
+                  : `${dateFmt.format(new Date())} – ${dateFmt.format(new Date(usage.resetsAt))}`}
+              </dd>
             </div>
-            <p className="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">
+            <div className="bg-card px-4 py-3">
+              <dt className="text-[11px] text-muted-foreground">
+                {subscription.cancelAtPeriodEnd ? "Access ends" : "Next renewal"}
+              </dt>
+              <dd className="mt-1 text-[13px] font-medium tabular-nums">
+                {isPaidActive ? periodEndLabel ?? "Pending confirmation" : "—"}
+              </dd>
+            </div>
+            <div className="bg-card px-4 py-3">
+              <dt className="text-[11px] text-muted-foreground">Credits reset</dt>
+              <dd className="mt-1 text-[13px] font-medium tabular-nums">{dateFmt.format(new Date(usage.resetsAt))}</dd>
+            </div>
+          </dl>
+
+          {subscription.cancelAtPeriodEnd && isPaidActive && (
+            <div className="mt-4 rounded-lg border border-border/70 bg-muted/40 p-3.5 text-[13px] leading-5 text-muted-foreground">
+              <p>
+                Cancellation scheduled for {periodEndLabel ?? "the end of your billing period"}. You keep{" "}
+                {currentPlan.name} until then and will not be charged again.
+              </p>
+              {subscription.hasSubscription && subscription.hasCustomer ? (
+                <>
+                  <p className="mt-1.5">
+                    Changed your mind? Resume it from the Bachs Customer Portal, where you can also manage other pending
+                    changes.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2.5 gap-1.5"
+                    disabled={busy !== null}
+                    onClick={openPortal}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Resume subscription
+                  </Button>
+                </>
+              ) : (
+                <p className="mt-1.5">Manage this period in the Bachs Customer Portal.</p>
+              )}
+            </div>
+          )}
+
+          {isPrepaid && (
+            <p className="mt-4 rounded-lg border border-border/70 bg-muted/40 p-3.5 text-[13px] leading-5 text-muted-foreground">
+              This plan was paid in advance with mobile money, so it does not renew on its own.
+              {periodEndLabel ? ` Access ends on ${periodEndLabel}.` : ""} Renew with mobile money from the plan table
+              below.
+            </p>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4">
+            {subscription.hasCustomer && <BachsBillingActions showCheckout={false} showPortal />}
+            {isPaidActive && !subscription.cancelAtPeriodEnd && (
+              <CancelSubscriptionButton periodEndLabel={periodEndLabel} planName={currentPlan.name} />
+            )}
+            {trialEligible.eligible && (
+              <Button onClick={startTrial} disabled={busy !== null} className="gap-1.5">
+                <Sparkles className="size-3.5" />
+                {busy === "trial" ? "Starting trial…" : "Start 7-day Growth trial"}
+              </Button>
+            )}
+            {subscription.hasCustomer && (
+              <Button variant="ghost" size="sm" onClick={reconcile} disabled={busy === "reconcile"} className="gap-1.5">
+                <RefreshCw className={cn("size-3.5", busy === "reconcile" && "animate-spin")} />
+                Sync with Bachs
+              </Button>
+            )}
+          </div>
+          {trialEligible.eligible && (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {TRIAL_CONFIG.totalCredits} trial credits · no card · nothing converts automatically.
+            </p>
+          )}
+        </Panel>
+
+        <Panel
+          title="Search credits"
+          meta={<span className="text-[11px] text-muted-foreground">Quick 1 · Deep 3</span>}
+          className="flex flex-col"
+          bodyClassName="flex flex-1 flex-col"
+        >
+          <div className="flex-1">
+            <p className="text-[40px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
               {usage.creditsRemaining}
-              <span className="ml-1.5 text-[13px] font-normal text-muted-foreground">total available</span>
+              <span className="ml-2 text-[13px] font-normal text-muted-foreground">available now</span>
             </p>
 
-            <div className="mt-4">
-              <div className="flex justify-between text-[12.5px]">
-                <span className="text-muted-foreground">Monthly plan credits</span>
-                <span className="font-medium tabular-nums">
-                  {usage.monthlyRemaining} / {usage.monthlyLimit}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary" role="presentation">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-300"
-                  style={{ width: `${monthlyPercent}%` }}
+            <div className={cn("mt-5 flex h-10 items-stretch", segmentGap)} aria-hidden>
+              {Array.from({ length: monthlyLimit }, (_, index) => (
+                <span
+                  key={index}
+                  className={cn(
+                    "min-w-[3px] flex-1 rounded-[2px] transition-colors",
+                    index < remainingSegs ? "bg-primary" : "bg-white/[0.09]"
+                  )}
                 />
-              </div>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                {usage.monthlyUsed} used this cycle · Resets {dateFmt.format(new Date(usage.resetsAt))}
-              </p>
+              ))}
             </div>
 
-            <dl className="mt-3 divide-y divide-border border-t border-border text-[12.5px]">
+            <div className="mt-2.5 flex items-baseline justify-between text-[11px] text-muted-foreground">
+              <span>Monthly plan credits</span>
+              <span className="tabular-nums">
+                {usage.monthlyRemaining} of {usage.monthlyLimit} left
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {usage.monthlyUsed} used this cycle · resets {dateFmt.format(new Date(usage.resetsAt))}
+            </p>
+
+            <dl className="mt-4 divide-y divide-border/70 border-t border-border/70 text-[13px]">
               {usage.trialGranted > 0 && (
-                <DetailRow
-                  label="Trial credits"
-                  value={`${usage.trialRemaining} / ${usage.trialGranted}`}
-                />
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-muted-foreground">Trial credits</dt>
+                  <dd className="font-medium tabular-nums">
+                    {usage.trialRemaining} of {usage.trialGranted}
+                  </dd>
+                </div>
               )}
-              <DetailRow label="Purchased top-up credits" value={usage.purchasedRemaining} />
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-muted-foreground">Purchased top-ups</dt>
+                <dd className="font-medium tabular-nums">{usage.purchasedRemaining}</dd>
+              </div>
+              {usage.activeTopups.length > 0 && (
+                <div className="pb-2.5 text-[11px] text-muted-foreground">
+                  <ul className="space-y-1">
+                    {usage.activeTopups.map((t) => (
+                      <li key={t.id} className="flex justify-between gap-3">
+                        <span>
+                          {t.creditsRemaining} of {t.creditsGranted} left
+                        </span>
+                        <span>Expires {dateFmt.format(new Date(t.expiresAt))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {usage.activeTopups.length === 0 && (
+                <div className="pb-2.5 pt-1 text-[11px] text-muted-foreground">
+                  Top-ups are used after monthly credits and expire 12 months after purchase.
+                </div>
+              )}
             </dl>
-            {usage.activeTopups.length > 0 ? (
-              <ul className="mt-1 space-y-1 text-[11px] text-muted-foreground">
-                {usage.activeTopups.map((t) => (
-                  <li key={t.id} className="flex justify-between gap-3">
-                    <span className="tabular-nums">
-                      {t.creditsRemaining} of {t.creditsGranted} left
-                    </span>
-                    <span>Expires {dateFmt.format(new Date(t.expiresAt))}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                Top-ups are used after monthly credits · 12-month expiry
-              </p>
-            )}
-
-            <div className="mt-4 space-y-2 border-t border-border pt-4">
-              <Button
-                variant="outline"
-                className="w-full gap-1.5"
-                disabled={busy !== null || !topupConfigured}
-                onClick={buyTopup}
-              >
-                <Zap className="size-3.5 text-primary" />
-                {busy === "topup"
-                  ? "Opening checkout…"
-                  : `Buy ${TOPUP_PACK.credits} credits — ${formatUsdCents(topupPriceCents)}`}
-              </Button>
-              <p className="text-center text-[11px] text-muted-foreground">
-                {topupConfigured
-                  ? "One-time purchase. No recurring charges."
-                  : "Top-ups aren't available right now."}
-              </p>
-              <Button
-                variant="outline"
-                className="w-full gap-1.5"
-                disabled={busy !== null || !mobileMoneyEnabled}
-                onClick={buyTopupWithMobileMoney}
-              >
-                <Smartphone className="size-3.5 text-primary" />
-                {busy === "topup-mobile"
-                  ? "Opening checkout…"
-                  : `Buy ${TOPUP_PACK.credits} credits with mobile money`}
-              </Button>
-              <p className="text-center text-[11px] text-muted-foreground">
-                {mobileMoneyEnabled
-                  ? "One-time mobile money payment. No renewal."
-                  : "Mobile money isn't available right now."}
-              </p>
-            </div>
           </div>
-        </div>
-      </section>
+
+          <div className="mt-4 space-y-2 border-t border-border/70 pt-4">
+            <Button
+              variant="outline"
+              className="w-full justify-center gap-1.5"
+              disabled={busy !== null || !topupConfigured}
+              onClick={buyTopup}
+            >
+              <Zap className="size-3.5 text-primary" />
+              {busy === "topup"
+                ? "Opening checkout…"
+                : `Buy ${TOPUP_PACK.credits} credits · ${formatUsdCents(topupPriceCents)}`}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full justify-center gap-1.5"
+              disabled={busy !== null || !mobileMoneyEnabled}
+              onClick={buyTopupWithMobileMoney}
+            >
+              <Smartphone className="size-3.5" />
+              {busy === "topup-mobile"
+                ? "Opening checkout…"
+                : `Buy ${TOPUP_PACK.credits} credits with mobile money`}
+            </Button>
+            <p className="text-center text-[11px] text-muted-foreground">
+              {topupConfigured
+                ? "One-time purchase. No recurring charges."
+                : "Top-ups aren't available right now."}
+              {!mobileMoneyEnabled && " Mobile money checkout is temporarily unavailable — choose card or try again later."}
+            </p>
+          </div>
+        </Panel>
+      </div>
 
       {/* Plans */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+      <section className="overflow-hidden rounded-xl border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
           <div>
-            <h2 className="text-xl font-semibold tracking-tight">Choose a plan</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h2 className="text-sm font-medium">Plans &amp; limits</h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               Credits reset monthly. Annual plans are prepaid for 12 months and save 20%.
             </p>
           </div>
-          <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 p-1 text-xs" role="group" aria-label="Billing period">
-            {(["monthly", "yearly"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={cadence === option}
-                onClick={() => setCadence(option)}
-                className={cn(
-                  "rounded-full px-3.5 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                  cadence === option ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {option === "yearly" ? "Annual (20% off)" : "Monthly"}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            ariaLabel="Billing cycle"
+            value={cadence}
+            onChange={setCadence}
+            options={[
+              { value: "monthly", label: "Monthly" },
+              { value: "yearly", label: "Annual · save 20%" },
+            ]}
+          />
         </div>
 
-        <p className="text-[12px] leading-[1.5] text-muted-foreground">
-          Subscribing opens a payment-method picker. Cards renew automatically; mobile money prepays one period and never renews on its own.
+        <p className="border-b border-border/70 px-5 py-3 text-[12px] leading-[1.5] text-muted-foreground">
+          Subscribing opens a payment-method picker. Cards renew automatically; mobile money prepays one period and never
+          renews on its own.
         </p>
 
-        <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {PUBLIC_PLAN_SLUGS.map((slug) => {
-            const def = PLAN_CATALOG[slug];
-            const isCurrent = usage.plan === slug && !isTrialing;
-            const canRenewPrepaid = isPrepaid && isCurrent;
-            const isFree = slug === "free";
-            const live = !isFree ? livePrices[slug] : null;
-            const monthlyCents = live?.monthlyCents ?? def.monthlyPriceCents;
-            const annualTotalCents = live?.annualTotalCents ?? def.annualTotalCents;
-            const displayMonthly = isFree
-              ? "$0"
-              : cadence === "monthly"
-                ? formatUsdCents(monthlyCents)
-                : formatUsdCents(Math.round(annualTotalCents / 12));
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[860px] border-collapse text-left">
+            <thead>
+              <tr className="border-b border-border/70">
+                <th scope="col" className="sticky left-0 z-10 w-[24%] bg-card px-5 pb-5 pt-5 align-bottom">
+                  <span className="text-[11px] font-normal text-muted-foreground">Compare plans</span>
+                </th>
+                {columns.map((slug) => {
+                  const def = PLAN_CATALOG[slug];
+                  const current = isCurrent(slug);
+                  const featured = def.featured && !current;
+                  const live = slug === "free" ? null : livePrices[slug];
+                  const monthlyCents = live?.monthlyCents ?? def.monthlyPriceCents;
+                  const annualTotalCents = live?.annualTotalCents ?? def.annualTotalCents;
+                  const displayMonthly =
+                    slug === "free"
+                      ? "$0"
+                      : cadence === "monthly"
+                        ? formatUsdCents(monthlyCents)
+                        : formatUsdCents(Math.round(annualTotalCents / 12));
 
-            const isUpgrade = PLAN_RANK[slug] > PLAN_RANK[usage.plan];
-            const isIntervalSwitch =
-              usage.plan === slug &&
-              isPaidActive &&
-              subscription.billingInterval !== null &&
-              subscription.billingInterval !== cadence;
-            const isDowngrade = PLAN_RANK[slug] < PLAN_RANK[usage.plan] && !isFree;
-            const productConfigured = isFree
-              ? true
-              : cadence === "monthly"
-                ? Boolean(live?.configuredMonthly)
-                : Boolean(live?.configuredYearly);
-
-            const deepIncluded = DEEP_SEARCH_ENABLED && def.features.deepSearch;
-            const schedulesLabel =
-              def.maxActiveSchedules === 0
-                ? "No recurring schedules"
-                : slug === "starter"
-                  ? "1 weekly schedule"
-                  : `Up to ${def.maxActiveSchedules} active schedules`;
-            const bullets: { text: string; included: boolean }[] = [
-              { text: `${def.monthlyCredits} search credits per month`, included: true },
-              { text: `Up to ${def.maxLeadsPerSearch} leads per search`, included: true },
-              {
-                text: `${def.maxBusinesses} ${def.maxBusinesses === 1 ? "business" : "businesses"} · ${def.maxSeats} ${def.maxSeats === 1 ? "user seat" : "user seats"}`,
-                included: true,
-              },
-              { text: schedulesLabel, included: def.maxActiveSchedules > 0 },
-              {
-                text: DEEP_SEARCH_ENABLED
-                  ? deepIncluded
-                    ? "Deep search (3 credits per run)"
-                    : "Deep search not included"
-                  : "Deep search — coming soon",
-                included: deepIncluded,
-              },
-            ];
-
-            return (
-              <div
-                key={slug}
-                className={cn(
-                  "flex flex-col rounded-xl border border-border bg-card p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
-                  isCurrent && "border-primary/60 ring-1 ring-primary/30",
-                  slug === "growth" && !isCurrent && "border-border-strong"
-                )}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{def.name}</h3>
-                  {slug === "growth" && (
-                    <span className="rounded-full bg-primary px-2 py-0.5 text-[10.5px] font-semibold text-primary-foreground">
-                      Most popular
-                    </span>
-                  )}
-                  {isCurrent && (
-                    <Badge className="ml-auto bg-primary text-primary-foreground">Current plan</Badge>
-                  )}
-                </div>
-                <p className="mt-1 text-[12.5px] leading-[1.5] text-muted-foreground">{def.tagline}</p>
-
-                <p className="mt-4 text-[28px] leading-none font-semibold tracking-tight tabular-nums">
-                  {displayMonthly}
-                  <span className="text-[13px] font-normal text-muted-foreground">/mo</span>
-                </p>
-                {!isFree && cadence === "yearly" && (
-                  <p className="mt-1.5 text-[11px] text-muted-foreground">
-                    {formatUsdCents(annualTotalCents)}/yr prepaid
-                  </p>
-                )}
-
-                <ul className="mt-5 flex-1 space-y-2.5 border-t border-border pt-4 text-[12.5px]">
-                  {bullets.map((bullet) => (
-                    <li key={bullet.text} className="flex items-start gap-2">
-                      {bullet.included ? (
-                        <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                      ) : (
-                        <Minus aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/60" />
+                  return (
+                    <th
+                      key={slug}
+                      scope="col"
+                      className={cn(
+                        "border-l border-border/70 px-4 pb-5 pt-5 align-bottom font-normal",
+                        current && "bg-primary/[0.05]",
+                        featured && "bg-white/[0.02]"
                       )}
-                      <span className={bullet.included ? "text-foreground/90" : "text-muted-foreground"}>{bullet.text}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="mt-5 space-y-2">
-                  {canTogglePlan && !isCurrent && <PlanChangeForm plan={slug} />}
-
-                  {!isFree && (!isCurrent || isIntervalSwitch || canRenewPrepaid) && (
-                    bachsConfigured && (productConfigured || mobileMoneyEnabled) ? (
-                      isDowngrade && isPaidActive && subscription.hasSubscription ? (
-                        <p className="rounded-lg border border-border bg-muted/40 p-2.5 text-[11px] leading-4 text-muted-foreground">
-                          Bachs does not support automated mid-cycle downgrades via API. Schedule cancellation at period end above, then select {def.name} after your period ends.
-                        </p>
-                      ) : (
-                        <BachsBillingActions
-                          plan={slug}
-                          cadence={cadence}
-                          checkoutLabel={
-                            isIntervalSwitch
-                              ? `Switch to ${cadence}`
-                              : canRenewPrepaid
-                                ? `Renew ${def.name}`
-                                : isUpgrade || isTrialing
-                                  ? `Upgrade to ${def.name}`
-                                  : `Subscribe to ${def.name}`
-                          }
-                          showCheckout
-                          showPortal={false}
-                          highlight={slug === "growth"}
-                          fullWidth
-                          amountCents={cadence === "monthly" ? monthlyCents : annualTotalCents}
-                          currency={live?.currency ?? "USD"}
-                          cardEnabled={productConfigured}
-                          cardDisabledReason={
-                            !productConfigured
-                              ? `Card checkout for ${def.name} (${cadence}) isn't configured yet.`
-                              : isDowngrade && isPaidActive
-                                ? "Bachs does not support automated mid-cycle downgrades via API. Choose mobile money, or schedule cancellation at period end first."
-                                : null
-                          }
-                          mobileMoneyEnabled={mobileMoneyEnabled && !hasActiveCardSubscription}
-                          mobileMoneyDisabledReason={
-                            hasActiveCardSubscription
-                              ? "You already have a card subscription. Cancel it in Manage billing before you pay with mobile money."
-                              : !mobileMoneyEnabled
-                                ? "Mobile money checkout is temporarily unavailable."
-                                : null
-                          }
-                        />
-                      )
-                    ) : (
-                      <p className="text-[11px] leading-4 text-muted-foreground">
-                        Checkout for {def.name} isn&apos;t available right now.
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[15px] font-semibold tracking-[-0.01em]">{def.name}</span>
+                        {current && (
+                          <span className="rounded-full border border-primary/40 px-2 py-0.5 text-[10px] font-medium text-primary">
+                            Current plan
+                          </span>
+                        )}
+                        {!current && featured && (
+                          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            Most popular
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 min-h-8 text-[11px] leading-4 text-muted-foreground">{def.tagline}</p>
+                      <p className="mt-2 text-[30px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
+                        {displayMonthly}
+                        <span className="text-[11px] font-normal text-muted-foreground">/mo</span>
                       </p>
-                    )
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                      <p className="mt-1.5 text-[11px] text-muted-foreground">
+                        {slug === "free"
+                          ? "No card required"
+                          : cadence === "yearly"
+                            ? `${formatUsdCents(annualTotalCents)}/yr prepaid`
+                            : "Billed monthly"}
+                      </p>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {FEATURE_ROWS.map((row) => (
+                <tr key={row.label} className="border-b border-border/50">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 bg-card px-5 py-2.5 text-[13px] font-normal text-muted-foreground"
+                  >
+                    {row.label}
+                  </th>
+                  {columns.map((slug) => (
+                    <td
+                      key={slug}
+                      className={cn(
+                        "border-l border-border/50 px-4 py-2.5 text-[13px] text-foreground/90",
+                        isCurrent(slug) && "bg-primary/[0.05]",
+                        PLAN_CATALOG[slug].featured && !isCurrent(slug) && "bg-white/[0.02]"
+                      )}
+                    >
+                      {row.value(slug, PLAN_CATALOG[slug])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr>
+                <th scope="row" className="sticky left-0 z-10 bg-card px-5 pt-5 text-[11px] font-normal text-muted-foreground">
+                  All plans include quick search, lead export, and full history.
+                </th>
+                {columns.map((slug) => (
+                  <td
+                    key={slug}
+                    className={cn(
+                      "border-l border-border/70 px-4 pb-5 pt-5 align-top",
+                      isCurrent(slug) && "bg-primary/[0.05]",
+                      PLAN_CATALOG[slug].featured && !isCurrent(slug) && "bg-white/[0.02]"
+                    )}
+                  >
+                    {renderPlanCta(slug)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
         </div>
+        <p className="border-t border-border/70 px-5 py-3 text-[11px] text-muted-foreground lg:hidden">
+          Swipe sideways to compare every plan.
+        </p>
       </section>
 
-      {/* Payment history & credit activity */}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-          <SectionHeader icon={CreditCard} title="Payment history" />
-          <div className="border-t border-border px-5 py-4">
-            {payments.length === 0 ? (
-              <p className="text-[13px] leading-[1.55] text-muted-foreground">
-                No payments recorded yet. Receipts and invoices for paid plans and top-ups appear here and in the Bachs Customer Portal.
+      {/* Payment history & credit ledger */}
+      <Panel
+        title={historyTab === "payments" ? "Payment history" : "Credit activity"}
+        meta={
+          <Segmented
+            ariaLabel="Billing history"
+            value={historyTab}
+            onChange={setHistoryTab}
+            options={[
+              { value: "payments", label: "Payments" },
+              { value: "credits", label: "Credit activity" },
+            ]}
+          />
+        }
+        bodyClassName="p-0"
+      >
+        {historyTab === "payments" ? (
+          payments.length === 0 ? (
+            <div className="grid min-h-40 place-items-center px-5 py-8 text-center text-[13px] text-muted-foreground">
+              <p className="max-w-sm">
+                No payments yet. Receipts for plan renewals and credit top-ups appear here after your first payment.
               </p>
-            ) : (
-              <ul className="divide-y divide-border text-[13px]">
-                {payments.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium capitalize">
-                        {p.kind} · <span className="tabular-nums">{formatUsdCents(p.amountCents, { showZeroDecimals: false })} {p.currency}</span>
-                      </p>
-                      <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-border/70 text-[11px] text-muted-foreground">
+                    <th scope="col" className="px-5 py-2.5 font-normal">Date</th>
+                    <th scope="col" className="px-3 py-2.5 font-normal">Description</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-normal">Amount</th>
+                    <th scope="col" className="px-5 py-2.5 text-right font-normal">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((p) => (
+                    <tr key={p.id} className="border-b border-border/50 last:border-0">
+                      <td className="px-5 py-3 whitespace-nowrap tabular-nums text-muted-foreground">
                         {dateFmt.format(new Date(p.createdAt))}
-                        {p.failureMessage ? ` · ${p.failureMessage}` : ""}
-                      </p>
-                      {p.invoiceId && (
-                        <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
-                          Invoice <span className="font-mono">{p.invoiceId}</span>
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {["succeeded", "refunded", "partially_refunded"].includes(p.status) && (
-                        <Button variant="ghost" size="sm" className="gap-1.5" disabled={busy !== null} onClick={openPortal}>
-                          <ExternalLink className="size-3.5" />
-                          Receipt
-                        </Button>
-                      )}
-                      <Badge
-                        variant={
-                          p.status === "succeeded"
-                            ? "default"
-                            : p.status === "failed" || p.status === "disputed"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                        className="capitalize"
-                      >
-                        {p.status}
-                      </Badge>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span className="capitalize">{p.kind}</span>
+                        {p.billingReason && (
+                          <span className="ml-1.5 text-muted-foreground">· {p.billingReason.replace(/_/g, " ")}</span>
+                        )}
+                        {p.failureMessage && (
+                          <span className="mt-0.5 block text-[11px] text-destructive">{p.failureMessage}</span>
+                        )}
+                        {p.invoiceId && (
+                          <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                            Invoice <span className="font-mono">{p.invoiceId}</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right font-medium whitespace-nowrap tabular-nums">
+                        {formatUsdCents(p.amountCents, { showZeroDecimals: false })}{" "}
+                        <span className="font-normal text-muted-foreground">{p.currency.toUpperCase()}</span>
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {["succeeded", "refunded", "partially_refunded"].includes(p.status) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="gap-1.5"
+                              disabled={busy !== null}
+                              onClick={openPortal}
+                            >
+                              <ExternalLink className="size-3.5" />
+                              Receipt
+                            </Button>
+                          )}
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize",
+                              p.status === "succeeded"
+                                ? "border-primary/30 bg-primary/10 text-primary"
+                                : p.status === "failed" || p.status === "disputed"
+                                  ? "border-destructive/40 text-destructive"
+                                  : "border-border text-muted-foreground"
+                            )}
+                          >
+                            {p.status}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : ledger.length === 0 ? (
+          <div className="grid min-h-40 place-items-center px-5 py-8 text-center text-[13px] text-muted-foreground">
+            <p className="max-w-sm">
+              Credit grants, search reservations, refunds, and top-ups are recorded here as soon as you run a search.
+            </p>
           </div>
-        </section>
-
-        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-          <SectionHeader icon={ShieldCheck} title="Credit activity" />
-          <div className="border-t border-border px-5 py-4">
-            {ledger.length === 0 ? (
-              <p className="text-[13px] leading-[1.55] text-muted-foreground">
-                Credit grants, search reservations, refunds, and top-ups are recorded here.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border text-[13px]">
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-border/70 text-[11px] text-muted-foreground">
+                  <th scope="col" className="px-5 py-2.5 font-normal">Date</th>
+                  <th scope="col" className="px-3 py-2.5 font-normal">Activity</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-normal">Credits</th>
+                  <th scope="col" className="px-5 py-2.5 text-right font-normal">Balance</th>
+                </tr>
+              </thead>
+              <tbody>
                 {ledger.map((entry) => (
-                  <li key={entry.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{entry.reason}</p>
-                      <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                        {dateFmt.format(new Date(entry.createdAt))} · {entry.bucket} · Balance after:{" "}
-                        <span className="tabular-nums">{entry.balanceAfter}</span>
-                      </p>
-                    </div>
-                    <span
+                  <tr key={entry.id} className="border-b border-border/50 last:border-0">
+                    <td className="px-5 py-3 whitespace-nowrap tabular-nums text-muted-foreground">
+                      {dateFmt.format(new Date(entry.createdAt))}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="block truncate">{entry.reason}</span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">{entry.bucket}</span>
+                    </td>
+                    <td
                       className={cn(
-                        "shrink-0 text-[13px] font-semibold tabular-nums",
+                        "px-3 py-3 text-right font-medium whitespace-nowrap tabular-nums",
                         entry.amount > 0 ? "text-primary" : "text-muted-foreground"
                       )}
                     >
                       {entry.amount > 0 ? `+${entry.amount}` : entry.amount}
-                    </span>
-                  </li>
+                    </td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap tabular-nums text-muted-foreground">
+                      {entry.balanceAfter}
+                    </td>
+                  </tr>
                 ))}
-              </ul>
-            )}
+              </tbody>
+            </table>
           </div>
-        </section>
-      </div>
+        )}
+      </Panel>
     </div>
   );
 }
