@@ -10,13 +10,13 @@ import {
   Minus,
   RefreshCw,
   RotateCcw,
-  Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
 import { BachsBillingActions } from "@/components/app/bachs-billing-actions";
 import { CheckoutStatus } from "@/components/app/billing/checkout-status";
 import { PaymentLogos } from "@/components/app/billing/payment-logos";
+import { PaymentMethodDialog } from "@/components/app/billing/payment-method-dialog";
 import { CancelSubscriptionButton } from "@/components/app/cancel-subscription-button";
 import { PlanChangeForm } from "@/components/app/plan-change-form";
 import { Button } from "@/components/ui/button";
@@ -280,6 +280,9 @@ export function BillingConsole({
   const [historyTab, setHistoryTab] = useState<"payments" | "credits">("payments");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  // The top-up button opens the shared payment-method picker instead of
+  // committing to card or mobile money up front.
+  const [buyingTopup, setBuyingTopup] = useState(false);
 
   const currentPlan = PLAN_CATALOG[usage.plan];
   const isPastDue = usage.subscriptionState === "past_due" || usage.subscriptionState === "payment_failed";
@@ -318,23 +321,6 @@ export function BillingConsole({
     }
   }
 
-  async function buyTopup() {
-    setNotice(null);
-    setBusy("topup");
-    try {
-      const res = await fetch("/api/billing/topup", {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not start top-up checkout.");
-      window.location.assign(data.checkoutUrl);
-    } catch (err) {
-      setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not start top-up checkout." });
-      setBusy(null);
-    }
-  }
-
   // Bachs exposes no un-cancel or hosted receipt URLs, so resuming a pending
   // cancellation and opening an invoice both route through the Customer Portal.
   async function openPortal() {
@@ -347,27 +333,6 @@ export function BillingConsole({
       window.location.assign(data.portalUrl);
     } catch (err) {
       setNotice({ type: "error", text: err instanceof Error ? err.message : "Could not open billing portal." });
-      setBusy(null);
-    }
-  }
-
-  async function buyTopupWithMobileMoney() {
-    setNotice(null);
-    setBusy("topup-mobile");
-    try {
-      const res = await fetch("/api/billing/mobile-money", {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-        body: JSON.stringify({ kind: "topup" }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not start mobile money checkout.");
-      window.location.assign(data.checkoutUrl);
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : "Could not start mobile money checkout.",
-      });
       setBusy(null);
     }
   }
@@ -780,31 +745,34 @@ export function BillingConsole({
             <Button
               variant="outline"
               className="w-full justify-center gap-1.5"
-              disabled={busy !== null || !topupConfigured}
-              onClick={buyTopup}
+              disabled={busy !== null || (!topupConfigured && !mobileMoneyEnabled)}
+              onClick={() => setBuyingTopup(true)}
             >
               <Zap className="size-3.5 text-primary" />
-              {busy === "topup"
-                ? "Opening checkout…"
-                : `Buy ${TOPUP_PACK.credits} credits · ${formatUsdCents(topupPriceCents)}`}
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-center gap-1.5"
-              disabled={busy !== null || !mobileMoneyEnabled}
-              onClick={buyTopupWithMobileMoney}
-            >
-              <Smartphone className="size-3.5" />
-              {busy === "topup-mobile"
-                ? "Opening checkout…"
-                : `Buy ${TOPUP_PACK.credits} credits with mobile money`}
+              {`Buy ${TOPUP_PACK.credits} credits · ${formatUsdCents(topupPriceCents)}`}
             </Button>
             <p className="text-center text-[11px] text-muted-foreground">
-              {topupConfigured
-                ? "One-time purchase. No recurring charges."
-                : "Top-ups aren't available right now."}
-              {!mobileMoneyEnabled && " Mobile money checkout is temporarily unavailable — choose card or try again later."}
+              {!topupConfigured && !mobileMoneyEnabled
+                ? "Top-ups aren't available right now."
+                : topupConfigured
+                  ? "One-time purchase. No recurring charges."
+                  : "One-time mobile money payment. No renewal."}
+              {topupConfigured && !mobileMoneyEnabled &&
+                " Mobile money checkout is temporarily unavailable — choose card or try again later."}
+              {!topupConfigured && mobileMoneyEnabled && " Card checkout for top-ups isn't available right now."}
             </p>
+            <PaymentMethodDialog
+              open={buyingTopup}
+              onOpenChange={setBuyingTopup}
+              kind="topup"
+              amountCents={topupPriceCents}
+              cardEnabled={topupConfigured}
+              cardDisabledReason={topupConfigured ? null : "Top-ups aren't available right now."}
+              mobileMoneyEnabled={mobileMoneyEnabled}
+              mobileMoneyDisabledReason={
+                mobileMoneyEnabled ? null : "Mobile money checkout is temporarily unavailable."
+              }
+            />
           </div>
         </Panel>
       </div>

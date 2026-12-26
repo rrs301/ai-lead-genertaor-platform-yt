@@ -14,6 +14,7 @@ import { PaymentLogos } from "@/components/app/billing/payment-logos";
 import {
   formatUsdCents,
   PLAN_CATALOG,
+  TOPUP_PACK,
   type BillingInterval,
   type PublicPlanSlug,
 } from "@/lib/plans-config";
@@ -30,8 +31,16 @@ type PaidPlanSlug = Exclude<PublicPlanSlug, "free">;
 type DialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  plan: PaidPlanSlug;
-  cadence: BillingInterval;
+  /**
+   * Which checkout this picker starts: a plan subscription (the default) or
+   * the one-time credit top-up pack. The method options are the same either
+   * way; only the summary and where Continue posts differ.
+   */
+  kind?: "plan" | "topup";
+  /** Plan checkout only: the plan being bought. */
+  plan?: PaidPlanSlug;
+  /** Plan checkout only: the billing interval being bought. */
+  cadence?: BillingInterval;
   /** Display only — the server always re-reads the authoritative price. */
   amountCents: number;
   currency?: string;
@@ -69,8 +78,9 @@ export function PaymentMethodDialog({
 function PaymentMethodForm({
   onOpenChange,
   busyRef,
+  kind = "plan",
   plan,
-  cadence,
+  cadence = "monthly",
   amountCents,
   currency = "USD",
   cardEnabled = true,
@@ -90,22 +100,38 @@ function PaymentMethodForm({
   }, [submitting, busyRef]);
 
   const option = selected ? PAYMENT_METHOD_OPTIONS.find((o) => o.id === selected) : undefined;
-  const definition = PLAN_CATALOG[plan];
+  const isTopup = kind === "topup";
+  // Top-up mode never reads the plan; plan mode always receives one from
+  // BachsBillingActions.
+  const definition = plan ? PLAN_CATALOG[plan] : null;
   const monthlyEquivalent = cadence === "monthly" ? amountCents : Math.round(amountCents / 12);
+  const summaryTitle = isTopup ? `${TOPUP_PACK.credits}-credit top-up pack` : definition?.name ?? "";
+  const summarySubtitle = isTopup
+    ? "One-time purchase · no recurring charges"
+    : cadence === "monthly"
+      ? "Billed monthly · cancel anytime"
+      : "Prepaid 12 months · billed annually";
 
   async function continueToCheckout() {
     if (!selected || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const response = await fetch("/api/billing/checkout", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "idempotency-key": idempotencyKey,
-        },
-        body: JSON.stringify({ plan, cadence, paymentMethod: selected }),
-      });
+      const isMobileMoney = selected !== CARD_PAYMENT_OPTION.id;
+      // The top-up pack keeps its two existing routes: the card product
+      // checkout and the raw-priced mobile money checkout.
+      const response = await fetch(
+        isTopup ? (isMobileMoney ? "/api/billing/mobile-money" : "/api/billing/topup") : "/api/billing/checkout",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": idempotencyKey,
+          },
+          ...(isTopup && isMobileMoney ? { body: JSON.stringify({ kind: "topup" }) } : {}),
+          ...(!isTopup ? { body: JSON.stringify({ plan, cadence, paymentMethod: selected }) } : {}),
+        }
+      );
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || "Could not start checkout.");
       if (!result?.checkoutUrl) throw new Error("Could not start checkout.");
@@ -143,7 +169,7 @@ function PaymentMethodForm({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">Card</span>
             <span className="mt-1 block truncate text-[12.5px] text-muted-foreground">
-              {CARD_PAYMENT_OPTION.description}
+              {isTopup ? "One-time purchase. No recurring charges." : CARD_PAYMENT_OPTION.description}
             </span>
           </span>
           <PaymentLogos
@@ -171,7 +197,7 @@ function PaymentMethodForm({
           Choose a payment method
         </DialogTitle>
         <DialogDescription className="mt-2.5 text-[13px] leading-[1.6] sm:text-sm">
-          Your plan and price stay attached to this checkout. You&apos;ll review and complete the
+          Your {isTopup ? "top-up" : "plan"} and price stay attached to this checkout. You&apos;ll review and complete the
           payment on Bachs&apos;s secure hosted page.
         </DialogDescription>
       </div>
@@ -183,19 +209,15 @@ function PaymentMethodForm({
           <div className="rounded-xl border border-border bg-muted/40 px-4 py-4 lg:pr-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{definition.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {cadence === "monthly"
-                    ? "Billed monthly · cancel anytime"
-                    : "Prepaid 12 months · billed annually"}
-                </p>
+                <p className="truncate text-sm font-semibold">{summaryTitle}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{summarySubtitle}</p>
               </div>
               <p className="shrink-0 text-right">
                 <span className="text-xl font-semibold tracking-tight tabular-nums">
-                  {formatUsdCents(monthlyEquivalent)}
+                  {formatUsdCents(isTopup ? amountCents : monthlyEquivalent)}
                 </span>
-                <span className="text-xs text-muted-foreground">/mo</span>
-                {cadence === "yearly" && (
+                {!isTopup && <span className="text-xs text-muted-foreground">/mo</span>}
+                {!isTopup && cadence === "yearly" && (
                   <span className="mt-0.5 block text-[11.5px] text-muted-foreground tabular-nums">
                     {formatUsdCents(amountCents)}/yr
                   </span>
@@ -203,10 +225,17 @@ function PaymentMethodForm({
               </p>
             </div>
             <dl className="mt-4 space-y-2 border-t border-border pt-3.5 text-[13px]">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted-foreground">Billing interval</dt>
-                <dd className="font-medium capitalize">{cadence}</dd>
-              </div>
+              {isTopup ? (
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-muted-foreground">Credits</dt>
+                  <dd className="font-medium tabular-nums">{TOPUP_PACK.credits}</dd>
+                </div>
+              ) : (
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-muted-foreground">Billing interval</dt>
+                  <dd className="font-medium capitalize">{cadence}</dd>
+                </div>
+              )}
               <div className="flex items-baseline justify-between gap-3">
                 <dt className="text-muted-foreground">Payment method</dt>
                 <dd className={cn("font-medium", !option && "text-muted-foreground")}>
@@ -220,8 +249,14 @@ function PaymentMethodForm({
             </dl>
             {option && option.category === "mobile_money" && (
               <p className="mt-3 text-xs leading-[1.5] text-muted-foreground">
-                One prepaid {cadence === "monthly" ? "month" : "year"} in your local currency. It
-                does not auto-renew — pay again when the period ends.
+                {isTopup ? (
+                  "One-time mobile money payment. No renewal."
+                ) : (
+                  <>
+                    One prepaid {cadence === "monthly" ? "month" : "year"} in your local currency. It
+                    does not auto-renew — pay again when the period ends.
+                  </>
+                )}
               </p>
             )}
             <p className="mt-3 text-xs leading-[1.5] text-muted-foreground">
@@ -244,7 +279,7 @@ function PaymentMethodForm({
                   Mobile money
                 </h3>
                 <span className="text-xs text-muted-foreground">
-                  One prepaid period · no auto-renewal
+                  {isTopup ? "One-time payment · no renewal" : "One prepaid period · no auto-renewal"}
                 </span>
               </div>
               <div className="mt-2.5 grid grid-cols-2 gap-2.5 md:grid-cols-3">
@@ -294,7 +329,7 @@ function PaymentMethodForm({
             className="gap-2 text-muted-foreground"
           >
             <RotateCcw className="size-4" />
-            Back to plans
+            {isTopup ? "Back to billing" : "Back to plans"}
           </Button>
           <Button
             type="button"

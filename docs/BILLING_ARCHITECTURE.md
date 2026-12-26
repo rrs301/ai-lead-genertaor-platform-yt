@@ -148,7 +148,7 @@ Bachs collects mobile money in nine currencies: GHS, KES, TZS, UGX, RWF, MWK, ZM
 
 ### 8.1 Payment-method selection at checkout
 
-Clicking **Subscribe** opens `components/app/billing/payment-method-dialog.tsx` instead of redirecting immediately. The customer picks one option and Continue starts a hosted checkout restricted to that option's corridor.
+Clicking **Subscribe** opens `components/app/billing/payment-method-dialog.tsx` instead of redirecting immediately. The customer picks one option and Continue starts a hosted checkout restricted to that option's corridor. The one-time 5-credit top-up button on the same page opens the same picker (`kind: "topup"`); Continue then posts to `POST /api/billing/topup` for a card and to `POST /api/billing/mobile-money` with `{ kind: "topup" }` for a mobile money market — the two routes the top-up already used, so the picker only decides which one starts.
 
 - **Catalog**: `lib/payment-methods.ts` is shared by client and server. It derives one option per Bachs corridor — `card` → `USD_CARD`, plus one `MOMO_<currency>` option per market in `MOBILE_MONEY_MARKETS` — and exposes `isSupportedPaymentMethod()` / `paymentMethodCorridor()` for validation. Brand marks come from authentic SVGs in `public/payments/` (Visa, Mastercard, Amex, M-Pesa, MTN MoMo, Airtel Money, Orange Money); brands without an official asset (Telecel, AirtelTigo, Tigo, TNM, Moov) appear as plain text only.
 - **Server validation**: `POST /api/billing/checkout` accepts `paymentMethod`, parses it with `parsePaymentMethod()`, and rejects unknown values with `400` — never silently substituting. The idempotency key includes the method (`checkout-<method>-<user>-<uuid>`), so a retry can never replay a session created for a different method.
