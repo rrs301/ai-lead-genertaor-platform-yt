@@ -167,9 +167,12 @@ export async function getLatestRun(businessId: string) {
 
 export async function getActiveRun(businessId: string, connection: typeof db | PlanTransaction = db) {
   await expireStaleLeadRuns(eq(leadRuns.businessId, businessId), connection);
-  // Lazy dead-letter sweep (Phase 4): runs outside the caller's transaction
-  // (it uses its own connection) and is reentrancy-guarded.
-  await sweepDeadLetters().catch((e) => console.error("[dead-letter] sweep failed:", e));
+  // Lazy dead-letter sweep (Phase 4). Only run it on the top-level connection:
+  // running it inside a transaction that already holds the user lock re-enters
+  // createLeadRun (lockLeadQuota) and deadlocks the request (Cloudflare 524).
+  if (connection === db) {
+    await sweepDeadLetters().catch((e) => console.error("[dead-letter] sweep failed:", e));
+  }
   const [run] = await connection
     .select()
     .from(leadRuns)
