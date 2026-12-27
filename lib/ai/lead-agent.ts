@@ -428,6 +428,11 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
       }
     }
     console.log("[cost] run", runId, "mode", claimed.mode, JSON.stringify(cost));
+    // One structured terminal line: duration is measured from the claim, so the
+    // claim → finish span is greppable per runId in Vercel logs.
+    console.log(
+      `[lead-agent] runId=${runId} status=succeeded mode=${claimed.mode} durationMs=${Date.now() - runStartedMs} leadsFound=${state.leadsFound}`,
+    );
     return { status: "succeeded", leadsFound: state.leadsFound, cost };
   } catch (err) {
     console.error("[lead-agent] run failed:", err);
@@ -498,6 +503,9 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     }
 
     console.log("[cost] run", runId, "mode", claimed.mode, "FAILED", JSON.stringify(cost));
+    console.log(
+      `[lead-agent] runId=${runId} status=failed mode=${claimed.mode} durationMs=${Date.now() - runStartedMs} leadsFound=${state.leadsFound} error=${error}`,
+    );
     return { status: "failed", leadsFound: state.leadsFound, error, cost };
   } finally {
     clearInterval(stopPoller);

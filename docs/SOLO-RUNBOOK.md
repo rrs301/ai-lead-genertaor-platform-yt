@@ -189,7 +189,10 @@ response it holds open past its proxy timeout; CloudHike then fails the job with
 that message and the run shows it. `/api/jobs/lead-agent` must answer at once
 (`202 { accepted: true }`) and run the agent after the response — never wait for
 the result inside the request. Confirm in the CloudHike Runs page that the job
-lasts milliseconds, not more than 100 s.
+lasts milliseconds, not more than 100 s. The Vercel logs then show every stage
+by `runId`: `[jobs/lead-agent] acknowledged … durationMs=`,
+`[lead-agent] … claimed/… status=succeeded|failed … durationMs=`, and
+`[jobs/webhook] acknowledged|repaired … durationMs=`.
 
 **“Checkout button errors”**
 Almost always a missing Bachs product ID for that plan/cadence.
