@@ -264,8 +264,10 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
 
   if (!claimed) {
     const [existing] = await db.select({ leadsFound: leadRuns.leadsFound }).from(leadRuns).where(eq(leadRuns.id, runId)).limit(1);
+    console.log(`[lead-agent] runId=${runId} skipped (not queued) leadsFound=${existing?.leadsFound ?? 0}`);
     return { status: "skipped", leadsFound: existing?.leadsFound ?? 0 };
   }
+  console.log(`[lead-agent] runId=${runId} claimed mode=${claimed.mode} trigger=${claimed.trigger}`);
 
   // Deep search is paused for launch: a queued deep run executes as quick-only
   // (web phase, no cloud computer) and settlement refunds the deep surcharge.

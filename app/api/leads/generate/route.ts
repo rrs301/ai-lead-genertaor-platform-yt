@@ -67,10 +67,13 @@ export async function POST(request: Request) {
   }
   if (result.kind !== "created") return json(409, { error: "This business is unavailable." });
 
+  const dispatchStarted = Date.now();
   try {
     const runner = await startLeadRun(result.runId);
+    console.log(`[leads/generate] runId=${result.runId} runner=${runner} dispatchMs=${Date.now() - dispatchStarted}`);
     return json(202, { runId: result.runId, runner, mode, creditsReserved: result.creditsReserved });
-  } catch {
+  } catch (err) {
+    console.error(`[leads/generate] dispatch failed runId=${result.runId} dispatchMs=${Date.now() - dispatchStarted}:`, err);
     return json(503, { error: "The lead agent could not start. Reserved credits were refunded." });
   }
 }

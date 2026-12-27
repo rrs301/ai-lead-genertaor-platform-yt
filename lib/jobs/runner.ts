@@ -39,6 +39,7 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
   const cloud = process.env.NODE_ENV === "production" ? cloudhikeConfig() : null;
 
   if (cloud) {
+    const started = Date.now();
     try {
       const res = await fetch(`${cloud.apiUrl}/runs`, {
         method: "POST",
@@ -55,13 +56,36 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
           callbackUrl: `${cloud.appUrl}/api/jobs/webhook`,
         }),
       });
-      if (!res.ok) throw new Error(`CloudHike answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
-      const job = (await res.json()) as { id?: string };
-      if (!job.id) throw new Error("CloudHike did not return a run id");
-      await db.update(leadRuns).set({ runner: "cloudhike", jobRunId: job.id }).where(eq(leadRuns.id, runId));
-      return "cloudhike";
+      const durationMs = Date.now() - started;
+      if (!res.ok) {
+        const text = (await res.text().catch(() => "")).slice(0, 200);
+        if (res.status >= 500) {
+          // 5xx may mean the job was accepted before the gateway failed. Keep the run
+          // queued and let CloudHike's callback (or the stale-run sweep) decide.
+          console.error(`[jobs] CloudHike dispatch ambiguous 5xx runId=${runId} status=${res.status} durationMs=${durationMs}: ${text}`);
+          return "cloudhike";
+        }
+        console.error(`[jobs] CloudHike rejected dispatch runId=${runId} status=${res.status} durationMs=${durationMs}: ${text}`);
+        // 4xx is a definitive rejection: CloudHike did not accept the job, so the local runner is safe.
+      } else {
+        const job = (await res.json().catch(() => ({}))) as { id?: string };
+        if (job.id) {
+          await db.update(leadRuns).set({ runner: "cloudhike", jobRunId: job.id }).where(eq(leadRuns.id, runId));
+          console.log(`[jobs] CloudHike accepted dispatch runId=${runId} jobId=${job.id} durationMs=${durationMs}`);
+          return "cloudhike";
+        }
+        console.error(`[jobs] CloudHike answer without a job id runId=${runId} durationMs=${durationMs}; leaving run queued`);
+        return "cloudhike";
+      }
     } catch (err) {
-      console.error("[jobs] CloudHike run could not be started, falling back to the local runner:", err);
+      const durationMs = Date.now() - started;
+      // Ambiguous network outcome (timeout, reset, DNS): CloudHike may have accepted
+      // the job even though we never saw the answer. Do NOT fall back to the local
+      // runner — that would run the same lead agent twice. Leave the run queued;
+      // CloudHike will call back if it accepted, and expireStaleLeadRuns refunds
+      // it otherwise.
+      console.error(`[jobs] CloudHike dispatch ambiguous runId=${runId} durationMs=${durationMs}; leaving run queued for reconciliation:`, err);
+      return "cloudhike";
     }
   }
 
@@ -83,6 +107,7 @@ async function dispatchLeadRun(runId: string): Promise<"local" | "cloudhike"> {
  */
 export function startLeadAgentInBackground(runId: string): void {
   after(async () => {
+    console.log(`[jobs] background lead run starting runId=${runId}`);
     try {
       await runLeadAgent(runId);
     } catch (err) {
