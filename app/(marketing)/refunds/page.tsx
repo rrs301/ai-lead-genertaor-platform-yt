@@ -57,8 +57,8 @@ export default function RefundsPage() {
             </li>
             <li>
               <strong className="text-foreground">Credit top-ups</strong> are one-time purchases. They
-              do not create or extend a subscription and they do not expire while your account is
-              open.
+              do not create or extend a subscription, and the credits they add expire 12 months after
+              the date of purchase.
             </li>
           </ul>
         </LegalSection>
