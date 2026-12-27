@@ -23,8 +23,10 @@ type FinishedJob = {
  * settle a run the agent is still working on.
  */
 export async function POST(request: Request) {
+  const started = Date.now();
   const raw = await request.text();
   if (!verifyCloudhikeSignature(raw, request.headers.get("x-cloudhike-signature"))) {
+    console.warn(`[jobs/webhook] bad signature durationMs=${Date.now() - started}`);
     return Response.json({ error: "bad signature" }, { status: 401 });
   }
 
@@ -32,15 +34,22 @@ export async function POST(request: Request) {
   try {
     job = JSON.parse(raw) as FinishedJob;
   } catch {
+    console.warn(`[jobs/webhook] invalid JSON durationMs=${Date.now() - started}`);
     return Response.json({ error: "invalid JSON" }, { status: 400 });
   }
   const jobRunId = job.id ?? request.headers.get("x-cloudhike-run-id");
-  if (!jobRunId || !job.status || job.status === "queued" || job.status === "running") return Response.json({ ok: true });
+  if (!jobRunId || !job.status || job.status === "queued" || job.status === "running") {
+    console.log(`[jobs/webhook] ignored jobRunId=${jobRunId ?? "none"} status=${job.status ?? "none"} durationMs=${Date.now() - started}`);
+    return Response.json({ ok: true });
+  }
 
   const succeeded = job.status === "succeeded";
   // An acknowledgement (or an answer we cannot read) proves nothing about the run: leave it to the
   // agent, which finalizes it, and to expireStaleLeadRuns(), which fails one that never does.
-  if (succeeded && !isSynchronousRunAnswer(job.response?.body)) return Response.json({ ok: true });
+  if (succeeded && !isSynchronousRunAnswer(job.response?.body)) {
+    console.log(`[jobs/webhook] acknowledged jobRunId=${jobRunId} durationMs=${Date.now() - started}`);
+    return Response.json({ ok: true });
+  }
   const [run] = await db
     .update(leadRuns)
     .set(
@@ -71,6 +80,12 @@ export async function POST(request: Request) {
     await createRunAlert(run.id, succeeded ? "succeeded" : "failed", job.error).catch((error) => console.error("[notifications] Could not create CloudHike result alert:", error));
     await deliverImmediateNotifications(run.userId).catch((error) => console.error("[notifications] Could not deliver CloudHike result alert:", error));
   }
+
+  console.log(
+    run
+      ? `[jobs/webhook] repaired runId=${run.id} jobRunId=${jobRunId} status=${succeeded ? "succeeded" : "failed"} durationMs=${Date.now() - started}${job.error ? ` error=${String(job.error).slice(0, 120)}` : ""}`
+      : `[jobs/webhook] no matching run jobRunId=${jobRunId} status=${job.status} durationMs=${Date.now() - started}`,
+  );
 
   return Response.json({ ok: true });
 }
