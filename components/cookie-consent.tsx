@@ -49,11 +49,15 @@ async function applyReplayConsent(analytics: boolean) {
  * later change agree without copying the value into component state.
  */
 export function CookieConsent() {
-  const stored = useSyncExternalStore(subscribeConsent, getConsentSnapshot, () => null);
+  // `undefined` means the client store has not hydrated yet. The server always
+  // renders nothing for the banner, so a visitor with a saved choice never sees
+  // it flash in and close on every page load.
+  const stored = useSyncExternalStore(subscribeConsent, getConsentSnapshot, () => undefined);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [draftAnalytics, setDraftAnalytics] = useState(false);
 
-  const decided = stored !== null;
+  const hydrated = stored !== undefined;
+  const decided = stored !== null && stored !== undefined;
   const analytics = stored?.analytics ?? false;
 
   useEffect(() => {
@@ -71,6 +75,7 @@ export function CookieConsent() {
     void applyReplayConsent(nextAnalytics);
   }, []);
 
+  if (!hydrated) return null;
   if (decided && !prefsOpen) return null;
 
   return (
