@@ -1,6 +1,7 @@
 /**
- * Creates the FlowMuse Bachs catalog: 6 recurring plan products and 1 one-time
- * top-up product. Safe to run again: existing products are reused by metadata.
+ * Creates the FlowMuse Bachs catalog: 6 recurring plan products and 3 one-time
+ * credit top-up packs. Safe to run again: existing products are reused by
+ * metadata.
  *
  * Usage:
  *   node --env-file=.env.local scripts/bachs-create-products.mjs --write-env
@@ -69,7 +70,23 @@ const catalog = [
     description: "One-time purchase of 5 extra search credits. Valid for 12 months.",
     amount: "19.00",
     cycle: null,
-    metadata: { app: "flowmuse", kind: "topup", credits: "5" },
+    metadata: { app: "flowmuse", kind: "topup", pack: "boost", credits: "5" },
+  },
+  {
+    env: "BACHS_TOPUP_15_PRODUCT_ID",
+    name: "FlowMuse 15-credit top-up",
+    description: "One-time purchase of 15 extra search credits. Valid for 12 months.",
+    amount: "49.00",
+    cycle: null,
+    metadata: { app: "flowmuse", kind: "topup", pack: "sprint", credits: "15" },
+  },
+  {
+    env: "BACHS_TOPUP_40_PRODUCT_ID",
+    name: "FlowMuse 40-credit top-up",
+    description: "One-time purchase of 40 extra search credits. Valid for 12 months.",
+    amount: "119.00",
+    cycle: null,
+    metadata: { app: "flowmuse", kind: "topup", pack: "scale", credits: "40" },
   },
 ];
 
@@ -90,17 +107,23 @@ async function listAllProducts() {
 const existing = await listAllProducts();
 const known = new Map();
 for (const product of existing) {
-  const key = product.metadata?.app === "flowmuse"
-    ? `${product.metadata.plan ?? "topup"}:${product.metadata.cadence ?? "once"}`
-    : product.name;
+  // Products created before packs were introduced carry `kind: "topup"` with
+  // no `pack`; they are the Boost pack.
+  const key =
+    product.metadata?.app === "flowmuse"
+      ? product.metadata?.kind === "topup"
+        ? `topup:${product.metadata?.pack ?? "boost"}`
+        : `${product.metadata.plan ?? "topup"}:${product.metadata.cadence ?? "once"}`
+      : product.name;
   known.set(key, product);
 }
 
 const results = {};
 for (const item of catalog) {
-  const key = item.metadata.kind === "topup"
-    ? "topup:once"
-    : `${item.metadata.plan}:${item.metadata.cadence}`;
+  const key =
+    item.metadata.kind === "topup"
+      ? `topup:${item.metadata.pack}`
+      : `${item.metadata.plan}:${item.metadata.cadence}`;
   const found = known.get(key) ?? existing.find((p) => p.name === item.name);
   if (found) {
     results[item.env] = found.id;

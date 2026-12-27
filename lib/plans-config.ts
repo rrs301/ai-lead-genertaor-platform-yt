@@ -223,12 +223,118 @@ export const CREDIT_COSTS = {
   deep: 3,
 } as const;
 
+/**
+ * One-time credit top-ups. Three sizes form a good-better-best ladder: the
+ * per-credit price falls as the pack grows, but never below a plan's per-credit
+ * price. That invariant is what keeps the ladder profitable — a pack is always
+ * the more expensive way to get capacity, so sustained demand upgrades to a
+ * plan instead of replacing the subscription with packs.
+ *
+ * Enforced by "prices the top-up ladder so no pack ever undercuts a plan" in
+ * tests/plans-and-entitlements.test.ts.
+ */
+export type TopupPackSlug = "boost" | "sprint" | "scale";
+
+export type TopupPack = {
+  slug: TopupPackSlug;
+  name: string;
+  credits: number;
+  priceCents: number;
+  priceLabel: string;
+  /**
+   * Server-only env var holding the Bachs one-time product id. Never read from
+   * client code — `lib/billing/bachs.ts` resolves it.
+   */
+  productEnvVar: string;
+  /** Marks the option the pricing surface should steer buyers toward. */
+  featured?: boolean;
+};
+
+export const TOPUP_PACKS: readonly TopupPack[] = [
+  {
+    slug: "boost",
+    name: "Boost",
+    credits: 5,
+    priceCents: 1900,
+    priceLabel: "$19",
+    productEnvVar: "BACHS_TOPUP_5_PRODUCT_ID",
+  },
+  {
+    slug: "sprint",
+    name: "Sprint",
+    credits: 15,
+    priceCents: 4900,
+    priceLabel: "$49",
+    productEnvVar: "BACHS_TOPUP_15_PRODUCT_ID",
+    featured: true,
+  },
+  {
+    slug: "scale",
+    name: "Scale",
+    credits: 40,
+    priceCents: 11900,
+    priceLabel: "$119",
+    productEnvVar: "BACHS_TOPUP_40_PRODUCT_ID",
+  },
+];
+
+export const DEFAULT_TOPUP_PACK_SLUG: TopupPackSlug = "boost";
+
+/** Purchased top-up credits are consumed last and expire this many months after purchase. */
+export const TOPUP_EXPIRY_MONTHS = 12;
+
+/**
+ * @deprecated Use `TOPUP_PACKS` / `getTopupPack()`. Retained as an alias to the
+ * Boost pack so existing call sites, expiry logic and tests keep working while
+ * the rest of the code migrates. Do not add new reads of this constant.
+ */
 export const TOPUP_PACK = {
   credits: 5,
   priceCents: 1900,
   priceLabel: "$19",
-  expiryMonths: 12,
+  expiryMonths: TOPUP_EXPIRY_MONTHS,
 } as const;
+
+const TOPUP_PACK_BY_SLUG: Record<TopupPackSlug, TopupPack> = TOPUP_PACKS.reduce(
+  (acc, pack) => {
+    acc[pack.slug] = pack;
+    return acc;
+  },
+  {} as Record<TopupPackSlug, TopupPack>
+);
+
+export function isTopupPackSlug(value: unknown): value is TopupPackSlug {
+  return typeof value === "string" && Object.hasOwn(TOPUP_PACK_BY_SLUG, value);
+}
+
+/** Unknown or missing slugs fall back to Boost, the pack that has always existed. */
+export function getTopupPack(slug: string | null | undefined): TopupPack {
+  return isTopupPackSlug(slug) ? TOPUP_PACK_BY_SLUG[slug] : TOPUP_PACK_BY_SLUG[DEFAULT_TOPUP_PACK_SLUG];
+}
+
+/** Effective price per credit, floored — 4900/15 is not a whole cent. */
+export function topupUnitPriceCents(pack: TopupPack): number {
+  return Math.floor(pack.priceCents / pack.credits);
+}
+
+export function formatTopupUnitPrice(pack: TopupPack): string {
+  return `$${(topupUnitPriceCents(pack) / 100).toFixed(2)}`;
+}
+
+/**
+ * "5 to 40 credits ($19–$119)" — shared phrasing for terse copy that offers
+ * the whole ladder instead of a single pack.
+ */
+export function topupPackRangeLabel(): string {
+  const first = TOPUP_PACKS[0];
+  const last = TOPUP_PACKS[TOPUP_PACKS.length - 1];
+  return `${first.credits} to ${last.credits} credits (${first.priceLabel}–${last.priceLabel})`;
+}
+
+/** Every accepted top-up price, for payment verification against a provider amount. */
+export function topupPriceCentsSet(): Set<number> {
+  return new Set(TOPUP_PACKS.map((pack) => pack.priceCents));
+}
 
 /**
  * Mobile money is a one-time payment. Bachs lets only cards renew a subscription,

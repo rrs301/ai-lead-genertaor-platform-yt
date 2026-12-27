@@ -128,6 +128,8 @@ const products = [
   "BACHS_AGENCY_MONTHLY_PRODUCT_ID",
   "BACHS_AGENCY_YEARLY_PRODUCT_ID",
   "BACHS_TOPUP_5_PRODUCT_ID",
+  "BACHS_TOPUP_15_PRODUCT_ID",
+  "BACHS_TOPUP_40_PRODUCT_ID",
 ];
 for (const p of products) check(p, { required: PROD, note: "missing = that exact checkout fails" });
 check("BACHS_WEBHOOK_SECRET", { required: PROD, note: "without it paid upgrades never sync" });

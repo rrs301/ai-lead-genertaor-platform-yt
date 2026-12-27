@@ -88,7 +88,7 @@ Rules that make it crash-proof:
 
 Everything else is optional enhancement (Tavily, Hunter, Composio, Sentry…).
 `npm run doctor:prod` prints exactly which group is incomplete. The same
-truth is at `GET /api/health` → `checks.{database,jobs,payments,paymentsProducts,auth,ai,email,monitoring}`
+truth is at `GET /api/health` → `checks.{database,jobs,payments,paymentsProducts,creditPacks,auth,ai,email,monitoring}`
 (names only, no secrets). Only `database` can fail the health status.
 
 ## Being found (SEO + AI crawlers)

@@ -20,6 +20,7 @@ import {
   getBachs,
   isBachsConfigured,
   resolveBachsProduct,
+  resolveTopupPackFrom,
 } from "@/lib/billing/bachs";
 import { sendBillingEmailOnce } from "@/lib/billing/emails";
 import { recordPaymentHistory } from "@/lib/billing/payment-history";
@@ -41,7 +42,8 @@ import {
   PLAN_CATALOG,
   PLAN_PERIOD_MONTHS,
   PLAN_RANK,
-  TOPUP_PACK,
+  TOPUP_EXPIRY_MONTHS,
+  topupPriceCentsSet,
   type Plan,
   type SubscriptionState,
 } from "@/lib/plans-config";
@@ -1051,13 +1053,32 @@ async function dispatchWebhookHandler(
       const [cs] = checkoutId
         ? await tx.select().from(checkoutSessions).where(eq(checkoutSessions.bachsCheckoutId, checkoutId)).limit(1)
         : [];
-      const resolvedProd = resolveBachsProduct(parsed.data.product_id ?? cs?.bachsProductId);
+      const resolvedProductId = parsed.data.product_id ?? cs?.bachsProductId;
+      const resolvedProd = resolveBachsProduct(resolvedProductId);
       const isTopup =
         parsed.data.metadata?.kind === "topup" ||
         cs?.kind === "topup" ||
         resolvedProd?.kind === "topup";
 
-      const amountCents = parseCents(parsed.data.amount, isTopup ? TOPUP_PACK.priceCents : 0);
+      // Which pack this payment bought, resolved from server-side signals only:
+      // the Bachs product id first, then the checkout metadata we wrote when the
+      // session was created, then the granted credit count. An unrecognised
+      // payload falls back to Boost rather than granting nothing for a payment
+      // that genuinely succeeded.
+      const meta = parsed.data.metadata;
+      const metaCredits = meta?.credits == null || Number.isNaN(Number(meta.credits)) ? null : Number(meta.credits);
+      const topupPack = isTopup
+        ? resolveTopupPackFrom({
+            productId: resolvedProductId,
+            packSlug: typeof meta?.pack === "string" ? meta.pack : null,
+            credits: metaCredits,
+          })
+        : null;
+
+      const amountCents = parseCents(parsed.data.amount, topupPack?.priceCents ?? 0);
+      // The granted size for this payment. Zero only on the subscription
+      // branch, which never reads it.
+      const topupCredits = topupPack?.credits ?? 0;
       const currency = (parsed.data.currency || "USD").toUpperCase();
       const amountLabel = formatUsdCents(amountCents, { showZeroDecimals: amountCents % 100 === 0 });
       const postEffects: (() => Promise<void>)[] = [];
@@ -1199,7 +1220,9 @@ async function dispatchWebhookHandler(
             event: {
               type: "refund_processed",
               amountLabel,
-              description: isTopup ? "5-credit top-up pack" : "FlowMuse subscription charge",
+              description: topupPack
+                ? `${topupPack.credits}-credit top-up pack`
+                : "FlowMuse subscription charge",
             },
           });
         });
@@ -1449,7 +1472,16 @@ async function dispatchWebhookHandler(
       }
 
       if (isSucceeded && isTopup) {
-        if (await blockUnverifiedPayment(tx, cs, amountCents === TOPUP_PACK.priceCents && currency === "USD")) {
+        // Every configured pack price is legitimate, so this is set membership
+        // rather than an equality check against a single price. Currency stays
+        // USD because every pack is priced in USD.
+        if (
+          await blockUnverifiedPayment(
+            tx,
+            cs,
+            topupPriceCentsSet().has(amountCents) && currency === "USD"
+          )
+        ) {
           return { status: "processed" as const, reason: "Payment failed verification; no credits granted.", postEffects };
         }
         // Single-use per checkout (mirror the prepaid guard): reconcile recovery
@@ -1527,7 +1559,7 @@ async function dispatchWebhookHandler(
           paymentTransactionId: txRow.id,
           bachsPaymentId: paymentId,
           bachsCheckoutId: checkoutId,
-          credits: TOPUP_PACK.credits,
+          credits: topupCredits,
           amountCents,
           currency,
           now: eventDate,
@@ -1540,15 +1572,15 @@ async function dispatchWebhookHandler(
               userId,
               kind: "billing_payment_received",
               dedupeKey: `topup-notice:${paymentId}`,
-              title: `${TOPUP_PACK.credits} search credits added`,
-              body: `Your ${amountLabel} top-up succeeded. Credits are ready and expire in 12 months.`,
+              title: `${topupCredits} search credits added`,
+              body: `Your ${amountLabel} top-up succeeded. Credits are ready and expire in ${TOPUP_EXPIRY_MONTHS} months.`,
             });
             await sendBillingEmailOnce({
               userId,
               dedupeKey: `email:topup:${paymentId}`,
               event: {
                 type: "topup_purchased",
-                credits: TOPUP_PACK.credits,
+                credits: topupCredits,
                 amountLabel,
                 expiresAt,
               },

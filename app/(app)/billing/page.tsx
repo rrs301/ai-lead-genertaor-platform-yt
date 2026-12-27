@@ -17,6 +17,7 @@ import { resolveUserEntitlements } from "@/lib/entitlements";
 import { planToggleAllowed } from "@/lib/jobs/scheduler";
 import { getUsage } from "@/lib/plans";
 import { getWorkspaceContext } from "@/lib/workspaces";
+import { TOPUP_PACKS } from "@/lib/plans-config";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,6 @@ export default async function BillingPage({
     usage,
     trialEligible,
     history,
-    topupPrice,
     starterM,
     starterY,
     growthM,
@@ -49,7 +49,6 @@ export default async function BillingPage({
     getUsage(user.id),
     isTrialEligible(user.id),
     getUserBillingHistory(user.id),
-    getAuthoritativeTopupPrice(),
     getAuthoritativePlanPrice("starter", "monthly"),
     getAuthoritativePlanPrice("starter", "yearly"),
     getAuthoritativePlanPrice("growth", "monthly"),
@@ -57,6 +56,20 @@ export default async function BillingPage({
     getAuthoritativePlanPrice("agency", "monthly"),
     getAuthoritativePlanPrice("agency", "yearly"),
   ]);
+
+  // One live price per pack, read from the configured Bachs product. A pack
+  // whose product is not configured yet is reported as unavailable rather than
+  // shown at a price checkout cannot charge.
+  const topupPacks = await Promise.all(
+    TOPUP_PACKS.map(async (pack) => {
+      const live = await getAuthoritativeTopupPrice(pack.slug);
+      return {
+        ...pack,
+        priceCents: live.amountCents,
+        configured: live.configured && isBachsConfigured(),
+      };
+    })
+  );
 
   const checkoutBanner =
     params.checkout === "success" ? "success" : params.checkout === "cancelled" ? "cancelled" : null;
@@ -110,8 +123,7 @@ export default async function BillingPage({
         canTogglePlan={planToggleAllowed()}
         bachsConfigured={isBachsConfigured()}
         mobileMoneyEnabled={isBachsConfigured()}
-        topupConfigured={topupPrice.configured && isBachsConfigured()}
-        topupPriceCents={topupPrice.amountCents}
+        topupPacks={topupPacks}
         livePrices={{
           starter: {
             monthlyCents: starterM.amountCents,
@@ -158,7 +170,6 @@ export default async function BillingPage({
         checkoutBanner={checkoutBanner}
         checkoutId={checkoutId}
         initialCheckout={initialCheckout}
-        isAdmin={ent.role === "admin"}
       />
     </PageShell>
   );

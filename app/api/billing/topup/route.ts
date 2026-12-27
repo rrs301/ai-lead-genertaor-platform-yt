@@ -14,10 +14,19 @@ import {
 import { resolveUserEntitlements } from "@/lib/entitlements";
 import { canManageWorkspaceBilling } from "@/lib/workspaces";
 import { CARD_CORRIDOR } from "@/lib/payment-methods";
-import { TOPUP_PACK } from "@/lib/plans-config";
+import { DEFAULT_TOPUP_PACK_SLUG, getTopupPack, isTopupPackSlug } from "@/lib/plans-config";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 const idempotencySchema = z.string().uuid();
+
+/**
+ * Pack selection is optional so an older client still buys Boost. An unknown
+ * slug is rejected rather than silently substituted: charging the wrong amount
+ * for the wrong pack is worse than asking the customer to refresh.
+ */
+const requestSchema = z.object({
+  pack: z.string().optional().default(DEFAULT_TOPUP_PACK_SLUG),
+});
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -31,15 +40,21 @@ export async function POST(request: Request) {
   const throttled = await enforceRateLimit("billing", request, [user.id]);
   if (throttled) return throttled;
 
+  const parsedBody = requestSchema.safeParse(await request.json().catch(() => ({})));
+  if (!parsedBody.success || !isTopupPackSlug(parsedBody.data.pack)) {
+    return NextResponse.json({ error: "Choose a valid credit pack." }, { status: 400 });
+  }
+  const pack = getTopupPack(parsedBody.data.pack);
+
   const ent = await resolveUserEntitlements(user.id);
   if (ent.suspended) {
     return NextResponse.json({ error: "Your account is suspended. Contact support." }, { status: 403 });
   }
 
-  const productId = getBachsTopupProductId();
+  const productId = getBachsTopupProductId(pack.slug);
   if (!productId || !isBachsConfigured()) {
     return NextResponse.json(
-      { error: "Top-up credit packs are not configured in Bachs yet." },
+      { error: `The ${pack.name} credit pack is not configured in Bachs yet.` },
       { status: 503 }
     );
   }
@@ -50,10 +65,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Refresh and try top-up checkout again." }, { status: 400 });
   }
 
-  const idempotencyKey = `topup-${user.id}-${parsedKey.data}`;
+  // The pack is part of the key so a retry can never replay a session opened
+  // for a different pack.
+  const idempotencyKey = `topup-${pack.slug}-${user.id}-${parsedKey.data}`;
 
   try {
-    const livePrice = await getAuthoritativeTopupPrice();
+    const livePrice = await getAuthoritativeTopupPrice(pack.slug);
     const { successUrl, cancelUrl } = getBillingReturnUrls();
 
     const checkout = await getBachs().checkoutSessions.create(
@@ -69,7 +86,8 @@ export async function POST(request: Request) {
         metadata: {
           user_id: String(user.id),
           kind: "topup",
-          credits: String(TOPUP_PACK.credits),
+          pack: pack.slug,
+          credits: String(pack.credits),
         },
         ...(successUrl ? { success_url: successUrl } : {}),
         ...(cancelUrl ? { cancel_url: cancelUrl } : {}),
@@ -97,7 +115,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       checkoutUrl: checkout.checkout_url,
-      credits: TOPUP_PACK.credits,
+      pack: pack.slug,
+      credits: pack.credits,
       amountCents: livePrice.amountCents,
       currency: livePrice.currency,
     });

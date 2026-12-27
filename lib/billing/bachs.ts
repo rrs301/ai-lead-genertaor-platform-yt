@@ -1,12 +1,17 @@
 import "server-only";
 import { Bachs } from "@bachs/sdk";
 import {
+  DEFAULT_TOPUP_PACK_SLUG,
   MOBILE_MONEY_MARKETS,
   PLAN_CATALOG,
-  TOPUP_PACK,
+  TOPUP_PACKS,
+  getTopupPack,
+  isTopupPackSlug,
   type BillingInterval,
   type Plan,
   type PublicPlanSlug,
+  type TopupPack,
+  type TopupPackSlug,
 } from "@/lib/plans-config";
 
 let client: Bachs | undefined;
@@ -53,8 +58,42 @@ export function getBachsProductIdForPlan(
   }
 }
 
-export function getBachsTopupProductId(): string | null {
-  return process.env.BACHS_TOPUP_5_PRODUCT_ID?.trim() || null;
+export function getBachsTopupProductId(slug: TopupPackSlug = DEFAULT_TOPUP_PACK_SLUG): string | null {
+  return process.env[getTopupPack(slug).productEnvVar]?.trim() || null;
+}
+
+/** Pack a Bachs product id belongs to, or null when the product is not a configured top-up. */
+export function topupPackForProductId(productId: string | null | undefined): TopupPack | null {
+  if (!productId) return null;
+  const id = productId.trim();
+  if (!id) return null;
+  for (const pack of TOPUP_PACKS) {
+    if (getBachsTopupProductId(pack.slug) === id) return pack;
+  }
+  return null;
+}
+
+/**
+ * Resolves which pack a payment is for, from the strongest signal available:
+ * the Bachs product id, then the checkout metadata slug, then the granted
+ * credit count. Falls back to Boost so a legacy or malformed payload still
+ * grants the pack that has always existed rather than nothing.
+ *
+ * Client input is never trusted on its own — every path here is server-derived.
+ */
+export function resolveTopupPackFrom(input: {
+  productId?: string | null;
+  packSlug?: string | null;
+  credits?: number | null;
+}): TopupPack {
+  const fromProduct = topupPackForProductId(input.productId);
+  if (fromProduct) return fromProduct;
+  if (isTopupPackSlug(input.packSlug)) return getTopupPack(input.packSlug);
+  if (typeof input.credits === "number") {
+    const match = TOPUP_PACKS.find((pack) => pack.credits === input.credits);
+    if (match) return match;
+  }
+  return getTopupPack(DEFAULT_TOPUP_PACK_SLUG);
 }
 
 export type MobileMoneyCorridor = `MOMO_${(typeof MOBILE_MONEY_MARKETS)[number]["currency"]}`;
@@ -109,9 +148,9 @@ export function resolveBachsProduct(productId: string | null | undefined): Resol
   const id = productId.trim();
   if (!id) return null;
 
-  const topupId = getBachsTopupProductId();
-  if (topupId && id === topupId) {
-    return { kind: "topup", credits: TOPUP_PACK.credits };
+  const pack = topupPackForProductId(id);
+  if (pack) {
+    return { kind: "topup", credits: pack.credits };
   }
 
   for (const plan of ["starter", "growth", "agency"] as const) {
@@ -230,10 +269,13 @@ export async function getAuthoritativePlanPrice(
   }
 }
 
-export async function getAuthoritativeTopupPrice(): Promise<LiveProductPrice> {
-  const productId = getBachsTopupProductId();
+export async function getAuthoritativeTopupPrice(
+  slug: TopupPackSlug = DEFAULT_TOPUP_PACK_SLUG
+): Promise<LiveProductPrice> {
+  const pack = getTopupPack(slug);
+  const productId = getBachsTopupProductId(pack.slug);
   if (!productId || !isBachsConfigured()) {
-    return { productId, configured: false, amountCents: TOPUP_PACK.priceCents, currency: "USD", source: "catalog" };
+    return { productId, configured: false, amountCents: pack.priceCents, currency: "USD", source: "catalog" };
   }
 
   const cached = productPriceCache.get(productId);
@@ -244,13 +286,13 @@ export async function getAuthoritativeTopupPrice(): Promise<LiveProductPrice> {
   try {
     const product = await getBachs().products.get(productId);
     const rawPrice = (product as unknown as { price?: { amount?: string; currency?: string } }).price;
-    const amountCents = parseDecimalToCents(rawPrice?.amount, TOPUP_PACK.priceCents);
+    const amountCents = parseDecimalToCents(rawPrice?.amount, pack.priceCents);
     const currency = (rawPrice?.currency || "USD").toUpperCase();
     productPriceCache.set(productId, { amountCents, currency, fetchedAt: Date.now() });
     return { productId, configured: true, amountCents, currency, source: "bachs" };
   } catch (err) {
     console.warn("[billing] Could not load Bachs topup product price", productId, (err as Error).message);
-    return { productId, configured: true, amountCents: TOPUP_PACK.priceCents, currency: "USD", source: "catalog" };
+    return { productId, configured: true, amountCents: pack.priceCents, currency: "USD", source: "catalog" };
   }
 }
 
@@ -264,7 +306,7 @@ export function getBachsCapabilitiesSummary(): BachsCapabilitiesSummary {
   return {
     configured: isBachsConfigured(),
     supported: [
-      "Hosted checkout sessions for Starter, Growth, Agency (monthly & annual) and 5-credit top-up packs",
+      "Hosted checkout sessions for Starter, Growth, Agency (monthly & annual) and one-time credit top-up packs",
       "Signed webhook verification (X-Bachs-Signature-V2 + timestamp tolerance)",
       "Period-end cancellation and immediate cancellation via subscriptions.cancel",
       "Hosted Customer Portal for payment method updates and invoice history",

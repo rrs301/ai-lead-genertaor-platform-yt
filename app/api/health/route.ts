@@ -63,6 +63,16 @@ export async function GET() {
     };
   }
 
+  // The Sprint and Scale packs degrade gracefully when unconfigured (their
+  // cards are disabled in the picker), so this is informational rather than a
+  // hard health failure — production smoke must not break before the two new
+  // product IDs are added to the deployment.
+  const packKeys = ["BACHS_TOPUP_15_PRODUCT_ID", "BACHS_TOPUP_40_PRODUCT_ID"];
+  const missingPacks = packKeys.filter((key) => !process.env[key]?.trim());
+  checks.creditPacks = missingPacks.length
+    ? { ok: false, reason: `Credit packs unavailable (cards disabled for them): ${missingPacks.join(", ")}` }
+    : { ok: true };
+
   checks.auth = process.env.NEON_AUTH_BASE_URL?.trim() && process.env.NEON_AUTH_COOKIE_SECRET?.trim()
     ? { ok: true }
     : { ok: false, reason: "NEON_AUTH_BASE_URL or NEON_AUTH_COOKIE_SECRET is not set." };

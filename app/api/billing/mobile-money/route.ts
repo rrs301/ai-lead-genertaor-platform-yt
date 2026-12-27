@@ -18,12 +18,13 @@ import {
 import { resolveUserEntitlements } from "@/lib/entitlements";
 import { canManageWorkspaceBilling } from "@/lib/workspaces";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { PLAN_PERIOD_MONTHS, TOPUP_PACK } from "@/lib/plans-config";
+import { PLAN_PERIOD_MONTHS, getTopupPack, isTopupPackSlug, DEFAULT_TOPUP_PACK_SLUG } from "@/lib/plans-config";
 
 const requestSchema = z.object({
   kind: z.enum(["plan", "topup"]).default("plan"),
   plan: z.enum(["starter", "growth", "agency"]).optional(),
   cadence: z.enum(["monthly", "yearly"]).optional(),
+  pack: z.string().optional().default(DEFAULT_TOPUP_PACK_SLUG),
 });
 const idempotencySchema = z.string().uuid();
 
@@ -31,8 +32,8 @@ const ACTIVE_SUBSCRIPTION_STATES = ["active", "trialing", "past_due", "payment_f
 
 /**
  * Starts a one-time mobile money payment for one prepaid plan period or one
- * 5-credit top-up pack. Bachs can renew only cards, so these never become
- * subscriptions.
+ * credit top-up pack (Boost, Sprint or Scale). Bachs can renew only cards, so
+ * these never become subscriptions.
  */
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -71,6 +72,12 @@ export async function POST(request: Request) {
   const isTopup = body.data.kind === "topup";
   const plan = body.data.plan;
   const cadence = body.data.cadence;
+  // Reject rather than substitute: charging the wrong amount for the wrong
+  // pack is worse than asking the customer to pick again.
+  if (isTopup && !isTopupPackSlug(body.data.pack)) {
+    return NextResponse.json({ error: "Choose a valid credit pack." }, { status: 400 });
+  }
+  const pack = getTopupPack(body.data.pack);
 
   if (!isTopup) {
     if (!plan || !cadence) {
@@ -95,7 +102,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Refresh and try mobile money checkout again." }, { status: 400 });
   }
 
-  const idempotencyKey = `mobile-money-${user.id}-${parsedKey.data}`;
+  const idempotencyKey = `mobile-money-${isTopup ? `${pack.slug}-` : ""}${user.id}-${parsedKey.data}`;
 
   const [existing] = await db
     .select()
@@ -116,7 +123,7 @@ export async function POST(request: Request) {
 
   try {
     const livePrice = isTopup
-      ? await getAuthoritativeTopupPrice()
+      ? await getAuthoritativeTopupPrice(pack.slug)
       : await getAuthoritativePlanPrice(plan!, cadence!);
     const { successUrl, cancelUrl } = getBillingReturnUrls();
     const months = cadence ? PLAN_PERIOD_MONTHS[cadence] : 0;
@@ -125,7 +132,8 @@ export async function POST(request: Request) {
       ? {
           user_id: String(user.id),
           kind: "topup",
-          credits: String(TOPUP_PACK.credits),
+          pack: pack.slug,
+          credits: String(pack.credits),
         }
       : {
           user_id: String(user.id),
@@ -171,7 +179,7 @@ export async function POST(request: Request) {
         // Raw pricing has no product. Keep a real product ID when it exists so
         // the record still points at a product.
         bachsProductId: isTopup
-          ? getBachsTopupProductId() ?? "topup_mobile_money"
+          ? getBachsTopupProductId(pack.slug) ?? "topup_mobile_money"
           : getBachsProductIdForPlan(plan!, cadence!) ?? "plan_period",
         amountCents: livePrice.amountCents,
         currency: livePrice.currency,
@@ -183,7 +191,7 @@ export async function POST(request: Request) {
       checkoutUrl: checkout.checkout_url,
       amountCents: livePrice.amountCents,
       currency: livePrice.currency,
-      ...(isTopup ? { credits: TOPUP_PACK.credits } : { months }),
+      ...(isTopup ? { pack: pack.slug, credits: pack.credits } : { months }),
     });
   } catch (error) {
     const code = (error as { code?: string; error_code?: string })?.code ?? (error as { error_code?: string })?.error_code;

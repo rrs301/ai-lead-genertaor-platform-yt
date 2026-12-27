@@ -1,4 +1,10 @@
-import { formatUsdCents, PLAN_CATALOG, PUBLIC_PLAN_SLUGS } from "@/lib/plans-config";
+import {
+  formatUsdCents,
+  PLAN_CATALOG,
+  PUBLIC_PLAN_SLUGS,
+  TOPUP_EXPIRY_MONTHS,
+  TOPUP_PACKS,
+} from "@/lib/plans-config";
 import { absoluteUrl, CONTACT_EMAIL, SITE_DESCRIPTION, PUBLIC_ROUTES } from "@/lib/seo/site";
 import { getAllBlogPosts } from "@/lib/seo/blog";
 
@@ -7,6 +13,13 @@ export function GET() {
     const p = PLAN_CATALOG[slug];
     return `- ${p.name}: ${formatUsdCents(p.monthlyPriceCents)}/month billed monthly (${formatUsdCents(p.annualMonthlyEquivalentCents)}/month billed annually), ${p.monthlyCredits} search credits/month, up to ${p.maxLeadsPerSearch} leads per search`;
   }).join("\n");
+
+  const topupPacks = TOPUP_PACKS.map(
+    (pack) =>
+      `- ${pack.credits}-credit pack: ${formatUsdCents(pack.priceCents)} one-time (${formatUsdCents(
+        Math.floor(pack.priceCents / pack.credits)
+      )}/credit)`
+  ).join("\n");
 
   const blogPosts = getAllBlogPosts()
     .map((post) => "- [" + post.title + "](" + absoluteUrl("/blog/" + post.slug) + ")")
@@ -36,7 +49,8 @@ export function GET() {
 ## Plans
 ${plans}
 - A 7-day Growth trial with 10 trial credits is available with no credit card required.
-- One-time 5-credit top-up packs ($19) are available without a subscription.
+- One-time credit top-up packs are available without a subscription and expire ${TOPUP_EXPIRY_MONTHS} months after purchase:
+${topupPacks}
 
 ## Category pages
 - ${absoluteUrl("/ai-lead-generation")}: AI lead generator for buyer-intent conversations

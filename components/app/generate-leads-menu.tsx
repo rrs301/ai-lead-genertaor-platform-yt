@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { CREDIT_COSTS, DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
+import { CREDIT_COSTS, DEEP_SEARCH_ENABLED, topupPackRangeLabel } from "@/lib/plans-config";
 import { cn } from "@/lib/utils";
 
 export function LeadsPageGenerate() {
@@ -64,7 +64,7 @@ export function GenerateLeadsMenu({
         <p className="text-xs text-muted-foreground">
           0 credits left ({reset}) ·{" "}
           <Link href="/billing" className="text-primary underline underline-offset-2">
-            Upgrade or buy 5 credits ($19)
+            Upgrade or buy credits ({topupPackRangeLabel()})
           </Link>
         </p>
       </div>

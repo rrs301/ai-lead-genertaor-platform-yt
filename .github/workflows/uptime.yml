@@ -32,7 +32,9 @@ jobs:
               assert checks.get(name, {}).get("ok") is True, f"critical check failed: {name} -> {checks.get(name)}"
           # Soft checks: warn only. paymentsProducts became a hard assert once
           # BACHS_WEBHOOK_SECRET and every product ID were set in production.
-          for name in ["payments", "auth", "email", "monitoring"]:
+          # creditPacks stays soft: an unconfigured Sprint/Scale pack disables
+          # only that pack's card checkout.
+          for name in ["payments", "auth", "email", "monitoring", "creditPacks"]:
               if checks.get(name, {}).get("ok") is not True:
                   print(f"::warning::{name} not ok: {checks.get(name, {}).get('reason')}")
           assert h.get("ok") is True, "overall health ok != true"

@@ -363,6 +363,91 @@ describe("Billing, Credits, Webhooks & Entitlements Integration (PostgreSQL)", (
     assert.equal(creditsAfterCancel.purchasedRemaining, 5);
   });
 
+  it("grants each credit pack at its own size and blocks an amount that matches no pack", async () => {
+    process.env.BACHS_TOPUP_5_PRODUCT_ID = "prod_topup_5_pack";
+    process.env.BACHS_TOPUP_15_PRODUCT_ID = "prod_topup_15_pack";
+    process.env.BACHS_TOPUP_40_PRODUCT_ID = "prod_topup_40_pack";
+
+    const user = await createSyntheticUser();
+    const custId = `cust_pack_${user.id}`;
+
+    const sprintEventId = `evt_topup_sprint_${user.id}`;
+    createdEventIds.push(sprintEventId);
+    const sprintEvent = {
+      id: sprintEventId,
+      type: "payment.succeeded",
+      created_at: new Date().toISOString(),
+      organization_id: "org_test",
+      data: {
+        payment_id: `pay_sprint_${user.id}`,
+        customer: { customer_id: custId },
+        product_id: "prod_topup_15_pack",
+        status: "succeeded",
+        amount: "49.00",
+        currency: "USD",
+        metadata: { user_id: String(user.id), kind: "topup" },
+      },
+    };
+
+    // The Sprint product id resolves the pack server-side: 15 credits for $49,
+    // granted exactly once even when Bachs delivers the event twice.
+    assert.equal((await processBachsWebhookEvent(sprintEvent)).status, "processed");
+    assert.equal((await processBachsWebhookEvent(sprintEvent)).status, "duplicate");
+    let summary = await getCreditSummary(user.id);
+    assert.equal(summary.purchasedRemaining, 15);
+
+    // The Scale product grants 40 more; pack size never falls back to Boost.
+    const scaleEventId = `evt_topup_scale_${user.id}`;
+    createdEventIds.push(scaleEventId);
+    assert.equal(
+      (
+        await processBachsWebhookEvent({
+          id: scaleEventId,
+          type: "payment.succeeded",
+          created_at: new Date().toISOString(),
+          organization_id: "org_test",
+          data: {
+            payment_id: `pay_scale_${user.id}`,
+            customer: { customer_id: custId },
+            product_id: "prod_topup_40_pack",
+            status: "succeeded",
+            amount: "119.00",
+            currency: "USD",
+            metadata: { user_id: String(user.id), kind: "topup" },
+          },
+        })
+      ).status,
+      "processed"
+    );
+    summary = await getCreditSummary(user.id);
+    assert.equal(summary.purchasedRemaining, 55);
+
+    // An amount that matches no configured pack price is refused outright:
+    // no checkout session exists here, so the signed body is the only proof
+    // of payment and $25 is not proof of any pack.
+    const badEventId = `evt_topup_bad_${user.id}`;
+    createdEventIds.push(badEventId);
+    const blocked = await processBachsWebhookEvent({
+      id: badEventId,
+      type: "payment.succeeded",
+      created_at: new Date().toISOString(),
+      organization_id: "org_test",
+      data: {
+        payment_id: `pay_bad_${user.id}`,
+        customer: { customer_id: custId },
+        product_id: "prod_topup_40_pack",
+        status: "succeeded",
+        amount: "25.00",
+        currency: "USD",
+        metadata: { user_id: String(user.id), kind: "topup" },
+      },
+    });
+    assert.equal(blocked.status, "processed");
+    assert.match(blocked.reason ?? "", /verification/i);
+    summary = await getCreditSummary(user.id);
+    assert.equal(summary.purchasedRemaining, 55);
+  });
+
   it("activates 7-day Growth trial, blocks repeat email aliases, and expires safely back to Free", async () => {
     const uid = randomUUID().slice(0, 6);
     const u1 = await createSyntheticUser({ email: `Founder.Test+${uid}@gmail.com` });

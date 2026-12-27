@@ -202,7 +202,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "What happens when search credits are exhausted?",
-    a: "Every plan includes a monthly search credit allowance (3 on Free, 10 on Starter, 30 on Growth, 75 on Agency). When monthly credits reach 0, runs pause with zero surprise overages—you can upgrade or buy a one-time 5-credit top-up ($19, valid 12 months).",
+    a: "Every plan includes a monthly search credit allowance (3 on Free, 10 on Starter, 30 on Growth, 75 on Agency). When monthly credits reach 0, runs pause with zero surprise overages—you can upgrade or buy a one-time credit pack (5 to 40 credits, $19–$119, valid 12 months).",
   },
   {
     q: "How is public contact information discovered?",

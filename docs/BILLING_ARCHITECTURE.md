@@ -21,7 +21,7 @@ All plan allowances are monthly search credits defined authoritatively in [lib/p
 - **Deep search** (Starter+): `3` credits.
 - **Consumption order**:
   1. Monthly subscription credits (or active Growth trial credits while trialing) are consumed first.
-  2. Purchased top-up packs (`5` credits for `\$19`, 12-month expiry) are consumed last in FIFO expiry order.
+  2. Purchased top-up packs (Boost `5` credits for `\$19`, Sprint `15` for `\$49`, Scale `40` for `\$119`, all 12-month expiry) are consumed last in FIFO expiry order.
 - **Atomic Reservation & Refunds**:
   - Credits are locked with `pg_advisory_xact_lock` inside a PostgreSQL transaction before a run is queued (`reserveCreditsForRun` in [lib/credits.ts](../lib/credits.ts)).
   - Qualifying failures (system/provider error or timeout with `0` leads discovered and not manually stopped) automatically refund reserved credits.
@@ -49,6 +49,8 @@ BACHS_GROWTH_YEARLY_PRODUCT_ID=
 BACHS_AGENCY_MONTHLY_PRODUCT_ID=
 BACHS_AGENCY_YEARLY_PRODUCT_ID=
 BACHS_TOPUP_5_PRODUCT_ID=
+BACHS_TOPUP_15_PRODUCT_ID=
+BACHS_TOPUP_40_PRODUCT_ID=
 
 # Legacy Pro Support (preserve existing subscribers)
 BACHS_PRO_MONTHLY_PRODUCT_ID=
@@ -67,14 +69,16 @@ CRON_SECRET=your-random-cron-secret
 
 ## 3. Bachs Product & Webhook Setup
 
-1. Create 7 products in the Bachs Dashboard (or via `@bachs/sdk` `products.create`):
+1. Create 9 products in the Bachs Dashboard (or via `@bachs/sdk` `products.create`):
    - Starter Monthly (`\$29.00`, interval `month`, frequency `1`)
    - Starter Yearly (`\$276.00`, interval `year`, frequency `1`)
    - Growth Monthly (`\$79.00`, interval `month`, frequency `1`)
    - Growth Yearly (`\$756.00`, interval `year`, frequency `1`)
    - Agency Monthly (`\$199.00`, interval `month`, frequency `1`)
    - Agency Yearly (`\$1,908.00`, interval `year`, frequency `1`)
-   - 5-Credit Top-Up (`\$19.00`, one-time)
+   - Boost Top-Up (5 credits, `\$19.00`, one-time)
+   - Sprint Top-Up (15 credits, `\$49.00`, one-time)
+   - Scale Top-Up (40 credits, `\$119.00`, one-time)
 2. Copy each product ID into the corresponding `BACHS_*_PRODUCT_ID` environment variable. Checkout prices and totals are read from the configured Bachs product (`getAuthoritativePlanPrice`), never trusted from client state.
 3. Configure the Bachs webhook endpoint:
    - **URL**: `https://your-domain.com/api/webhooks/bachs`
@@ -137,10 +141,10 @@ Existing `"pro"` accounts are preserved in the `user_plan` enum and never silent
 
 ## 8. Mobile money payments (prepaid periods)
 
-Bachs collects mobile money in nine currencies: GHS, KES, TZS, UGX, RWF, MWK, ZMW, XAF and XOF. Bachs can renew only cards, so a mobile money payment buys **one prepaid plan period** or **one 5-credit top-up pack** and never creates a subscription.
+Bachs collects mobile money in nine currencies: GHS, KES, TZS, UGX, RWF, MWK, ZMW, XAF and XOF. Bachs can renew only cards, so a mobile money payment buys **one prepaid plan period** or **one credit top-up pack** and never creates a subscription.
 
-- **Route**: `POST /api/billing/mobile-money` with `{ kind: "plan", plan, cadence }` for a plan period, or `{ kind: "topup" }` for the top-up pack. It creates a raw-priced checkout (`pricing`, no product) and sets `payment_method_types` to the mobile money corridors. No Bachs product is needed for this flow. Plan checkouts are normally started through the unified `POST /api/billing/checkout` with `paymentMethod` (§8.1); this route stays available for the top-up pack and for older clients.
-- **Fulfilment**: the signed webhook (`collection.succeeded` or `checkout.completed`) grants the plan for 1 month (monthly) or 12 months (yearly), sets `subscription_state = active`, `bachs_cancel_at_period_end = true` and a period end. The entitlement check returns the account to Free after that date. A top-up pack adds 5 credits with the existing 12-month expiry.
+- **Route**: `POST /api/billing/mobile-money` with `{ kind: "plan", plan, cadence }` for a plan period, or `{ kind: "topup", pack }` for a credit pack (`boost` | `sprint` | `scale`, default `boost`). It creates a raw-priced checkout (`pricing`, no product) and sets `payment_method_types` to the mobile money corridors. No Bachs product is needed for this flow. Plan checkouts are normally started through the unified `POST /api/billing/checkout` with `paymentMethod` (§8.1); this route stays available for top-up packs and for older clients.
+- **Fulfilment**: the signed webhook (`collection.succeeded` or `checkout.completed`) grants the plan for 1 month (monthly) or 12 months (yearly), sets `subscription_state = active`, `bachs_cancel_at_period_end = true` and a period end. The entitlement check returns the account to Free after that date. A credit pack adds its own size (5, 15 or 40 credits, resolved server-side from the pack slug in the checkout metadata) with the shared 12-month expiry.
 - **Renewal**: the customer pays again. There is no auto-charge.
 - **Guard**: a user with an active card subscription cannot start a mobile money checkout. Cancel the card subscription first.
 - **Bachs account settings**: enable mobile money and Adaptive Pricing. The checkout is priced in USD and lets the customer pay the local equivalent. Without Adaptive Pricing the checkout fails with `CHECKOUT_RESTRICTION_LEAVES_NO_PAYMENT_METHOD`, and the route returns a clear message.
@@ -148,7 +152,7 @@ Bachs collects mobile money in nine currencies: GHS, KES, TZS, UGX, RWF, MWK, ZM
 
 ### 8.1 Payment-method selection at checkout
 
-Clicking **Subscribe** opens `components/app/billing/payment-method-dialog.tsx` instead of redirecting immediately. The customer picks one option and Continue starts a hosted checkout restricted to that option's corridor. The one-time 5-credit top-up button on the same page opens the same picker (`kind: "topup"`); Continue then posts to `POST /api/billing/topup` for a card and to `POST /api/billing/mobile-money` with `{ kind: "topup" }` for a mobile money market — the two routes the top-up already used, so the picker only decides which one starts.
+Clicking **Subscribe** opens `components/app/billing/payment-method-dialog.tsx` instead of redirecting immediately. The customer picks one option and Continue starts a hosted checkout restricted to that option's corridor. The credit-pack picker on the same page (Boost / Sprint / Scale) opens the same dialog (`kind: "topup"`, `pack: <slug>`); Continue then posts to `POST /api/billing/topup` with `{ pack }` for a card and to `POST /api/billing/mobile-money` with `{ kind: "topup", pack }` for a mobile money market — the two routes the top-up already used, so the picker only decides which one starts.
 
 - **Catalog**: `lib/payment-methods.ts` is shared by client and server. It derives one option per Bachs corridor — `card` → `USD_CARD`, plus one `MOMO_<currency>` option per market in `MOBILE_MONEY_MARKETS` — and exposes `isSupportedPaymentMethod()` / `paymentMethodCorridor()` for validation. Brand marks come from authentic SVGs in `public/payments/` (Visa, Mastercard, Amex, M-Pesa, MTN MoMo, Airtel Money, Orange Money); brands without an official asset (Telecel, AirtelTigo, Tigo, TNM, Moov) appear as plain text only.
 - **Server validation**: `POST /api/billing/checkout` accepts `paymentMethod`, parses it with `parsePaymentMethod()`, and rejects unknown values with `400` — never silently substituting. The idempotency key includes the method (`checkout-<method>-<user>-<uuid>`), so a retry can never replay a session created for a different method.

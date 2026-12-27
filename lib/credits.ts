@@ -22,7 +22,7 @@ import {
   type PlanTransaction,
   type UserEntitlements,
 } from "@/lib/entitlements";
-import { getCreditCost, PLAN_CATALOG, TOPUP_PACK, TRIAL_CONFIG, type Plan } from "@/lib/plans-config";
+import { getCreditCost, PLAN_CATALOG, TOPUP_EXPIRY_MONTHS, topupPackRangeLabel, TRIAL_CONFIG, type Plan } from "@/lib/plans-config";
 
 export type CreditSummary = {
   monthlyLimit: number;
@@ -215,7 +215,7 @@ export async function syncCreditBalanceInTx(
           amount: -topup.creditsRemaining,
           balanceAfter: totalAvailableFromRow(balance),
           topupId: topup.id,
-          reason: `Purchased top-up credits expired after ${TOPUP_PACK.expiryMonths} months.`,
+          reason: `Purchased top-up credits expired after ${TOPUP_EXPIRY_MONTHS} months.`,
           idempotencyKey: `topup-expire:${topup.id}`,
         })
         .onConflictDoNothing();
@@ -409,7 +409,7 @@ export async function reserveCreditsForRun(
   if (available < cost) {
     const modeNote = params.mode === "deep" ? "Deep search uses 3 credits because it performs additional discovery work. " : "";
     throw new EntitlementError(
-      `${modeNote}You need ${cost} search credit${cost === 1 ? "" : "s"} to run this search, and you have ${available} remaining. Upgrade your plan or purchase a 5-credit top-up for $19 to continue.`,
+      `${modeNote}You need ${cost} search credit${cost === 1 ? "" : "s"} to run this search, and you have ${available} remaining. Upgrade your plan or purchase a credit pack (${topupPackRangeLabel()}) to continue.`,
       "INSUFFICIENT_CREDITS",
       429
     );
@@ -764,6 +764,10 @@ export async function settleRunReservation(
 
 /**
  * Grants one-time purchased top-up credits idempotently.
+ *
+ * `credits` and `amountCents` are required: with more than one pack size a
+ * defaulted credit count would silently grant the wrong pack for a payment
+ * that succeeded.
  */
 export async function grantTopupCreditsInTx(
   tx: PlanTransaction,
@@ -772,17 +776,20 @@ export async function grantTopupCreditsInTx(
     paymentTransactionId: string | null;
     bachsPaymentId: string;
     bachsCheckoutId?: string | null;
-    credits?: number;
-    amountCents?: number;
+    credits: number;
+    amountCents: number;
     currency?: string;
     now?: Date;
   }
 ): Promise<{ granted: boolean; topupId?: string; expiresAt?: Date }> {
+  if (!Number.isInteger(params.credits) || params.credits <= 0) {
+    throw new Error("Top-up grant requires a positive integer credit count.");
+  }
   const now = params.now ?? new Date();
-  const credits = params.credits ?? TOPUP_PACK.credits;
-  const amountCents = params.amountCents ?? TOPUP_PACK.priceCents;
+  const credits = params.credits;
+  const amountCents = params.amountCents;
   const currency = params.currency ?? "USD";
-  const expiresAt = addUtcMonths(now, TOPUP_PACK.expiryMonths);
+  const expiresAt = addUtcMonths(now, TOPUP_EXPIRY_MONTHS);
 
   await lockUserBilling(tx, params.userId);
   await syncCreditBalanceInTx(tx, params.userId, now);
@@ -995,7 +1002,7 @@ export async function adminAdjustCredits(params: {
     const { balance } = await syncCreditBalanceInTx(tx, params.targetUserId, now);
 
     if (params.delta > 0 && params.bucket === "topup") {
-      const expiresAt = addUtcMonths(now, params.expiryMonths ?? TOPUP_PACK.expiryMonths);
+      const expiresAt = addUtcMonths(now, params.expiryMonths ?? TOPUP_EXPIRY_MONTHS);
       const [topup] = await tx
         .insert(topupPurchases)
         .values({

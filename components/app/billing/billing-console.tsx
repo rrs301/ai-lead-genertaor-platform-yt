@@ -23,18 +23,23 @@ import { Button } from "@/components/ui/button";
 import { CARD_NETWORK_LOGOS, PAYMENT_METHOD_OPTIONS } from "@/lib/payment-methods";
 import type { Usage } from "@/lib/plans";
 import {
+  DEFAULT_TOPUP_PACK_SLUG,
   DEEP_SEARCH_ENABLED,
+  formatTopupUnitPrice,
   formatUsdCents,
   PLAN_CATALOG,
   PLAN_RANK,
   PUBLIC_PLAN_SLUGS,
   SUBSCRIPTION_STATE_LABELS,
-  TOPUP_PACK,
+  TOPUP_PACKS,
+  TOPUP_EXPIRY_MONTHS,
   TRIAL_CONFIG,
   type BillingInterval,
   type PlanDefinition,
   type PublicPlanSlug,
   type SubscriptionState,
+  type TopupPack,
+  type TopupPackSlug,
 } from "@/lib/plans-config";
 import { cn } from "@/lib/utils";
 
@@ -231,15 +236,13 @@ export function BillingConsole({
   canTogglePlan,
   bachsConfigured,
   mobileMoneyEnabled,
-  topupConfigured,
-  topupPriceCents,
+  topupPacks,
   livePrices,
   payments,
   ledger,
   checkoutBanner,
   checkoutId,
   initialCheckout,
-  isAdmin,
 }: {
   usage: Usage;
   subscription: {
@@ -256,8 +259,8 @@ export function BillingConsole({
   canTogglePlan: boolean;
   bachsConfigured: boolean;
   mobileMoneyEnabled: boolean;
-  topupConfigured: boolean;
-  topupPriceCents: number;
+  /** Every top-up pack, resolved server-side with its live price and availability. */
+  topupPacks: Array<TopupPack & { configured: boolean }>;
   livePrices: Record<Exclude<PublicPlanSlug, "free">, LivePlanPrice>;
   payments: PaymentRow[];
   ledger: LedgerRow[];
@@ -273,7 +276,6 @@ export function BillingConsole({
     currency: string;
     failureMessage: string | null;
   } | null;
-  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [cadence, setCadence] = useState<BillingInterval>(subscription.billingInterval ?? "monthly");
@@ -283,6 +285,14 @@ export function BillingConsole({
   // The top-up button opens the shared payment-method picker instead of
   // committing to card or mobile money up front.
   const [buyingTopup, setBuyingTopup] = useState(false);
+  // Which of the three packs the picker will buy. Defaults to the featured
+  // pack so the ladder is pre-anchored on the option we want most buyers to
+  // take, without hiding the cheaper and dearer alternatives.
+  const [selectedPackSlug, setSelectedPackSlug] = useState<TopupPackSlug>(
+    TOPUP_PACKS.find((p) => p.featured)?.slug ?? DEFAULT_TOPUP_PACK_SLUG
+  );
+  const selectedPack =
+    topupPacks.find((p) => p.slug === selectedPackSlug) ?? topupPacks[0] ?? null;
 
   const currentPlan = PLAN_CATALOG[usage.plan];
   const isPastDue = usage.subscriptionState === "past_due" || usage.subscriptionState === "payment_failed";
@@ -546,14 +556,6 @@ export function BillingConsole({
           className="lg:col-span-2"
           meta={
             <div className="flex items-center gap-2">
-              {isAdmin && (
-                <Link
-                  href="/admin/billing"
-                  className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  Admin billing
-                </Link>
-              )}
               <StateChip state={usage.subscriptionState} />
             </div>
           }
@@ -735,39 +737,95 @@ export function BillingConsole({
               )}
               {usage.activeTopups.length === 0 && (
                 <div className="pb-2.5 pt-1 text-[11px] text-muted-foreground">
-                  Top-ups are used after monthly credits and expire 12 months after purchase.
+                  Top-ups are used after monthly credits and expire {TOPUP_EXPIRY_MONTHS} months after purchase.
                 </div>
               )}
             </dl>
           </div>
 
-          <div className="mt-4 space-y-2 border-t border-border/70 pt-4">
+          <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+            <fieldset>
+              <legend className="text-[11px] font-medium text-muted-foreground">
+                One-time credit packs
+              </legend>
+              <div className="mt-2 grid gap-2">
+                {topupPacks.map((pack) => {
+                  const isSelected = selectedPack?.slug === pack.slug;
+                  const unavailable = !pack.configured && !mobileMoneyEnabled;
+                  return (
+                    <button
+                      key={pack.slug}
+                      type="button"
+                      aria-pressed={isSelected}
+                      disabled={busy !== null || unavailable}
+                      onClick={() => setSelectedPackSlug(pack.slug)}
+                      className={cn(
+                        "flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                        isSelected
+                          ? "border-primary bg-primary/[0.05] ring-1 ring-primary/40"
+                          : "border-border hover:border-border-strong hover:bg-muted/40",
+                        (busy !== null || unavailable) && "cursor-not-allowed opacity-60"
+                      )}
+                    >
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13px] font-medium tabular-nums">
+                            {pack.credits} credits
+                          </span>
+                          {pack.featured && (
+                            <span className="rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+                              Best value
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
+                          {formatTopupUnitPrice(pack)}/credit · valid {TOPUP_EXPIRY_MONTHS} months
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[13px] font-semibold tabular-nums">
+                        {formatUsdCents(pack.priceCents)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
             <Button
               variant="outline"
               className="w-full justify-center gap-1.5"
-              disabled={busy !== null || (!topupConfigured && !mobileMoneyEnabled)}
+              disabled={busy !== null || !selectedPack || (!selectedPack.configured && !mobileMoneyEnabled)}
               onClick={() => setBuyingTopup(true)}
             >
               <Zap className="size-3.5 text-primary" />
-              {`Buy ${TOPUP_PACK.credits} credits · ${formatUsdCents(topupPriceCents)}`}
+              {selectedPack
+                ? `Buy ${selectedPack.credits} credits · ${formatUsdCents(selectedPack.priceCents)}`
+                : "Buy credits"}
             </Button>
             <p className="text-center text-[11px] text-muted-foreground">
-              {!topupConfigured && !mobileMoneyEnabled
+              {selectedPack && !selectedPack.configured && !mobileMoneyEnabled
                 ? "Top-ups aren't available right now."
-                : topupConfigured
+                : selectedPack?.configured
                   ? "One-time purchase. No recurring charges."
                   : "One-time mobile money payment. No renewal."}
-              {topupConfigured && !mobileMoneyEnabled &&
+              {selectedPack?.configured && !mobileMoneyEnabled &&
                 " Mobile money checkout is temporarily unavailable — choose card or try again later."}
-              {!topupConfigured && mobileMoneyEnabled && " Card checkout for top-ups isn't available right now."}
+              {!selectedPack?.configured && mobileMoneyEnabled && " Card checkout for top-ups isn't available right now."}
             </p>
+            {usage.plan === "free" && (
+              <p className="rounded-lg bg-muted/40 px-3 py-2 text-[11px] leading-[1.5] text-muted-foreground">
+                Need credits every month? Growth includes 30 credits for $79 — cheaper per credit than
+                any pack, plus schedules, CRM sync and more leads per search.
+              </p>
+            )}
             <PaymentMethodDialog
               open={buyingTopup}
               onOpenChange={setBuyingTopup}
               kind="topup"
-              amountCents={topupPriceCents}
-              cardEnabled={topupConfigured}
-              cardDisabledReason={topupConfigured ? null : "Top-ups aren't available right now."}
+              pack={selectedPack?.slug}
+              amountCents={selectedPack?.priceCents ?? 0}
+              cardEnabled={Boolean(selectedPack?.configured)}
+              cardDisabledReason={selectedPack?.configured ? null : "This pack isn't available right now."}
               mobileMoneyEnabled={mobileMoneyEnabled}
               mobileMoneyDisabledReason={
                 mobileMoneyEnabled ? null : "Mobile money checkout is temporarily unavailable."

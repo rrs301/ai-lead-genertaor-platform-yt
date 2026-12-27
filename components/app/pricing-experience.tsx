@@ -7,10 +7,12 @@ import {
   ANNUAL_DISCOUNT_PERCENT,
   CREDIT_COSTS,
   DEEP_SEARCH_ENABLED,
+  formatTopupUnitPrice,
   formatUsdCents,
   PLAN_CATALOG,
   PUBLIC_PLAN_SLUGS,
-  TOPUP_PACK,
+  TOPUP_EXPIRY_MONTHS,
+  TOPUP_PACKS,
   TRIAL_CONFIG,
   type BillingInterval,
   type PublicPlanSlug,
@@ -33,7 +35,7 @@ const PRICING_FAQS = [
   },
   {
     q: "What happens when I run out of monthly credits?",
-    a: "FlowMuse never bills surprise overages. When your monthly credits reach 0, new manual and scheduled runs pause until your next monthly reset, or you can upgrade your plan or purchase a one-time 5-credit top-up pack for $19 (valid for 12 months, consumed after monthly credits).",
+    a: `FlowMuse never bills surprise overages. When your monthly credits reach 0, new manual and scheduled runs pause until your next monthly reset, or you can upgrade your plan or purchase a one-time credit pack — from ${TOPUP_PACKS[0].credits} credits for ${TOPUP_PACKS[0].priceLabel} up to ${TOPUP_PACKS[TOPUP_PACKS.length - 1].credits} credits for ${TOPUP_PACKS[TOPUP_PACKS.length - 1].priceLabel} (valid for ${TOPUP_EXPIRY_MONTHS} months, consumed after monthly credits).`,
   },
   {
     q: "How does the 7-day Growth trial work?",
@@ -384,11 +386,33 @@ export function PricingExperience({
             <div>
               <p className="text-[13px] font-medium text-muted-foreground">One-time credit top-ups</p>
               <h3 className="mt-3 text-lg font-semibold">
-                {TOPUP_PACK.credits} extra credits for {TOPUP_PACK.priceLabel}
+                Three pack sizes, no commitment
               </h3>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                Need extra capacity mid-month? Buy a one-time {TOPUP_PACK.credits}-credit pack with no recurring charges, no auto-replenishment, and no surprise overages.
+                Need extra capacity mid-month? Buy a one-time credit pack with no recurring charges, no
+                auto-replenishment, and no surprise overages. The bigger the pack, the less you pay
+                per credit.
               </p>
+              <ul className="mt-4 divide-y divide-border border-t border-border text-sm">
+                {TOPUP_PACKS.map((pack) => (
+                  <li
+                    key={pack.slug}
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="font-medium tabular-nums">{pack.credits} credits</span>
+                      {pack.featured && (
+                        <span className="rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+                          Best value
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {pack.priceLabel} · {formatTopupUnitPrice(pack)}/credit
+                    </span>
+                  </li>
+                ))}
+              </ul>
               <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2">
                   <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
@@ -396,7 +420,7 @@ export function PricingExperience({
                 </li>
                 <li className="flex items-center gap-2">
                   <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                  Valid for {TOPUP_PACK.expiryMonths} months from purchase
+                  Valid for {TOPUP_EXPIRY_MONTHS} months from purchase
                 </li>
               </ul>
             </div>

@@ -19,6 +19,7 @@ import {
   DEEP_SEARCH_ENABLED,
   getCreditCost,
   PLAN_CATALOG,
+  TOPUP_PACKS,
   type BillingInterval,
   type Plan,
   type PlanFeatures,
@@ -275,7 +276,9 @@ export function quotaMessage(usage: Usage, mode: "quick" | "deep" = "quick") {
     if (usage.creditsRemaining === 0) {
       return "You've used all your monthly search credits. Upgrade your plan or purchase additional credits to continue.";
     }
-    return `This ${mode} search requires ${cost} search credits, and you have ${usage.creditsRemaining} left. Upgrade your plan or purchase a 5-credit top-up ($19).`;
+    const smallestPack = TOPUP_PACKS[0];
+    const largestPack = TOPUP_PACKS[TOPUP_PACKS.length - 1];
+    return `This ${mode} search requires ${cost} search credits, and you have ${usage.creditsRemaining} left. Upgrade your plan or purchase a credit pack — from ${smallestPack.credits} for ${smallestPack.priceLabel} up to ${largestPack.credits} for ${largestPack.priceLabel}.`;
   }
   return `You have ${usage.creditsRemaining} search credits available.`;
 }

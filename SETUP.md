@@ -15,7 +15,7 @@ Plan on about 15 minutes for the required setup. Everything marked **optional** 
 | 8 | GitHub token | `GITHUB_TOKEN` | Optional | GitHub issue search hits rate limits sooner |
 | 9 | CloudHike Cloud Computer | `COMPUTERS_API_URL`, `COMPUTERS_API_KEY` | Optional | **Deep search** only runs the public-web phase |
 | 10 | CloudHike Jobs | `JOBS_API_URL`, `JOBS_API_KEY`, `APP_URL` | Production only | Schedules don't run on their own; runs stay in-process |
-| 11 | Bachs payments | `BACHS_API_KEY`, six plan product IDs, `BACHS_TOPUP_5_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging money | Card checkout, top-ups and mobile money are unavailable |
+| 11 | Bachs payments | `BACHS_API_KEY`, six plan product IDs, `BACHS_TOPUP_5_PRODUCT_ID`, `BACHS_TOPUP_15_PRODUCT_ID`, `BACHS_TOPUP_40_PRODUCT_ID`, `BACHS_WEBHOOK_SECRET` | Optional until charging money | Card checkout, top-ups and mobile money are unavailable |
 | 12 | Composio | `COMPOSIO_API_KEY` (+ optional `COMPOSIO_WEBHOOK_SECRET`, `COMPOSIO_AUTH_CONFIG_*`) | Optional | Connected apps (`/apps`: HubSpot, Google Sheets, Notion, Slack, Gmail drafts) is unavailable |
 
 > **Security:** every key below is server-only. Put them in `.env.local` (already git-ignored).
@@ -238,13 +238,13 @@ Bachs handles card checkout, recurring billing and one-time mobile money payment
    ```
 
 2. Create a **sandbox** API key in the Bachs developer portal and keep it server-side in `BACHS_API_KEY`. The key must include these scopes, or the matching call fails with `API key missing required scope: ...`: `payments:write` and `payments:read` for checkout, `products:read` for live prices, `subscriptions:read` and `subscriptions:write` for renewals and cancellation, and `customers:read` and `customers:write` for the customer portal.
-3. Create the seven products (Starter, Growth and Agency monthly and yearly, plus the one-time 5-credit top-up) and write their IDs to `.env.local`:
+3. Create the nine products (Starter, Growth and Agency monthly and yearly, plus the three one-time credit top-up packs) and write their IDs to `.env.local`:
 
    ```bash
    npm run bachs:products
    ```
 
-   The script `scripts/bachs-create-products.mjs` sets these prices: Starter $29/month or $276/year, Growth $79/month or $756/year, Agency $199/month or $1,908/year, and the 5-credit top-up $19 one-time. It is safe to run again: it reuses products it already made. To change a price, update the product in Bachs; checkout reads the live price. Legacy `BACHS_PRO_MONTHLY_PRODUCT_ID` and `BACHS_PRO_YEARLY_PRODUCT_ID` stay supported for grandfathered Pro accounts.
+   The script `scripts/bachs-create-products.mjs` sets these prices: Starter $29/month or $276/year, Growth $79/month or $756/year, Agency $199/month or $1,908/year, and the top-up packs Boost 5 credits $19, Sprint 15 credits $49 and Scale 40 credits $119, all one-time. It is safe to run again: it reuses products it already made. To change a price, update the product in Bachs; checkout reads the live price. Legacy `BACHS_PRO_MONTHLY_PRODUCT_ID` and `BACHS_PRO_YEARLY_PRODUCT_ID` stay supported for grandfathered Pro accounts.
 4. Run `npm run db:migrate` after configuring `DIRECT_URL` (or `DATABASE_URL`). This adds subscription state and webhook deduplication storage.
 5. Forward the webhook events to the local app:
 
@@ -256,7 +256,7 @@ Bachs handles card checkout, recurring billing and one-time mobile money payment
    Copy the CLI's `whsec_...` secret to `BACHS_WEBHOOK_SECRET` and restart the app.
 6. Test these flows in the sandbox before you take live money:
    - Pay for Starter, Growth and Agency, monthly and yearly. The webhook must set the plan, limits and period end.
-   - Buy the 5-credit top-up. Credits must increase by 5, once only.
+   - Buy each credit pack (Boost, Sprint, Scale). Credits must increase by the pack's size, once only.
    - Cancel at period end, then let the period end. The account must return to Free.
    - Pay one plan period and one top-up with mobile money. Each is one-time and never renews.
    - `GET /api/health` must show `checks.payments.ok: true`.
@@ -270,7 +270,7 @@ Bachs handles card checkout, recurring billing and one-time mobile money payment
    The command prints a `whsec_...` secret. Put it in `BACHS_WEBHOOK_SECRET` on the server. Use the endpoint's signing secret.
 
    Cards must be switched on for the account, and the checkout settings toggle alone is not enough. Run `bachs accounts get-my-organization` and check `enabled_capabilities`. `USD_CARD` and `USD_CARD` collection must appear there. If `USD_CARD` is missing, a checkout limited to `USD_CARD` fails with `CHECKOUT_RESTRICTION_LEAVES_NO_PAYMENT_METHOD`, and `NGN_CARD` can still pass. Only card payment for one-time charges works on `NGN_CARD`; subscriptions need a USD card. Ask <support@bachs.io> to enable USD card collection. Until then a plan checkout returns 503 with a clear message, and mobile money prepaid periods still work. Switch to a live API key and live product IDs only after every sandbox test above passes. Keep return URLs blank locally; in production set `BACHS_CHECKOUT_SUCCESS_URL` and `BACHS_CHECKOUT_CANCEL_URL`, or a public `APP_URL`.
-8. **Mobile money** needs no product. In Bachs, turn on the mobile money corridors and Adaptive Pricing. Customers pay one prepaid month or year, or the 5-credit top-up pack, with M-Pesa, MTN MoMo, Airtel Money or Orange Money. Only cards renew. After `BACHS_API_KEY` is set, the `/billing` page offers both through a payment-method picker: **Subscribe** and the single **Buy 5 credits** button open the picker, where the customer chooses card or a mobile money market before checkout. The webhook events in step 5 activate the plan or credits. A customer who pays again for the same plan and interval gets the new months added to the period they already paid for, so no paid days are lost.
+8. **Mobile money** needs no product. In Bachs, turn on the mobile money corridors and Adaptive Pricing. Customers pay one prepaid month or year, or a credit top-up pack, with M-Pesa, MTN MoMo, Airtel Money or Orange Money. Only cards renew. After `BACHS_API_KEY` is set, the `/billing` page offers both through a payment-method picker: **Subscribe** and the credit-pack picker (Boost / Sprint / Scale) open the picker, where the customer chooses card or a mobile money market before checkout. The webhook events in step 5 activate the plan or credits. A customer who pays again for the same plan and interval gets the new months added to the period they already paid for, so no paid days are lost.
 
 Before enabling live charges, confirm Flowmuse's public-source lead discovery and contact enrichment use case with Bachs and describe it accurately during merchant onboarding. Do not market or sell a database of lead contact information.
 

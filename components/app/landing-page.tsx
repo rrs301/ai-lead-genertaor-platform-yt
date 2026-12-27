@@ -15,7 +15,8 @@ import {
   formatUsdCents,
   PLAN_CATALOG,
   PUBLIC_PLAN_SLUGS,
-  TOPUP_PACK,
+  TOPUP_PACKS,
+  TOPUP_EXPIRY_MONTHS,
   TRIAL_CONFIG,
   type BillingInterval,
   type PublicPlanSlug,
@@ -313,7 +314,7 @@ export function LandingPage({ signedIn }: LandingPageProps) {
             <div className={styles.plansGrid}>
               {PUBLIC_PLAN_SLUGS.map((slug) => <PlanCard key={slug} slug={slug} cadence={cadence} signedIn={signedIn} />)}
             </div>
-            <p className={styles.trialNote}>Eligible accounts can activate a {TRIAL_CONFIG.durationDays}-day Growth trial with {TRIAL_CONFIG.totalCredits} trial credits. No card is required, and the trial does not automatically convert to a paid plan. Extra credits are available as a one-time {TOPUP_PACK.credits}-credit pack for {TOPUP_PACK.priceLabel}, valid for {TOPUP_PACK.expiryMonths} months.</p>
+            <p className={styles.trialNote}>Eligible accounts can activate a {TRIAL_CONFIG.durationDays}-day Growth trial with {TRIAL_CONFIG.totalCredits} trial credits. No card is required, and the trial does not automatically convert to a paid plan. Extra credits are available as one-time top-up packs from {TOPUP_PACKS[0].credits} to {TOPUP_PACKS[TOPUP_PACKS.length - 1].credits} credits, valid for {TOPUP_EXPIRY_MONTHS} months.</p>
           </div>
         </section>
 

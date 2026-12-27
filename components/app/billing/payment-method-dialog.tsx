@@ -13,10 +13,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { PaymentLogos } from "@/components/app/billing/payment-logos";
 import {
   formatUsdCents,
+  getTopupPack,
   PLAN_CATALOG,
-  TOPUP_PACK,
   type BillingInterval,
   type PublicPlanSlug,
+  type TopupPackSlug,
 } from "@/lib/plans-config";
 import {
   CARD_PAYMENT_OPTION,
@@ -41,6 +42,12 @@ type DialogProps = {
   plan?: PaidPlanSlug;
   /** Plan checkout only: the billing interval being bought. */
   cadence?: BillingInterval;
+  /**
+   * Top-up checkout only: which credit pack is being bought. Defaults to Boost,
+   * the pack that has always existed, so an omitted value behaves exactly as
+   * the single-pack flow did.
+   */
+  pack?: TopupPackSlug;
   /** Display only — the server always re-reads the authoritative price. */
   amountCents: number;
   currency?: string;
@@ -81,6 +88,7 @@ function PaymentMethodForm({
   kind = "plan",
   plan,
   cadence = "monthly",
+  pack: packSlug,
   amountCents,
   currency = "USD",
   cardEnabled = true,
@@ -101,11 +109,14 @@ function PaymentMethodForm({
 
   const option = selected ? PAYMENT_METHOD_OPTIONS.find((o) => o.id === selected) : undefined;
   const isTopup = kind === "topup";
+  const topupPack = getTopupPack(packSlug);
   // Top-up mode never reads the plan; plan mode always receives one from
   // BachsBillingActions.
   const definition = plan ? PLAN_CATALOG[plan] : null;
   const monthlyEquivalent = cadence === "monthly" ? amountCents : Math.round(amountCents / 12);
-  const summaryTitle = isTopup ? `${TOPUP_PACK.credits}-credit top-up pack` : definition?.name ?? "";
+  const summaryTitle = isTopup
+    ? `${topupPack.credits}-credit ${topupPack.name} pack`
+    : definition?.name ?? "";
   const summarySubtitle = isTopup
     ? "One-time purchase · no recurring charges"
     : cadence === "monthly"
@@ -119,7 +130,8 @@ function PaymentMethodForm({
     try {
       const isMobileMoney = selected !== CARD_PAYMENT_OPTION.id;
       // The top-up pack keeps its two existing routes: the card product
-      // checkout and the raw-priced mobile money checkout.
+      // checkout and the raw-priced mobile money checkout. Both now carry the
+      // pack slug so the server charges for, and later grants, the right size.
       const response = await fetch(
         isTopup ? (isMobileMoney ? "/api/billing/mobile-money" : "/api/billing/topup") : "/api/billing/checkout",
         {
@@ -128,8 +140,11 @@ function PaymentMethodForm({
             "content-type": "application/json",
             "idempotency-key": idempotencyKey,
           },
-          ...(isTopup && isMobileMoney ? { body: JSON.stringify({ kind: "topup" }) } : {}),
-          ...(!isTopup ? { body: JSON.stringify({ plan, cadence, paymentMethod: selected }) } : {}),
+          body: JSON.stringify(
+            isTopup
+              ? { kind: "topup", pack: topupPack.slug }
+              : { plan, cadence, paymentMethod: selected }
+          ),
         }
       );
       const result = await response.json().catch(() => null);
@@ -228,7 +243,7 @@ function PaymentMethodForm({
               {isTopup ? (
                 <div className="flex items-baseline justify-between gap-3">
                   <dt className="text-muted-foreground">Credits</dt>
-                  <dd className="font-medium tabular-nums">{TOPUP_PACK.credits}</dd>
+                  <dd className="font-medium tabular-nums">{topupPack.credits}</dd>
                 </div>
               ) : (
                 <div className="flex items-baseline justify-between gap-3">

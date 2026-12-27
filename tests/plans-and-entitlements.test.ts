@@ -7,16 +7,23 @@ import {
   CREDIT_COSTS,
   DEEP_SEARCH_ENABLED,
   DUNNING_POLICY,
+  formatTopupUnitPrice,
   formatUsdCents,
   getCreditCost,
+  getTopupPack,
+  isTopupPackSlug,
   PLAN_CATALOG,
+  TOPUP_EXPIRY_MONTHS,
   TOPUP_PACK,
+  TOPUP_PACKS,
+  topupPriceCentsSet,
+  topupUnitPriceCents,
   TRIAL_CONFIG,
 } from "../lib/plans-config";
 import { normalizeEmailForTrial, hashNormalizedEmail } from "../lib/credits";
 import { estimateRunCostMicros } from "../lib/billing/costs";
 import { renderBillingEmail } from "../lib/billing/emails";
-import { resolveBachsProduct } from "../lib/billing/bachs";
+import { getBachsTopupProductId, resolveBachsProduct, resolveTopupPackFrom } from "../lib/billing/bachs";
 import { isAdminUser } from "../lib/entitlements";
 
 describe("FlowMuse Pricing & Plan Configuration", () => {
@@ -130,6 +137,107 @@ describe("FlowMuse Pricing & Plan Configuration", () => {
       credits: 5,
     });
     assert.equal(resolveBachsProduct("prod_unknown"), null);
+  });
+
+  it("prices the top-up ladder so no pack ever undercuts a plan", () => {
+    // The profitability invariant: a pack is always the more expensive way to
+    // buy capacity, so sustained demand upgrades to a plan rather than
+    // replacing the subscription with packs. Compared against the cheapest
+    // purchasable plan credit (Growth annual, 6300/30 = 210c). The hidden
+    // legacy Pro plan is excluded because it cannot be bought.
+    const cheapestPlanUnit = Math.min(
+      ...Object.values(PLAN_CATALOG)
+        .filter((p) => p.isPublic && p.monthlyPriceCents > 0)
+        .flatMap((p) => [
+          Math.floor(p.monthlyPriceCents / p.monthlyCredits),
+          Math.floor(p.annualMonthlyEquivalentCents / p.monthlyCredits),
+        ])
+    );
+
+    assert.equal(TOPUP_PACKS.length, 3);
+    assert.deepEqual(
+      TOPUP_PACKS.map((p) => [p.slug, p.credits, p.priceCents]),
+      [
+        ["boost", 5, 1900],
+        ["sprint", 15, 4900],
+        ["scale", 40, 11900],
+      ]
+    );
+
+    for (const pack of TOPUP_PACKS) {
+      assert.ok(
+        topupUnitPriceCents(pack) > cheapestPlanUnit,
+        `${pack.slug} at ${topupUnitPriceCents(pack)}c/credit must stay above the cheapest plan credit (${cheapestPlanUnit}c)`
+      );
+    }
+
+    // Per-credit price falls as the pack grows: the volume discount is real,
+    // which is what makes the ladder worth offering at all.
+    for (let i = 1; i < TOPUP_PACKS.length; i++) {
+      assert.ok(
+        topupUnitPriceCents(TOPUP_PACKS[i]) < topupUnitPriceCents(TOPUP_PACKS[i - 1]),
+        `${TOPUP_PACKS[i].slug} must be cheaper per credit than ${TOPUP_PACKS[i - 1].slug}`
+      );
+    }
+
+    assert.equal(formatTopupUnitPrice(TOPUP_PACKS[0]), "$3.80");
+    assert.equal(formatTopupUnitPrice(TOPUP_PACKS[1]), "$3.26");
+    assert.equal(formatTopupUnitPrice(TOPUP_PACKS[2]), "$2.97");
+    assert.equal(TOPUP_EXPIRY_MONTHS, 12);
+    // The deprecated alias still describes Boost, so unmigrated call sites and
+    // the existing assertions keep behaving exactly as before.
+    assert.equal(TOPUP_PACK.credits, TOPUP_PACKS[0].credits);
+    assert.equal(TOPUP_PACK.priceCents, TOPUP_PACKS[0].priceCents);
+    assert.equal(TOPUP_PACK.expiryMonths, TOPUP_EXPIRY_MONTHS);
+  });
+
+  it("resolves every configured top-up product to the right pack", () => {
+    process.env.BACHS_TOPUP_5_PRODUCT_ID = "prod_topup_5b";
+    process.env.BACHS_TOPUP_15_PRODUCT_ID = "prod_topup_15";
+    process.env.BACHS_TOPUP_40_PRODUCT_ID = "prod_topup_40";
+
+    assert.equal(getBachsTopupProductId("boost"), "prod_topup_5b");
+    assert.equal(getBachsTopupProductId("sprint"), "prod_topup_15");
+    assert.equal(getBachsTopupProductId("scale"), "prod_topup_40");
+
+    assert.deepEqual(resolveBachsProduct("prod_topup_5b"), { kind: "topup", credits: 5 });
+    assert.deepEqual(resolveBachsProduct("prod_topup_15"), { kind: "topup", credits: 15 });
+    assert.deepEqual(resolveBachsProduct("prod_topup_40"), { kind: "topup", credits: 40 });
+    assert.equal(resolveBachsProduct("prod_topup_15")?.kind, "topup");
+  });
+
+  it("resolves which pack a payment belongs to, from strongest signal to weakest", () => {
+    process.env.BACHS_TOPUP_15_PRODUCT_ID = "prod_topup_15c";
+
+    // 1. The Bachs product id wins — it is written by the server at checkout.
+    assert.equal(resolveTopupPackFrom({ productId: "prod_topup_15c" }).slug, "sprint");
+    // 2. Then the checkout metadata slug the server wrote.
+    assert.equal(resolveTopupPackFrom({ packSlug: "scale" }).slug, "scale");
+    // 3. Then the granted credit count — mobile money has no product at all.
+    assert.equal(resolveTopupPackFrom({ credits: 40 }).slug, "scale");
+    // 4. Anything unrecognised falls back to Boost rather than granting nothing
+    //    for a payment that genuinely succeeded.
+    assert.equal(resolveTopupPackFrom({}).slug, "boost");
+    assert.equal(
+      resolveTopupPackFrom({ productId: "prod_unknown", packSlug: "nope", credits: 999 }).slug,
+      "boost"
+    );
+    // A product id outranks a conflicting metadata claim.
+    assert.equal(resolveTopupPackFrom({ productId: "prod_topup_15c", packSlug: "boost" }).slug, "sprint");
+    // A non-numeric credit count (a malformed payload) must not crash resolution.
+    assert.equal(resolveTopupPackFrom({ credits: Number.NaN }).slug, "boost");
+  });
+
+  it("rejects unknown pack slugs instead of silently substituting a price", () => {
+    assert.equal(isTopupPackSlug("boost"), true);
+    assert.equal(isTopupPackSlug("sprint"), true);
+    assert.equal(isTopupPackSlug("scale"), true);
+    assert.equal(isTopupPackSlug("enterprise"), false);
+    assert.equal(isTopupPackSlug(undefined), false);
+    // getTopupPack is the lenient accessor used by display paths.
+    assert.equal(getTopupPack("enterprise").slug, "boost");
+    assert.equal(getTopupPack(null).slug, "boost");
+    assert.deepEqual([...topupPriceCentsSet()].sort((a, b) => a - b), [1900, 4900, 11900]);
   });
 
   it("calculates run micro-dollar costs and checks admin RBAC", () => {

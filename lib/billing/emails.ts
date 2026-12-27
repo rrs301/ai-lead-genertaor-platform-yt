@@ -1,7 +1,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { billingNotifications, db, users } from "@/db";
-import { DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
+import { DEEP_SEARCH_ENABLED, topupPackRangeLabel } from "@/lib/plans-config";
 
 export type BillingEmailEvent =
   | { type: "welcome"; name?: string | null }
@@ -193,7 +193,7 @@ export function renderBillingEmail(event: BillingEmailEvent): {
         eyebrow: "FLOWMUSE · CREDIT ALERT",
         subject: "Your FlowMuse search credits are running low",
         title: `${event.creditsRemaining} search credit${event.creditsRemaining === 1 ? "" : "s"} remaining`,
-        body: `You have ${event.creditsRemaining} of ${event.monthlyLimit} monthly search credits left. You can upgrade your plan or purchase a 5-credit top-up for $19 (no recurring charges) to avoid interrupting scheduled searches.`,
+        body: `You have ${event.creditsRemaining} of ${event.monthlyLimit} monthly search credits left. You can upgrade your plan or purchase a one-time credit pack (${topupPackRangeLabel()}, no recurring charges) to avoid interrupting scheduled searches.`,
         ctaLabel: "View credits & top-ups",
         ctaPath: "/billing",
         footnote: "Essential usage alert from FlowMuse.",
@@ -203,7 +203,7 @@ export function renderBillingEmail(event: BillingEmailEvent): {
         eyebrow: "FLOWMUSE · CREDITS EXHAUSTED",
         subject: "You've used all your FlowMuse search credits",
         title: "Search credits exhausted",
-        body: `You've used all of your available search credits for this cycle. Your monthly credits reset on ${dateFmt.format(event.resetsAt)}, or you can upgrade your plan or buy a one-time 5-credit top-up ($19) now.`,
+        body: `You've used all of your available search credits for this cycle. Your monthly credits reset on ${dateFmt.format(event.resetsAt)}, or you can upgrade your plan or buy a one-time credit pack (${topupPackRangeLabel()}) now.`,
         ctaLabel: "Upgrade or top up",
         ctaPath: "/billing",
         footnote: "Scheduled searches pause automatically when credits reach 0.",

@@ -163,7 +163,7 @@ jobs:
           print(json.dumps(h, indent=2))
           checks = h.get("checks", {})
           hard = ["database", "jobs", "ai", "paymentsProducts"]
-          soft = ["payments", "auth", "email", "monitoring"]
+          soft = ["payments", "auth", "email", "monitoring", "creditPacks"]
           # paymentsProducts became a hard assert once BACHS_WEBHOOK_SECRET and
           # every product ID were set in production (SOLO-RUNBOOK known item).
           for name in hard:
