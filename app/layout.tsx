@@ -1,6 +1,7 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import { AnalyticsProvider } from "@/components/app/analytics-provider";
 import { ThemeProvider } from "@/components/app/theme-provider";
 import { CookieConsent } from "@/components/cookie-consent";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -30,9 +31,13 @@ export default function RootLayout({
       className={`dark ${geist.variable} ${geistMono.variable} ${instrumentSerif.variable}`}
     >
       <body className="min-h-screen bg-background text-foreground antialiased">
-        <ThemeProvider>{children}</ThemeProvider>
-        <CookieConsent />
-        <JsonLd data={[organizationSchema(), websiteSchema(), softwareApplicationSchema()]} />
+        {/* Analytics once for the whole app; wraps the tree so the signed-in
+            user can be identified (only after analytics consent). */}
+        <AnalyticsProvider>
+          <ThemeProvider>{children}</ThemeProvider>
+          <CookieConsent />
+          <JsonLd data={[organizationSchema(), websiteSchema(), softwareApplicationSchema()]} />
+        </AnalyticsProvider>
       </body>
     </html>
   );

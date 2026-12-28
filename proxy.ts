@@ -1,4 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { trackAgents } from "@databuddy/sdk/agents";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { checkProxyRateLimit } from "@/lib/proxy-rate-limit";
 
@@ -40,7 +41,13 @@ async function refreshPageSession(request: NextRequest) {
   }
 }
 
-export default function proxy(request: NextRequest) {
+export default function proxy(request: NextRequest, event: NextFetchEvent) {
+  // Report known AI crawlers and agents that read this site to Databuddy.
+  // `trackAgents` filters by user agent itself, never throws, and finishes in
+  // the background, so responses are not held up. It runs before the guards
+  // below so an agent's read counts even when a response is a redirect or 429.
+  event.waitUntil(trackAgents(request));
+
   const { pathname } = request.nextUrl;
   // Coarse per-IP flood guard, applied before any route boots. It covers the
   // whole API surface plus mutating page requests, because server actions are
@@ -83,6 +90,8 @@ export default function proxy(request: NextRequest) {
 
 export const config = {
   // Skip build assets and files. Page requests need the session refresh, so
-  // this matcher covers them too.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  // this matcher covers them too. Markdown and plain-text paths stay in: they
+  // are exactly what AI agents fetch (`/llms.txt`, `.md` guides), which the
+  // Databuddy `trackAgents` call above reports.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico)(?:[^.]*$|.*\\.(?:md|mdx|txt)$))"],
 };

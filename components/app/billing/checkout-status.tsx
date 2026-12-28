@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { track } from "@databuddy/sdk";
 import { AlertTriangle, CheckCircle2, Clock3, Info, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -164,6 +165,29 @@ export function CheckoutStatus({
     const timer = setInterval(() => void load(), 20_000);
     return () => clearInterval(timer);
   }, [isOpen, load]);
+
+  // The provider confirmed the payment. Fire exactly once per checkout: the
+  // poll re-renders with a fresh state object, and a page refresh brings the
+  // same reference back from the URL.
+  const trackedCheckout = useRef<string | null>(null);
+  useEffect(() => {
+    if (status !== "succeeded") return;
+    const id = checkout?.checkoutId;
+    if (!id || trackedCheckout.current === id) return;
+    trackedCheckout.current = id;
+    try {
+      if (window.sessionStorage.getItem(`flowmuse_checkout:${id}`)) return;
+      window.sessionStorage.setItem(`flowmuse_checkout:${id}`, "1");
+    } catch {
+      // Storage blocked: the ref above still prevents duplicates per mount.
+    }
+    track("checkout_completed", {
+      plan: checkout?.plan ?? null,
+      cadence: checkout?.cadence ?? null,
+      amount_cents: checkout?.amountCents ?? null,
+      currency: checkout?.currency ?? null,
+    });
+  }, [status, checkout]);
 
   const showInterrupted =
     !status && (banner === "cancelled" || banner === "success" || Boolean(problem));

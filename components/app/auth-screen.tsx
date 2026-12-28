@@ -17,6 +17,7 @@ import {
   authButtonClass,
   authInputClass,
 } from "@/components/app/auth-shell";
+import { track } from "@databuddy/sdk";
 import { VerificationCode } from "@/components/app/verification-code";
 import { authClient } from "@/lib/auth-client";
 import { safeContinuePath } from "@/lib/safe-continue";
@@ -24,6 +25,28 @@ import { cn } from "@/lib/utils";
 
 const googleErrorMessage = "Google sign-in did not finish. Please try again.";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// A Google sign-up only becomes a real account after the OAuth callback, so
+// remember the intent here and report it once the session comes back. Storage
+// can be blocked; the analytics event is then simply skipped, never the login.
+const SIGNUP_PENDING_KEY = "flowmuse_signup_pending";
+
+function beginPendingSignup() {
+  try {
+    window.sessionStorage.setItem(SIGNUP_PENDING_KEY, "1");
+  } catch {
+    // Storage disabled: no signup event for Google, sign-in still works.
+  }
+}
+
+function consumePendingSignup() {
+  try {
+    const pending = window.sessionStorage.getItem(SIGNUP_PENDING_KEY);
+    if (pending) window.sessionStorage.removeItem(SIGNUP_PENDING_KEY);
+    return Boolean(pending);
+  } catch {
+    return false;
+  }
+}
 
 type FieldErrors = { name?: string; email?: string; password?: string };
 
@@ -85,6 +108,8 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
         }
         if (cancelled) return;
         if (result?.data?.user) {
+          // The OAuth callback is the moment a Google sign-up completes.
+          if (consumePendingSignup()) track("signup_completed", { method: "google" });
           router.replace(safeContinueTo);
           router.refresh();
           return;
@@ -143,6 +168,9 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
         return;
       }
 
+      // The account exists from this point, verified or not.
+      if (isSignUp && result.data?.user) track("signup_completed", { method: "email" });
+
       if (result.data?.user && !result.data.user.emailVerified) {
         if (!isSignUp) await authClient.signOut().catch(() => {});
         setVerificationEmail(email);
@@ -198,6 +226,14 @@ export function AuthScreen({ mode, continueTo = "/dashboard" }: { mode: "sign-in
       if (result?.error) {
         setError(result.error.message || "Google sign-in failed.");
         setGooglePending(false);
+      } else if (isSignUp) {
+        // The browser is about to leave for Google; report the signup when
+        // the callback brings the new session back.
+        beginPendingSignup();
+      } else {
+        // Signing in instead: drop any signup intent left by an abandoned
+        // attempt so this session is not later reported as a signup.
+        consumePendingSignup();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-in failed.");

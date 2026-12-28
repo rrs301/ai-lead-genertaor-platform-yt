@@ -12,6 +12,7 @@ import { PlatformIcon, ScoreBadge } from "@/components/app/brand";
 import { ComputerScreen, useCountdown, usePreviewUrl } from "@/components/app/computer-screen";
 import type { Usage } from "@/lib/plans";
 import type { RunStatus } from "@/lib/leads";
+import { trackFirstRunCompleted } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 2_000;
@@ -163,6 +164,8 @@ export function LeadRunProvider({
         setLastCompletedRun({ id: next.id, at: Date.now() });
         setCard((c) => (c === "hidden" ? c : "open"));
         hideTimer.current = setTimeout(() => setCard("hidden"), DONE_VISIBLE_MS);
+        // Activation: the visitor's first run that finished successfully.
+        trackFirstRunCompleted();
       } else {
         setCard("open"); // keep failures visible until dismissed
       }

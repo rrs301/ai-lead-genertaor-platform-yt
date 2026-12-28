@@ -16,11 +16,13 @@ const isProd = process.env.NODE_ENV === "production";
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.sentry.io https://browser.sentry-cdn.com",
+  // Databuddy loads its pinned tracker from its own CDN.
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.sentry.io https://browser.sentry-cdn.com https://cdn.databuddy.cc",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.sentry.io https://*.ingest.sentry.io",
+  // Databuddy batches events to its ingestion endpoint.
+  "connect-src 'self' https://*.sentry.io https://*.ingest.sentry.io https://basket.databuddy.cc",
   // The deep-search preview embeds a cloud-computer session in an iframe whose
   // origin is chosen by the provider, not by us.
   "frame-src 'self' https:",

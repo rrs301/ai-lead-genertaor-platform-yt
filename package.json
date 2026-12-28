@@ -30,6 +30,7 @@
     "@bachs/sdk": "^2.0.0",
     "@base-ui/react": "^1.7.0",
     "@composio/core": "^0.33.0",
+    "@databuddy/sdk": "^3.12.38",
     "@neon/auth": "^0.8.2",
     "@sentry/nextjs": "^11.23.0",
     "@shadcn/react": "^0.3.1",
