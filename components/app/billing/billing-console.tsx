@@ -992,7 +992,7 @@ export function BillingConsole({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" data-replay-block="true">
               <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
                 <thead>
                   <tr className="border-b border-border/70 text-[11px] text-muted-foreground">
@@ -1067,7 +1067,7 @@ export function BillingConsole({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" data-replay-block="true">
             <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
               <thead>
                 <tr className="border-b border-border/70 text-[11px] text-muted-foreground">

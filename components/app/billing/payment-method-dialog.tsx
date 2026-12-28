@@ -206,7 +206,10 @@ function PaymentMethodForm({
   const mobileMoneyOptions = PAYMENT_METHOD_OPTIONS.filter((o) => o.category === "mobile_money");
 
   return (
-    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl md:max-w-2xl lg:max-w-4xl">
+    <DialogContent
+      data-replay-block="true"
+      className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl md:max-w-2xl lg:max-w-4xl"
+    >
       <div className="px-6 pt-6 pb-4 sm:px-7 sm:pt-7">
         <DialogTitle className="text-lg leading-snug sm:text-xl">
           Choose a payment method

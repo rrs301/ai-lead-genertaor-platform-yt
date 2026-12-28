@@ -25,6 +25,13 @@ type WorkspaceContext = {
  * cookie store, so a sign-in, a sign-out and a consent change each re-identify
  * without a page reload.
  *
+ * Session replay rides the same store: `replay` flips with the analytics
+ * consent choice (the flag that already starts Sentry replay), and the SDK
+ * re-runs its init when `replay` changes, so Accept starts the recorder and
+ * Reject stops it without a reload. Recording keeps the SDK's defaults —
+ * page text masked, typed input always masked — and `maskPaths` hides the
+ * invite token that sits in the /invite/[token] path of recorded URLs.
+ *
  * Accounts: the active workspace id sits behind an httpOnly cookie, so it is
  * fetched (consent-gated, with the user) from /api/workspace/context. Until
  * it resolves, `groups` stays `undefined` — not `null` — so the tracker does
@@ -88,6 +95,8 @@ export function AnalyticsProvider({ children }: { children: ReactNode }) {
       clientId={process.env.NEXT_PUBLIC_DATABUDDY_CLIENT_ID}
       autocapture={{ webVitals: true, errors: true, outgoingLinks: true }}
       skipPaths={["/admin/**"]}
+      maskPaths={["/invite/*"]}
+      replay={stored?.analytics === true}
       user={
         identified && user
           ? {

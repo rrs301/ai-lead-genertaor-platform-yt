@@ -37,7 +37,7 @@ export function ProfileForm({ name }: { name: string | null }) {
   const [state, action, pending] = useActionState(updateProfileAction, null);
 
   return (
-    <form action={action} className="space-y-3">
+    <form action={action} data-replay-block="true" className="space-y-3">
       <div className="max-w-sm">
         <div className={fieldClass}>
           <Label htmlFor="account-name">Display name</Label>
