@@ -23,6 +23,7 @@ import {
   type UserEntitlements,
 } from "@/lib/entitlements";
 import { getCreditCost, PLAN_CATALOG, TOPUP_EXPIRY_MONTHS, topupPackRangeLabel, TRIAL_CONFIG, type Plan } from "@/lib/plans-config";
+import { syncWorkspaceAccountForUser } from "@/lib/databuddy-accounts";
 
 export type CreditSummary = {
   monthlyLimit: number;
@@ -851,7 +852,7 @@ export async function grantTopupCreditsInTx(
  * Prevents repeat claims via persistent normalized email hash check.
  */
 export async function startFreeGrowthTrial(userId: number, now = new Date()) {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await lockUserBilling(tx, userId);
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!user) throw new EntitlementError("Account not found.", "LIMIT_REACHED", 404);
@@ -953,6 +954,11 @@ export async function startFreeGrowthTrial(userId: number, now = new Date()) {
 
     return { trial, expiresAt };
   });
+  // The trial moved this account to growth/trialing — publish the new
+  // account traits. Best effort; the throttled catch-all sync on the next
+  // visit covers a miss.
+  void syncWorkspaceAccountForUser(userId);
+  return result;
 }
 
 export async function isTrialEligible(userId: number): Promise<{ eligible: boolean; reason?: string }> {

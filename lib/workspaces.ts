@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { and, count, eq, gt, ne } from "drizzle-orm";
 import { db, users, workspaces, workspaceMembers, workspaceInvitations } from "@/db";
 import { resolveUserEntitlements } from "@/lib/entitlements";
+import { syncWorkspaceAccount } from "@/lib/databuddy-accounts";
 import { PLAN_CATALOG } from "@/lib/plans-config";
 
 export type WorkspaceRole = "owner" | "admin" | "member";
@@ -31,6 +32,9 @@ export async function ensureWorkspace(userId: number, name?: string | null) {
   [membership] = await db.select({ workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
     .from(workspaceMembers).where(eq(workspaceMembers.userId, userId)).limit(1);
   if (!membership) throw new Error("Could not initialize workspace membership.");
+  // Account creation: publish the new account to Databuddy's Accounts page.
+  // Best effort, production only, and never rejects (see the module).
+  void syncWorkspaceAccount(owned.id);
   return membership;
 }
 

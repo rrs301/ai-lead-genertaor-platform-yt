@@ -1,6 +1,6 @@
 import type { WebhookEvent } from "@bachs/sdk";
 import { eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   adminAuditLogs,
@@ -17,6 +17,7 @@ import {
 } from "@/lib/billing/subscriptions";
 import { getDbUser } from "@/lib/businesses";
 import { adminAdjustCredits, lockUserBilling, syncCreditBalanceInTx } from "@/lib/credits";
+import { syncWorkspaceAccountForUser, syncWorkspaceAccountForWebhookEvent } from "@/lib/databuddy-accounts";
 import { isAdminUser, pauseSchedulesAboveLimit } from "@/lib/entitlements";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { PLAN_CATALOG, type Plan, type SubscriptionState } from "@/lib/plans-config";
@@ -162,6 +163,7 @@ export async function POST(request: Request) {
           afterState: { plan: data.plan, subscriptionState: data.subscriptionState },
         });
       });
+      after(() => syncWorkspaceAccountForUser(data.targetUserId));
       return NextResponse.json({ ok: true, message: "Entitlement updated and audited." });
     }
 
@@ -210,6 +212,7 @@ export async function POST(request: Request) {
           afterState: { suspended: data.suspend, subscriptionState: nextState },
         });
       });
+      after(() => syncWorkspaceAccountForUser(data.targetUserId));
       return NextResponse.json({
         ok: true,
         message: data.suspend ? "Account suspended." : "Account suspension lifted.",
@@ -228,6 +231,7 @@ export async function POST(request: Request) {
         reason: data.reason,
         afterState: res,
       });
+      after(() => syncWorkspaceAccountForUser(data.targetUserId));
       return NextResponse.json({ ok: res.ok, message: res.message }, { status: res.ok ? 200 : 503 });
     }
 
@@ -255,6 +259,7 @@ export async function POST(request: Request) {
         reason: data.reason,
         afterState: { eventId: ev.id, result },
       });
+      after(() => syncWorkspaceAccountForWebhookEvent(data.eventId));
       return NextResponse.json({ ok: true, message: `Webhook replayed (${result.status}).` });
     }
 
@@ -267,6 +272,7 @@ export async function POST(request: Request) {
         reason: data.reason,
         afterState: res,
       });
+      after(() => syncWorkspaceAccountForUser(data.targetUserId));
       return NextResponse.json({ ok: true, message: res.outcome });
     }
 

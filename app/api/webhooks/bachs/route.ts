@@ -1,6 +1,7 @@
 import { BachsWebhookError, webhooks, type WebhookEvent } from "@bachs/sdk";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { processBachsWebhookEvent } from "@/lib/billing/subscriptions";
+import { syncWorkspaceAccountForWebhookEvent } from "@/lib/databuddy-accounts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,10 @@ export async function POST(request: Request) {
 
   try {
     const result = await processBachsWebhookEvent(event);
+    // A processed event may have changed the plan or subscription state.
+    // Run after the response so the ack never waits on analytics; failures
+    // are logged inside the sync and never fail the webhook.
+    if (result.status === "processed") after(() => syncWorkspaceAccountForWebhookEvent(event.id));
     return NextResponse.json({ received: true, status: result.status });
   } catch (error) {
     console.error("[billing] Could not apply Bachs webhook event", event.id, error);
