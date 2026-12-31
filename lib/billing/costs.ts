@@ -17,6 +17,9 @@ export const EXECUTION_BUDGETS = {
     maxOutputTokens: 45_000,
     maxTavilyCredits: 16,
     maxHunterCredits: 15,
+    // You.com Web Search API calls ($5/1k) and router web_extract URLs ($0.90/1k).
+    maxYouSearchCredits: 20,
+    maxYouExtractCredits: 10,
     maxRetries: 3,
     maxBrowserSteps: 0,
     maxDurationMs: 245_000,
@@ -27,6 +30,8 @@ export const EXECUTION_BUDGETS = {
     maxOutputTokens: 90_000,
     maxTavilyCredits: 18,
     maxHunterCredits: 25,
+    maxYouSearchCredits: 24,
+    maxYouExtractCredits: 15,
     maxRetries: 4,
     maxBrowserSteps: 40,
     maxDurationMs: 290_000,
@@ -42,12 +47,48 @@ function envMicros(name: string, defaultMicros: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : defaultMicros;
 }
 
+type ModelPricing = { inputMicrosPer1K: number; outputMicrosPer1K: number };
+
+/**
+ * Optional per-model token pricing from AI_MODEL_PRICING (JSON map of
+ * model -> {inputMicrosPer1K, outputMicrosPer1K}). No prices are guessed: a model
+ * without an entry is costed at the existing global env-configured rates, so unset
+ * config = exactly the previous behavior. Rates come from the provider's published
+ * price sheet (You.com: https://you.com/pricing) or provider-reported cost.
+ */
+function modelPricingTable(): Record<string, ModelPricing> {
+  const raw = process.env.AI_MODEL_PRICING;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, ModelPricing> = {};
+    for (const [model, value] of Object.entries(parsed)) {
+      const p = value as { inputMicrosPer1K?: unknown; outputMicrosPer1K?: unknown };
+      const input = Number(p?.inputMicrosPer1K);
+      const output = Number(p?.outputMicrosPer1K);
+      if (model && Number.isFinite(input) && input >= 0 && Number.isFinite(output) && output >= 0) {
+        out[model] = { inputMicrosPer1K: Math.round(input), outputMicrosPer1K: Math.round(output) };
+      }
+    }
+    return out;
+  } catch (err) {
+    console.warn("[cost] AI_MODEL_PRICING is not valid JSON — using global rates:", (err as Error).message);
+    return {};
+  }
+}
+
 export function estimateRunCostMicros(cost: {
   inputTokens: number;
   outputTokens: number;
   tavilyCredits: number;
   hunterCredits: number;
   browserDurationMs: number;
+  /** You.com Web Search API calls (router built-in searches + search provider). */
+  youSearchCredits?: number;
+  /** URLs fetched by the router's built-in web_extract. */
+  youExtractCredits?: number;
+  /** Per-model token attribution; priced models use AI_MODEL_PRICING, the rest global rates. */
+  usageByModel?: Record<string, { input: number; output: number }>;
 }): number {
   // Default: ~$1.00 / 1M input tokens (1 micro/token), ~$3.00 / 1M output tokens (3 micros/token),
   // ~$0.008 / Tavily credit (8000 micros), ~$0.03 / Hunter credit (30000 micros), ~$0.0005/s computer (~500 micros/s)
@@ -56,11 +97,30 @@ export function estimateRunCostMicros(cost: {
   const tavilyUnit = envMicros("COST_TAVILY_CREDIT_MICROS", 8_000);
   const hunterUnit = envMicros("COST_HUNTER_CREDIT_MICROS", 30_000);
   const browserSecUnit = envMicros("COST_BROWSER_SEC_MICROS", 500);
+  // Published You.com rates: Web Search $5/1k calls, Extract $0.90/1k URLs (you.com/pricing).
+  const youSearchUnit = envMicros("COST_YOU_SEARCH_CREDIT_MICROS", 5_000);
+  const youExtractUnit = envMicros("COST_YOU_EXTRACT_CREDIT_MICROS", 900);
 
-  const tokenMicros =
-    Math.round((cost.inputTokens / 1_000) * inPer1M) +
-    Math.round((cost.outputTokens / 1_000) * outPer1M);
-  const apiMicros = cost.tavilyCredits * tavilyUnit + cost.hunterCredits * hunterUnit;
+  // Token cost: per-model rates where configured, everything else at the global rates.
+  const pricing = modelPricingTable();
+  let tokenMicros = 0;
+  let unpricedIn = cost.inputTokens;
+  let unpricedOut = cost.outputTokens;
+  for (const [model, usage] of Object.entries(cost.usageByModel ?? {})) {
+    const rates = pricing[model];
+    if (!rates) continue;
+    tokenMicros +=
+      Math.round((usage.input / 1_000) * rates.inputMicrosPer1K) + Math.round((usage.output / 1_000) * rates.outputMicrosPer1K);
+    unpricedIn = Math.max(0, unpricedIn - usage.input);
+    unpricedOut = Math.max(0, unpricedOut - usage.output);
+  }
+  tokenMicros += Math.round((unpricedIn / 1_000) * inPer1M) + Math.round((unpricedOut / 1_000) * outPer1M);
+
+  const apiMicros =
+    cost.tavilyCredits * tavilyUnit +
+    cost.hunterCredits * hunterUnit +
+    (cost.youSearchCredits ?? 0) * youSearchUnit +
+    (cost.youExtractCredits ?? 0) * youExtractUnit;
   const browserMicros = Math.round((cost.browserDurationMs / 1_000) * browserSecUnit);
   return Math.max(0, tokenMicros + apiMicros + browserMicros);
 }

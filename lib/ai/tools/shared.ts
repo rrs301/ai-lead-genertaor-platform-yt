@@ -11,6 +11,8 @@ export type SourceResult = {
   author?: string;
   authorUrl?: string;
   postedAt?: string;
+  /** Router citation number when the result came from a You.com built-in web tool. */
+  citation?: number;
 };
 
 /** Per-run cost accumulator: token usage, paid API credits, and browser telemetry consumed. */
@@ -19,15 +21,23 @@ export type RunCost = {
   kimiTokensIn: number;
   kimiTokensOut: number;
   tavilyCredits: number;
+  /** You.com Web Search API calls (router built-in searches + the search provider). */
+  youSearchCredits: number;
+  /** URLs fetched by the router's built-in web_extract tool. */
+  youExtractCredits: number;
   hunterCredits: number;
   browserSteps: number;
   browserDurationMs: number;
   retryCount: number;
   modelsUsed: string[];
+  /** Per-model call/token attribution — feeds per-model cost calculation and run logs. */
+  usageByModel: Record<string, { calls: number; input: number; output: number }>;
   maxAiCalls?: number;
   maxInputTokens?: number;
   maxOutputTokens?: number;
   maxHunterCredits?: number;
+  maxYouSearchCredits?: number;
+  maxYouExtractCredits?: number;
 };
 
 export function createRunCost(limits?: {
@@ -35,21 +45,28 @@ export function createRunCost(limits?: {
   maxInputTokens?: number;
   maxOutputTokens?: number;
   maxHunterCredits?: number;
+  maxYouSearchCredits?: number;
+  maxYouExtractCredits?: number;
 }): RunCost {
   return {
     kimiCalls: 0,
     kimiTokensIn: 0,
     kimiTokensOut: 0,
     tavilyCredits: 0,
+    youSearchCredits: 0,
+    youExtractCredits: 0,
     hunterCredits: 0,
     browserSteps: 0,
     browserDurationMs: 0,
     retryCount: 0,
     modelsUsed: [],
+    usageByModel: {},
     maxAiCalls: limits?.maxAiCalls,
     maxInputTokens: limits?.maxInputTokens,
     maxOutputTokens: limits?.maxOutputTokens,
     maxHunterCredits: limits?.maxHunterCredits,
+    maxYouSearchCredits: limits?.maxYouSearchCredits,
+    maxYouExtractCredits: limits?.maxYouExtractCredits,
   };
 }
 
@@ -64,6 +81,12 @@ export function recordAiUsage(
   cost.kimiTokensOut += usage?.completion_tokens ?? 0;
   if (model && !cost.modelsUsed.includes(model)) {
     cost.modelsUsed.push(model);
+  }
+  if (model) {
+    const entry = (cost.usageByModel[model] ??= { calls: 0, input: 0, output: 0 });
+    entry.calls += 1;
+    entry.input += usage?.prompt_tokens ?? 0;
+    entry.output += usage?.completion_tokens ?? 0;
   }
 }
 

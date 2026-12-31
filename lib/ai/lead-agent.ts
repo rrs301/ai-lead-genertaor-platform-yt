@@ -2,8 +2,8 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type {
-  ChatCompletionCreateParamsNonStreaming,
   ChatCompletionMessageParam,
+  ChatCompletionTool,
 } from "openai/resources/chat/completions";
 import {
   businesses,
@@ -17,7 +17,8 @@ import {
   type LeadQuery,
   type LeadRun,
 } from "@/db";
-import { isK3, kimiChat, kimiConfig } from "@/lib/ai/kimi";
+import { kimiConfig } from "@/lib/ai/kimi";
+import { aiChat, resolveAiRoute, type AiChatParams } from "@/lib/ai/model-routing";
 import { kimiJson } from "@/lib/ai/json";
 import {
   SEARCH_TOOLS,
@@ -30,7 +31,8 @@ import {
   type SourceResult,
   type ToolArgs,
 } from "@/lib/ai/tools";
-import { clip, hostOf, isAiBudgetExceeded, isLoginWalled, limiter, createRunCost, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
+import { clip, hostOf, isAiBudgetExceeded, isLoginWalled, limiter, createRunCost, type RunCost } from "@/lib/ai/tools/shared";
+import { normalizeYouWebResults, youWebExtractTool, youWebResultsOf, youWebSearchTool } from "@/lib/ai/youcom/web-tools";
 import { enqueueRunReplay, isReplayableFailure } from "@/lib/dead-letter";
 import {
   HOT_SCORE,
@@ -281,6 +283,8 @@ export async function runLeadAgent(runId: string): Promise<LeadAgentResult> {
     maxInputTokens: budgetLimits.maxInputTokens,
     maxOutputTokens: budgetLimits.maxOutputTokens,
     maxHunterCredits: budgetLimits.maxHunterCredits,
+    maxYouSearchCredits: budgetLimits.maxYouSearchCredits,
+    maxYouExtractCredits: budgetLimits.maxYouExtractCredits,
   });
   const { state, phase, report, flush } = createReporter(runId);
   const hardStop = AbortSignal.timeout(deep ? DEEP_WEB_BUDGET.hard : BUDGET.hard);
@@ -588,7 +592,7 @@ Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernew
       planSchema,
       plannerPrompt,
       brief,
-      { signal, maxTokens: 4_000, cost }
+      { signal, maxTokens: 4_000, cost, task: "search-intelligence" }
     );
     if (result) plan = result.queries
       .map((q) => {
@@ -691,7 +695,28 @@ Reply with ONLY JSON: {"queries":[{"query":string,"platform":"reddit"|"hackernew
   }
 
   async function searchLoop() {
-    const { model, reasoningEffort } = kimiConfig();
+    // The router's built-in web tools are opt-in and only declared when the search
+    // task actually routes to You.com (prepareParams strips them on other providers).
+    const route = resolveAiRoute("search-intelligence");
+    const youWebTools = route.provider === "youcom" && process.env.YOUCOM_WEB_TOOLS === "true";
+    const searchCreditsLeft = () => !cost || cost.youSearchCredits < (cost.maxYouSearchCredits ?? Number.POSITIVE_INFINITY);
+    const routerWebTools = (): ChatCompletionTool[] => {
+      if (!youWebTools || !searchCreditsLeft()) return [];
+      // The documented router tool shapes are narrower than the SDK's union type;
+      // they are only sent to the You.com route (stripped for Requesty).
+      const toolsOut: ChatCompletionTool[] = [
+        youWebSearchTool({
+          max_search_rounds: 3,
+          count: 10,
+          ...(evergreen ? {} : { freshness: "month" }),
+        }) as unknown as ChatCompletionTool,
+      ];
+      const extractRoom = (cost?.maxYouExtractCredits ?? 0) - (cost?.youExtractCredits ?? 0);
+      if (!cost || extractRoom > 0) {
+        toolsOut.push(youWebExtractTool({ formats: ["markdown"] }) as unknown as ChatCompletionTool);
+      }
+      return toolsOut;
+    };
     const messages: ChatCompletionMessageParam[] = [
       {
         role: "system",
@@ -706,6 +731,7 @@ Rules:
 - If a query returns nothing useful, try a shorter or rephrased version within a selected source.
 - For Hacker News: ALWAYS use hn_search and hn_thread (never web_search with site:news.ycombinator.com). When hn_search returns a promising story with comments, use hn_thread with its item ID to read the full comment thread — commenters often reveal buying intent, pain points and tool needs.
 - Use fetch_page only for a few promising selected-source results whose snippet is too short to judge. Do not fetch login-walled pages that cannot be read publicly.
+${youWebTools ? "- A router built-in web_search/web_extract is also available: prefer the built-in web_search for broad open-web queries (it returns ranked, cited results), use web_extract to read at most a couple of promising pages, never repeat a query you already ran, and keep the total number of built-in searches low." : ""}
 - Before each set of tool calls, write ONE short present-tense sentence (max 15 words) saying what you are doing, e.g. "Searching web forums and Bluesky for founders comparing CRM alternatives".
 - Front-load: in your FIRST two turns fire every planned query you can, several tool calls per turn — they run in parallel. Do not spend a turn on a single search.
 - Call finish_search as soon as you have balanced coverage across your selected sources (~${candidateTarget} candidates total, or earlier once multiple sources have solid hits). Candidates are cheap to qualify but useless if you stop gathering at one source, so keep turns few and wide.
@@ -717,17 +743,43 @@ Search ONLY the selected sources listed in the business brief. If a selected sou
       },
     ];
 
-    for (let turn = 0; turn < MAX_SEARCH_TURNS && before("search") && pool.size < candidateTarget && !isAiBudgetExceeded(cost); turn++) {
-      const params: ChatCompletionCreateParamsNonStreaming = {
-        model,
+    for (
+      let turn = 0;
+      turn < MAX_SEARCH_TURNS && before("search") && pool.size < candidateTarget && !isAiBudgetExceeded(cost) && searchCreditsLeft();
+      turn++
+    ) {
+      const params: AiChatParams = {
         messages,
-        tools: searchTools,
+        tools: [...searchTools, ...routerWebTools()],
         tool_choice: "auto",
         max_tokens: 4_000,
       };
-      if (isK3(model)) params.reasoning_effort = reasoningEffort;
-      const res = await kimiChat(params, { signal });
-      recordAiUsage(cost, model, res.usage);
+      const res = await aiChat("search-intelligence", params, { signal, cost });
+
+      // Results the router ran server-side (built-in web tools): billed searches are
+      // counted at full price, the shared run budget is clamped, and every source with
+      // its citation flows into the candidate pool like any other search result.
+      const web = youWebResultsOf(res);
+      if (web) {
+        const searches = (web.searches ?? []).length;
+        const extractUrls = (web.extracts ?? []).reduce((n, e) => n + (e.urls?.length ?? e.pages?.length ?? 0), 0);
+        if (searches || extractUrls) {
+          if (cost) {
+            cost.youSearchCredits += searches;
+            cost.youExtractCredits += extractUrls;
+          }
+          tools.webSearches = Math.min(tools.maxWebSearches, tools.webSearches + searches);
+          const { sources: webSources, evidence } = normalizeYouWebResults(web);
+          addResults(webSources.filter(isRelevantQuickResult));
+          if (evidence.length) {
+            console.log(
+              `[lead-agent] youcom web evidence runId=${run.id} ` +
+                evidence.map((e) => `[${e.citation}] ${e.kind} ${e.url}`).join(" | ")
+            );
+          }
+        }
+      }
+
       const message = res.choices[0]?.message;
       if (!message) break;
 
@@ -905,7 +957,7 @@ ${brief}`;
 
     let result: z.infer<typeof qualifyBatchSchema> | null = null;
     try {
-      result = await kimiJson(qualifyBatchSchema, qualifySystem, `Posts:\n${user}`, { signal, maxTokens: 6_000, cost });
+      result = await kimiJson(qualifyBatchSchema, qualifySystem, `Posts:\n${user}`, { signal, maxTokens: 6_000, cost, task: "lead-qualification" });
     } catch (err) {
       if (signal.aborted) return;
       kimiError ??= err;
@@ -1110,7 +1162,7 @@ ${brief}`;
         let result: z.infer<typeof draftBatchSchema> | null = null;
         const draftSignal = AbortSignal.timeout(60_000);
         try {
-          result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 6_000, cost });
+          result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 6_000, cost, task: "outreach" });
         } catch (err) {
           console.warn("[lead-agent] draft batch failed:", (err as Error).message);
         }
@@ -1157,7 +1209,7 @@ ${brief}`;
           const draftSignal = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
           let result: z.infer<typeof draftBatchSchema> | null = null;
           try {
-            result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 2_000, cost });
+            result = await kimiJson(draftBatchSchema, draftSystem, `Leads:\n${user}`, { signal: draftSignal, maxTokens: 2_000, cost, task: "outreach" });
           } catch (err) {
             console.warn("[lead-agent] draft sweep failed:", (err as Error).message);
           }

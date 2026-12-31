@@ -93,6 +93,7 @@ ${brief}`;
     const result = await kimiJson(emailDraftSchema, system, `Lead:\n${context}`, {
       signal: request.signal,
       maxTokens: 1_500,
+      task: "outreach",
     });
     if (!result) return Response.json({ error: "Could not regenerate email draft. Please try again." }, { status: 502 });
     nextDrafts = {
@@ -113,6 +114,7 @@ ${brief}`;
     const result = await kimiJson(bothDraftSchema, system, `Lead:\n${context}`, {
       signal: request.signal,
       maxTokens: 1_500,
+      task: "outreach",
     });
     if (!result) return Response.json({ error: "Could not regenerate drafts. Please try again." }, { status: 502 });
     nextDrafts = {
@@ -136,6 +138,7 @@ ${brief}`;
     const result = await kimiJson(textDraftSchema, system, `Lead:\n${context}`, {
       signal: request.signal,
       maxTokens: 1_500,
+      task: "outreach",
     });
     if (!result) return Response.json({ error: "Could not regenerate draft. Please try again." }, { status: 502 });
     nextDrafts = {

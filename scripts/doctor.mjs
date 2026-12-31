@@ -153,6 +153,7 @@ check("ADMIN_EMAILS", { note: "your email here unlocks /admin/billing" });
 group("Optional enhancements (feature stays off / falls back without these)");
 for (const [key, note] of [
   ["TAVILY_API_KEY", "paid-quality web search; falls back to DuckDuckGo HTML"],
+  ["YDC_API_KEY", "You.com Inference Router + Web Search API (opt-in via AI_ROUTE_* / YOUCOM_* switches)"],
   ["HUNTER_API_KEY", "email finder fallback"],
   ["REDDIT_CLIENT_ID", "Reddit search fallback when public JSON is blocked"],
   ["GITHUB_TOKEN", "higher GitHub search rate limits"],

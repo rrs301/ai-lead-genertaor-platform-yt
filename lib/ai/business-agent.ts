@@ -1,13 +1,12 @@
 import "server-only";
 import type {
-  ChatCompletionCreateParamsNonStreaming,
   ChatCompletionFunctionTool,
   ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { businessProfileSchema, type BusinessProfile } from "@/lib/business-schema";
 import { analyzeSteps, type BusinessInput } from "@/lib/analyze-business";
 import type { CrawledPage } from "@/db/schema";
-import { isK3, kimiChat, kimiConfig } from "@/lib/ai/kimi";
+import { aiChat, resolveAiRoute, type AiChatParams } from "@/lib/ai/model-routing";
 import { fetchPage, isOnSite, type FetchedPage } from "@/lib/ai/crawler";
 
 const MAX_STEPS = 8;
@@ -125,7 +124,7 @@ export async function runBusinessAgent(
   input: BusinessInput,
   { signal, onProgress }: { signal?: AbortSignal; onProgress?: (p: AgentProgress) => void }
 ): Promise<AgentResult> {
-  const { model, reasoningEffort } = kimiConfig();
+  resolveAiRoute("business-understanding"); // fail fast on missing AI config, before crawling
   const siteHost = new URL(input.website).hostname;
   const pages = new Map<string, FetchedPage>();
   const crawled: CrawledPage[] = [];
@@ -198,17 +197,15 @@ export async function runBusinessAgent(
   ];
 
   const complete = async (toolChoice: "auto" | "none") => {
-    const params: ChatCompletionCreateParamsNonStreaming = {
-      model,
+    const params: AiChatParams = {
       messages,
       tools,
       tool_choice: toolChoice,
       max_tokens: 16_000,
     };
-    if (isK3(model)) params.reasoning_effort = reasoningEffort;
-    const res = await kimiChat(params, { signal });
+    const res = await aiChat("business-understanding", params, { signal });
     const message = res.choices[0]?.message;
-    if (!message) throw new Error("Requesty returned an empty response");
+    if (!message) throw new Error("The AI gateway returned an empty response");
     return message;
   };
 

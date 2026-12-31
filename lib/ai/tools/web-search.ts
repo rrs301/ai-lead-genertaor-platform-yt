@@ -13,10 +13,12 @@ import {
   type SourceResult,
   type ToolContext,
 } from "@/lib/ai/tools/shared";
+import { youSearch, youSearchEnabled } from "@/lib/ai/youcom/search";
 
 /**
  * web_search(query, site?) — free provider chain:
- *   Tavily (if TAVILY_API_KEY) → DuckDuckGo HTML → SearXNG (if SEARXNG_URL).
+ *   Tavily (if TAVILY_API_KEY) → You.com Web Search (opt-in: YOUCOM_SEARCH_ENABLED + YDC_API_KEY)
+ *   → DuckDuckGo HTML → SearXNG (if SEARXNG_URL).
  * The next provider is tried only when the previous one fails or returns nothing.
  * Accepts a single domain/path or up to 5 domains so one call can span multiple sites.
  */
@@ -59,12 +61,23 @@ export function webSearch(ctx: ToolContext, query: string, site?: string | strin
     if (process.env.TAVILY_API_KEY) {
       providers.push(["tavily", () => tavily(tavilyQuery, evergreen, ctx.signal, includeDomains, excludeDomains)]);
     }
+    if (youSearchEnabled()) {
+      // Billed provider ($5/1k calls) — skipped entirely once the run's credit budget is spent.
+      const budget = ctx.cost?.maxYouSearchCredits ?? Number.POSITIVE_INFINITY;
+      if ((ctx.cost?.youSearchCredits ?? 0) < budget) {
+        providers.push([
+          "youcom",
+          () => youSearch(tavilyQuery, { evergreen, signal: ctx.signal, includeDomains, excludeDomains }),
+        ]);
+      }
+    }
     providers.push(["duckduckgo", () => duckduckgo(engineQuery, evergreen, ctx.signal)]);
     if (process.env.SEARXNG_URL) providers.push(["searxng", () => searxng(engineQuery, evergreen, ctx.signal)]);
 
     for (const [name, run] of providers) {
       try {
         if (name === "tavily" && ctx.cost) ctx.cost.tavilyCredits += 1;
+        if (name === "youcom" && ctx.cost) ctx.cost.youSearchCredits += 1;
         const results = await run();
         if (results.length) return results;
       } catch (err) {
