@@ -5,7 +5,7 @@ import { isSocialPlatform } from "@/lib/social-platforms";
 export const dynamic = "force-dynamic";
 
 /**
- * POST { platform } → Scout stops using that account. (The browser session itself stays in the
+ * POST { platform } → Flowmuse stops using that account. (The browser session itself stays in the
  * computer's Chrome profile until the user signs out there.)
  */
 export async function POST(request: Request) {

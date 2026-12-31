@@ -78,6 +78,14 @@ export function safeUrl(v: string | null | undefined) {
 
 export function businessBrief(b: Business) {
   const icp = b.idealCustomerProfile;
+  const target = b.targetingPreferences;
+  const signalLabels: Record<string, string> = {
+    recommendation: "explicit requests for recommendations",
+    pain_point: "people describing an active problem or workaround",
+    alternative: "comparisons with current tools or competitors",
+    switching: "people preparing to replace a current solution",
+    growth_signal: "relevant hiring, expansion, or launch triggers",
+  };
   return [
     `Business: ${b.name} (${b.website})`,
     b.tagline && `Tagline: ${b.tagline}`,
@@ -89,6 +97,15 @@ export function businessBrief(b: Business) {
     b.competitors.length && `Competitors: ${b.competitors.join(", ")}`,
     b.keywords.length && `Buying-intent phrases: ${b.keywords.slice(0, 15).join("; ")}`,
     b.pricing && `Pricing: ${b.pricing.model}${b.pricing.plans.length ? ` (${b.pricing.plans.map((p) => `${p.name} ${p.price}`).join(", ")})` : ""}`,
+    "User-selected targeting (follow these preferences over inferred defaults):",
+    `Customer type: ${target.customerType === "both" ? "B2B and B2C" : target.customerType}`,
+    target.buyerRoles.length && `Priority buyer roles: ${target.buyerRoles.join(", ")}`,
+    target.companySizes.length && `Priority company sizes: ${target.companySizes.join(", ")}`,
+    target.industries.length && `Priority industries: ${target.industries.join(", ")}`,
+    target.locations.length && `Priority locations: ${target.locations.join(", ")}`,
+    target.signals.length && `Prioritize these buying signals: ${target.signals.map((s) => signalLabels[s]).join("; ")}`,
+    target.sources.length && `Allowed discovery sources: ${target.sources.join(", ")}. Do not search other sources.` ,
+    target.excludeTerms.length && `Exclude leads whose post explicitly concerns: ${target.excludeTerms.join(", ")}`,
   ]
     .filter(Boolean)
     .join("\n");

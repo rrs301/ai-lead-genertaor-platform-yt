@@ -33,6 +33,7 @@ import { cleanDomain, createToolContext, findEmail } from "@/lib/ai/tools";
 import { clip, hostOf, limiter } from "@/lib/ai/tools/shared";
 import * as computer from "@/lib/computer/client";
 import { ComputerError, computersConfigured, type PageItem, type PageLink } from "@/lib/computer/client";
+import { createLeadAlert } from "@/lib/notifications";
 import {
   connectedPlatforms,
   isComputerBeingViewed,
@@ -41,6 +42,7 @@ import {
   stopUserComputer,
 } from "@/lib/computer/store";
 import { DATE_FILTERED_SEARCH, SOCIAL_CONFIG, platformOfUrl } from "@/lib/social-platforms";
+import { DEEP_SEARCH_COMING_SOON_MESSAGE, DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 
 /**
  * Phase 2 of a deep run — a structured, read-only browsing pipeline on the user's cloud computer:
@@ -208,16 +210,20 @@ export type DeepSearchResult = {
  */
 export async function runDeepSearch(
   runId: string,
-  { business, reporter, deadline, leadCap }: { business: Business; reporter: Reporter; deadline: number; leadCap: number }
+  { business, reporter, deadline, leadCap, cost }: { business: Business; reporter: Reporter; deadline: number; leadCap: number; cost?: import("@/lib/ai/tools/shared").RunCost }
 ): Promise<DeepSearchResult> {
   const { report } = reporter;
   const userId = business.userId;
   const skip = (notice: string): DeepSearchResult => ({ computerUsed: false, saved: 0, notice });
 
   if (userId == null) return skip("Connect a social account for deeper results.");
+  if (!DEEP_SEARCH_ENABLED) return skip(DEEP_SEARCH_COMING_SOON_MESSAGE);
   if (!computersConfigured()) return skip("Deep search is unavailable: the cloud computer service is not configured.");
-  const platforms = await connectedPlatforms(userId);
-  if (!platforms.length) return skip("Connect a social account for deeper results.");
+  const selectedSocials = business.targetingPreferences.sources.filter((source): source is SocialPlatform =>
+    ["x", "linkedin", "instagram", "reddit", "facebook"].includes(source)
+  );
+  const platforms = (await connectedPlatforms(userId)).filter((platform) => selectedSocials.includes(platform));
+  if (!platforms.length) return skip("Connect one of the social sources selected in your targeting settings to include it in deep search.");
   if (Date.now() > deadline - 60_000) return skip("Not enough time was left for the cloud computer this run.");
 
   await report({ step: "Browsing your connected accounts…", thinking: "Starting your cloud computer…", progress: 31 });
@@ -234,7 +240,8 @@ export async function runDeepSearch(
     return { computerUsed: false, saved: 0, notice: `${msg} Showing web results only.` };
   }
 
-  const agent = new DeepAgent(runId, business, userId, computerId, platforms, reporter, deadline, leadCap - reporter.state.leadsFound);
+  const agent = new DeepAgent(runId, business, userId, computerId, platforms, reporter, deadline, leadCap - reporter.state.leadsFound, cost);
+  const browserStarted = Date.now();
   let error: unknown;
   try {
     await agent.run();
@@ -245,6 +252,9 @@ export async function runDeepSearch(
     await report({ thinking: "The cloud computer stopped early — keeping what was found" });
   }
   await agent.finish();
+  if (cost) {
+    cost.browserDurationMs += Math.max(0, Date.now() - browserStarted);
+  }
   await report({ extra: { needsHuman: false, humanReason: null, humanAction: null }, progress: 99, thinking: "Wrapping up…" });
   return { computerUsed: true, saved: agent.saved, notice: agent.notice, error };
 }
@@ -288,7 +298,7 @@ class DeepAgent {
   /** Background Kimi work (page reading, email lookups, drafts) running while the browser moves on. */
   private pending = new Set<Promise<void>>();
   private ai = limiter(3);
-  private tools = createToolContext(undefined, 6);
+  private tools!: ReturnType<typeof createToolContext>;
   private humanBusy: Promise<"resumed" | "timeout" | "stopped"> | null = null;
 
   constructor(
@@ -299,9 +309,11 @@ class DeepAgent {
     private platforms: SocialPlatform[],
     private reporter: Reporter,
     private deadline: number,
-    private leadCap: number
+    private leadCap: number,
+    private cost?: import("@/lib/ai/tools/shared").RunCost
   ) {
     this.brief = businessBrief(business);
+    this.tools = createToolContext(undefined, 6, false, this.cost);
   }
 
   private get report() {
@@ -326,6 +338,13 @@ class DeepAgent {
         await this.report({ thinking: "Stopped by you — saving what was found" });
         break;
       }
+      // Honour a mid-run disconnect: drop platforms the owner disconnected.
+      const stillConnected = await connectedPlatforms(this.userId);
+      this.platforms = this.platforms.filter((p) => stillConnected.includes(p));
+      if (!this.platforms.length) {
+        await this.report({ thinking: "Your connected accounts changed — saving what was found" });
+        break;
+      }
       const task = this.nextTask();
       if (!task) {
         // Nothing to browse right now: wait for Kimi to finish reading pages (it may queue more).
@@ -334,6 +353,7 @@ class DeepAgent {
         continue;
       }
       this.steps++;
+      if (this.cost) this.cost.browserSteps = this.steps;
       await this.report({ extra: { turns: this.steps }, progress: this.progress() });
       try {
         if (task.kind === "search") await this.doSearch(task.search);
@@ -419,7 +439,7 @@ Use each platform's own syntax:
 Order each platform's searches best first. Only posts from the last ${MAX_LEAD_AGE_DAYS} days are kept.
 Reply with ONLY JSON: {"searches":[{"platform":"x"|"linkedin"|"instagram"|"reddit"|"facebook","query":string}]}`,
         this.brief,
-        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.min(30_000, Math.max(5_000, this.timeLeft() - 60_000))) }
+        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.min(30_000, Math.max(5_000, this.timeLeft() - 60_000))), cost: this.cost }
       );
       searches = result?.searches ?? [];
     } catch (err) {
@@ -604,7 +624,7 @@ ${this.brief}`,
         if (this.closed || this.reserved >= this.leadCap) return;
         const result = await this.readWithKimi(
           postPageSchema,
-          `You read ONE social post page — the post AND all of its comments/replies — for a lead-research agent. Read every comment, not just the post.
+          `You read ONE social post page — the post AND all of its comments/replies — for a lead-research agent. Read every comment, not just the post. Apply the user's selected customer type, buyer roles, company sizes, industries, locations, buying signals, and exclusions strictly; do not include an otherwise relevant person who falls outside those preferences when the available evidence shows a mismatch.
 Return up to ${this.leadCap - this.reserved} people on this page who are real potential buyers for the business below:
 - the post AUTHOR (who="author") if their post shows a need, a pain or a request for recommendations;
 - COMMENTERS / repliers (who="commenter") who say they have the same problem, ask which tool to use or what it's called, ask about pricing/features/alternatives, or complain about a competitor or the status quo.
@@ -777,6 +797,7 @@ ${this.brief}`,
       const result = await kimiJson(schema, system, user, {
         signal: AbortSignal.any([this.prospecting.signal, this.pageReadTimeout()]),
         maxTokens: 6_000,
+        cost: this.cost,
       });
       if (process.env.DEBUG_DEEP) console.log("[computer-agent] kimi picks:", JSON.stringify(result).slice(0, 1500));
       return result;
@@ -1011,8 +1032,8 @@ Reply with ONLY JSON: {"blocked":"login"|"captcha"|"verification"|null,"personNa
     const signal = qualifying ? AbortSignal.any([this.prospecting.signal, timeout]) : timeout;
     try {
       return page.image || !page.text.trim()
-        ? await kimiLookJson(schema, system, text, page.image, { signal })
-        : await kimiJson(schema, system, text, { signal, maxTokens: 6_000 });
+        ? await kimiLookJson(schema, system, text, page.image, { signal, cost: this.cost })
+        : await kimiJson(schema, system, text, { signal, maxTokens: 6_000, cost: this.cost });
     } catch (err) {
       if (!qualifying || !this.prospecting.signal.aborted) console.warn("[computer-agent] reading page failed:", (err as Error).message);
       return null;
@@ -1083,6 +1104,8 @@ Reply with ONLY JSON: {"blocked":"login"|"captcha"|"verification"|null,"personNa
   ): Promise<boolean> {
     if (this.closed || this.reserved >= this.leadCap) return false;
     if (p.intentScore < MIN_INTENT || !p.reason) return false;
+    const leadEvidence = `${p.excerpt ?? ""} ${p.reason}`.toLocaleLowerCase();
+    if (this.business.targetingPreferences.excludeTerms.some((term) => leadEvidence.includes(term.toLocaleLowerCase()))) return false;
     let postUrl = publicUrl(safeUrl(p.postUrl) ?? safeUrl(p.profileUrl));
     if (!postUrl || /\/search(\/|\?|$)/.test(new URL(postUrl).pathname)) return false;
     if (p.who === "commenter" && threadUrl && normalizeUrl(postUrl) === normalizeUrl(threadUrl)) {
@@ -1159,6 +1182,9 @@ Reply with ONLY JSON: {"blocked":"login"|"captcha"|"verification"|null,"personNa
     this.inserts.add(saved);
     const row = await saved;
     if (!row || this.closed) return !!row;
+    if (this.business.userId) {
+      await createLeadAlert(row.id, this.business.userId).catch((error) => console.error("[notifications] Could not create lead alert:", error));
+    }
     const who = p.personName ?? (p.username ? `@${p.username.replace(/^@/, "")}` : hostOf(postUrl));
     const lead: SavedLead = {
       id: row.id,
@@ -1208,7 +1234,7 @@ ${this.brief}`,
           whyLead: lead.reason,
           theyWrote: lead.post,
         }),
-        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.max(4_000, Math.min(30_000, this.timeLeft()))) }
+        { maxTokens: 2_000, signal: AbortSignal.timeout(Math.max(4_000, Math.min(30_000, this.timeLeft()))), cost: this.cost }
       ).catch(() => null);
       if (!result) return;
       const drafts: LeadDrafts = {
@@ -1250,7 +1276,9 @@ ${this.brief}`,
       if (!row || row.stopRequested) return "stopped";
       if (!row.needsHuman) {
         await this.report({ thinking: "Thanks! Continuing…", extra: { humanReason: null, humanAction: null } });
-        if (action === "login" && platform) await setConnection(this.userId, platform, "connected", { verified: true }).catch(() => {});
+        if (action === "login" && platform) {
+          await setConnection(this.userId, platform, "connected", { verified: true, onlyFromStatuses: ["connecting", "expired"] }).catch(() => {});
+        }
         return "resumed";
       }
     }

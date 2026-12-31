@@ -1,44 +1,29 @@
 import "server-only";
-import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { businesses, db, leadRuns, leads, leadSchedules, users, type Lead, type LeadPlatform, type LeadRun, type LeadRunMode } from "@/db";
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { businesses, db, leadPlatform, leadRuns, leads, leadSchedules, type Lead, type LeadPlatform, type LeadRun, type LeadRunMode } from "@/db";
 import {
-  canStartRun, canUseSchedules, expireStaleLeadRuns, getPlan, leadCapFor, lockLeadQuota,
-  PRO_MAX_LEADS_PER_RUN, type PlanTransaction,
+  expireStaleLeadRuns,
+  getUsage,
+  leadCapFor,
+  lockLeadQuota,
+  type PlanTransaction,
 } from "@/lib/plans";
+import { reserveCreditsForRun } from "@/lib/credits";
+import { sweepDeadLetters } from "@/lib/dead-letter";
+import { EntitlementError, resolveUserEntitlements } from "@/lib/entitlements";
 import { MAX_COMPUTER_TURNS, RUN_BUDGET_MS } from "@/lib/ai/lead-common";
-import { generateMockLeads, mockLeadsEnabled } from "@/lib/mock-leads";
-
-/** TEMPORARY: sample leads tailored to this business, used while it has no real leads. */
-async function mockLeadsFor(businessId: string): Promise<Lead[]> {
-  if (!mockLeadsEnabled) return [];
-  const [business] = await db
-    .select({
-      id: businesses.id,
-      name: businesses.name,
-      industry: businesses.industry,
-      features: businesses.features,
-      targetAudience: businesses.targetAudience,
-      idealCustomerProfile: businesses.idealCustomerProfile,
-      keywords: businesses.keywords,
-      competitors: businesses.competitors,
-      plan: users.plan,
-    })
-    .from(businesses)
-    .innerJoin(users, eq(users.id, businesses.userId))
-    .where(eq(businesses.id, businessId))
-    .limit(1);
-  return business ? generateMockLeads(business, leadCapFor(getPlan(business)) ?? PRO_MAX_LEADS_PER_RUN) : [];
-}
+import { getWorkspaceOwnerId } from "@/lib/workspaces";
 
 export const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The business, if it belongs to this user. */
 export async function getOwnedBusiness(userId: number, businessId: string | null | undefined) {
   if (typeof businessId !== "string" || !uuidRe.test(businessId)) return null;
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ id: businesses.id, name: businesses.name, status: businesses.status })
     .from(businesses)
-    .where(and(eq(businesses.id, businessId), eq(businesses.userId, userId)))
+    .where(and(eq(businesses.id, businessId), eq(businesses.userId, ownerId)))
     .limit(1);
   return row ?? null;
 }
@@ -144,11 +129,12 @@ async function toRunStatus(run: LeadRun): Promise<RunStatus> {
 /** A run, only if its business belongs to this user. */
 export async function getRunForUser(userId: number, runId: string) {
   if (!uuidRe.test(runId)) return null;
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ run: leadRuns })
     .from(leadRuns)
     .innerJoin(businesses, eq(businesses.id, leadRuns.businessId))
-    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, userId)))
+    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, ownerId)))
     .limit(1);
   return row ? toRunStatus(row.run) : null;
 }
@@ -156,17 +142,20 @@ export async function getRunForUser(userId: number, runId: string) {
 /** The raw run row (with its business owner check) — server-side only, never sent as-is. */
 export async function getOwnedRunRow(userId: number, runId: string) {
   if (!uuidRe.test(runId)) return null;
+  const ownerId = await getWorkspaceOwnerId(userId);
   const [row] = await db
     .select({ run: leadRuns })
     .from(leadRuns)
     .innerJoin(businesses, eq(businesses.id, leadRuns.businessId))
-    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, userId)))
+    .where(and(eq(leadRuns.id, runId), eq(businesses.userId, ownerId)))
     .limit(1);
   return row?.run ?? null;
 }
 
 export async function getLatestRun(businessId: string) {
   await expireStaleLeadRuns(eq(leadRuns.businessId, businessId));
+  // Lazy dead-letter sweep (Phase 4): replay owed runs whenever run state is read.
+  await sweepDeadLetters().catch((e) => console.error("[dead-letter] sweep failed:", e));
   const [run] = await db
     .select()
     .from(leadRuns)
@@ -178,6 +167,12 @@ export async function getLatestRun(businessId: string) {
 
 export async function getActiveRun(businessId: string, connection: typeof db | PlanTransaction = db) {
   await expireStaleLeadRuns(eq(leadRuns.businessId, businessId), connection);
+  // Lazy dead-letter sweep (Phase 4). Only run it on the top-level connection:
+  // running it inside a transaction that already holds the user lock re-enters
+  // createLeadRun (lockLeadQuota) and deadlocks the request (Cloudflare 524).
+  if (connection === db) {
+    await sweepDeadLetters().catch((e) => console.error("[dead-letter] sweep failed:", e));
+  }
   const [run] = await connection
     .select()
     .from(leadRuns)
@@ -191,12 +186,15 @@ type CreateRunInput = {
   userId: number;
   businessId: string;
   mode: LeadRunMode;
+  evergreen?: boolean;
   notice?: string;
 } & ({ trigger: "manual"; scheduleId?: never } | { trigger: "schedule"; scheduleId: string });
 
 export async function createLeadRun(input: CreateRunInput, transaction?: PlanTransaction) {
+  const ownerId = await getWorkspaceOwnerId(input.userId);
   const create = async (tx: PlanTransaction) => {
-    const { userId, businessId, mode, trigger, scheduleId, notice } = input;
+    const { businessId, mode, evergreen = false, trigger, scheduleId, notice } = input;
+    const userId = ownerId;
     await lockLeadQuota(tx, userId);
     const [business] = await tx.select({ status: businesses.status }).from(businesses)
       .where(and(eq(businesses.id, businessId), eq(businesses.userId, userId)));
@@ -213,152 +211,340 @@ export async function createLeadRun(input: CreateRunInput, transaction?: PlanTra
     if (active) return { kind: "active", runId: active.id } as const;
 
     const now = new Date();
-    const { allowed, usage } = await canStartRun(userId, tx, now);
-    if (trigger === "schedule" && !canUseSchedules(usage.plan)) return { kind: "forbidden" } as const;
-    if (!allowed) return { kind: "quota", usage } as const;
+    const ent = await resolveUserEntitlements(userId, tx, now);
+    if (trigger === "schedule" && !ent.limits.features.recurringSchedules) {
+      return { kind: "forbidden", reason: "Recurring schedules require Starter or higher." } as const;
+    }
+    if (ent.paidFeaturesRestricted && trigger === "schedule") {
+      return { kind: "forbidden", reason: "Your subscription payment is past due. Scheduled runs are paused." } as const;
+    }
+
     const [run] = await tx.insert(leadRuns).values({
-      userId, businessId, mode, trigger, scheduleId, notice, createdAt: now,
-      leadCap: leadCapFor(usage.plan), currentStep: "Queued", thinking: "Getting ready…",
+      userId,
+      businessId,
+      mode,
+      evergreen,
+      trigger,
+      scheduleId,
+      notice,
+      createdAt: now,
+      leadCap: ent.limits.maxLeadsPerSearch ?? leadCapFor(ent.effectivePlan),
+      priority: ent.limits.features.priorityProcessing,
+      planAtRun: ent.effectivePlan,
+      currentStep: "Queued",
+      thinking: "Reserving search credits…",
     }).returning({ id: leadRuns.id });
-    return { kind: "created", runId: run.id } as const;
+
+    try {
+      const { reservation } = await reserveCreditsForRun(tx, {
+        userId,
+        runId: run.id,
+        mode,
+        now,
+      });
+      await tx
+        .update(leadRuns)
+        .set({
+          creditsReserved: reservation.creditsReserved,
+          thinking: "Getting ready…",
+        })
+        .where(eq(leadRuns.id, run.id));
+      return { kind: "created", runId: run.id, creditsReserved: reservation.creditsReserved } as const;
+    } catch (err) {
+      // Remove the queued run if reservation failed (rolls back cleanly or deletes within tx)
+      await tx.delete(leadRuns).where(eq(leadRuns.id, run.id));
+      if (err instanceof EntitlementError) {
+        const usage = await getUsage(userId, tx, now);
+        if (err.code === "INSUFFICIENT_CREDITS") {
+          return { kind: "quota", usage, message: err.message } as const;
+        }
+        return { kind: "forbidden", reason: err.message, code: err.code, usage } as const;
+      }
+      throw err;
+    }
   };
   return transaction ? create(transaction) : db.transaction(create);
 }
 
 export async function listBusinessRuns(userId: number, businessId: string) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   return db.select({
     id: leadRuns.id, status: leadRuns.status, trigger: leadRuns.trigger, mode: leadRuns.mode,
-    leadsFound: leadRuns.leadsFound, createdAt: leadRuns.createdAt,
+    evergreen: leadRuns.evergreen, leadsFound: leadRuns.leadsFound, createdAt: leadRuns.createdAt,
   }).from(leadRuns).innerJoin(businesses, eq(businesses.id, leadRuns.businessId))
-    .where(and(eq(leadRuns.businessId, businessId), eq(businesses.userId, userId)))
+    .where(and(eq(leadRuns.businessId, businessId), eq(businesses.userId, ownerId)))
     .orderBy(desc(leadRuns.createdAt)).limit(10);
 }
 
 /* ---------- Dashboard ---------- */
 
+export type DashboardRange = 7 | 30;
+
 export type DashboardData = {
   hasRuns: boolean;
+  range: DashboardRange;
   stats: { leadsFound: number; hotLeads: number; emailsFound: number; contacted: number };
+  /** Change in each metric across the selected range vs. the range before it. */
+  changes: { leadsFound: number; hotLeads: number; emailsFound: number; contacted: number };
+  /** Per-day series for the sparklines, one entry per day of the selected range. */
+  trend: { leads: number[]; hot: number[]; emails: number[]; contacted: number[] };
+  /** Leads found during the range before this one (for the percent badge). */
+  previousLeads: number;
   perDay: { date: string; label: string; leads: number }[];
   perPlatform: { platform: LeadPlatform; count: number; percent: number }[];
-  recent: LeadPreview[];
+  recent: (LeadPreview & { createdAt: string })[];
 };
 
-export async function getDashboardData(businessId: string): Promise<DashboardData> {
-  const where = eq(leads.businessId, businessId);
-  const since = new Date();
-  since.setHours(0, 0, 0, 0);
-  since.setDate(since.getDate() - 6);
+type DayBucket = { leads: number; hot: number; emails: number; contacted: number };
 
-  const [[totals], [runCount], daily, platforms, recent] = await Promise.all([
+const emptyBucket = (): DayBucket => ({ leads: 0, hot: 0, emails: 0, contacted: 0 });
+const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+
+export async function getDashboardData(businessId: string, range: DashboardRange = 7): Promise<DashboardData> {
+  const where = eq(leads.businessId, businessId);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const since = new Date(today);
+  since.setDate(since.getDate() - (range - 1));
+  const compareSince = new Date(since);
+  compareSince.setDate(compareSince.getDate() - range);
+
+  const [[totals], [runCount], ranged, platforms, recent] = await Promise.all([
     db
       .select({
         leadsFound: count(),
         hotLeads: sql<number>`count(*) filter (where ${leads.score} >= 80)`.mapWith(Number),
         emailsFound: sql<number>`count(*) filter (where ${leads.email} is not null)`.mapWith(Number),
-        contacted: sql<number>`count(*) filter (where ${leads.status} in ('contacted', 'replied'))`.mapWith(Number),
+        contacted: sql<number>`count(*) filter (where ${leads.outreachStatus} in ('contacted', 'replied', 'won') or ${leads.status} in ('contacted', 'replied'))`.mapWith(Number),
       })
       .from(leads)
       .where(where),
     db.select({ n: count() }).from(leadRuns).where(eq(leadRuns.businessId, businessId)),
     db
-      .select({ createdAt: leads.createdAt })
+      .select({ createdAt: leads.createdAt, score: leads.score, email: leads.email, status: leads.status, outreachStatus: leads.outreachStatus })
       .from(leads)
-      .where(and(where, gte(leads.createdAt, since))),
+      .where(and(where, gte(leads.createdAt, compareSince)))
+      .limit(5000),
     db
       .select({ platform: leads.platform, count: count() })
       .from(leads)
       .where(where)
       .groupBy(leads.platform)
       .orderBy(desc(count())),
-    db.select(previewColumns).from(leads).where(where).orderBy(desc(leads.createdAt), desc(leads.score)).limit(5),
+    db
+      .select({ ...previewColumns, createdAt: leads.createdAt })
+      .from(leads)
+      .where(where)
+      .orderBy(desc(leads.createdAt), desc(leads.score))
+      .limit(5),
   ]);
 
-  // Bucket by local calendar day on the server.
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(since);
-    d.setDate(since.getDate() + i);
-    return d;
+  // Bucket by local calendar day, current range and the one before it.
+  const current = new Map<string, DayBucket>();
+  const previous = emptyBucket();
+  for (const row of ranged) {
+    const bucket = row.createdAt >= since ? (current.get(dayKey(row.createdAt)) ?? emptyBucket()) : previous;
+    bucket.leads += 1;
+    if (row.score >= 80) bucket.hot += 1;
+    if (row.email) bucket.emails += 1;
+    if (
+      row.outreachStatus === "contacted" ||
+      row.outreachStatus === "replied" ||
+      row.outreachStatus === "won" ||
+      row.status === "contacted" ||
+      row.status === "replied"
+    ) {
+      bucket.contacted += 1;
+    }
+    current.set(dayKey(row.createdAt), bucket);
+  }
+
+  const days = Array.from({ length: range }, (_, index) => {
+    const date = new Date(since);
+    date.setDate(since.getDate() + index);
+    return date;
   });
-  const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  const counts = new Map<string, number>();
-  for (const { createdAt } of daily) counts.set(key(createdAt), (counts.get(key(createdAt)) ?? 0) + 1);
+  const buckets = days.map((date) => current.get(dayKey(date)) ?? emptyBucket());
 
   const total = totals?.leadsFound ?? 0;
-  if (!total) {
-    const mock = await mockLeadsFor(businessId);
-    if (mock.length) return dashboardFromLeads(mock, days, key);
-  }
+  const currentLeads = buckets.reduce((sum, bucket) => sum + bucket.leads, 0);
+
   return {
     hasRuns: (runCount?.n ?? 0) > 0,
+    range,
     stats: {
       leadsFound: total,
       hotLeads: totals?.hotLeads ?? 0,
       emailsFound: totals?.emailsFound ?? 0,
       contacted: totals?.contacted ?? 0,
     },
-    perDay: days.map((d) => ({
-      date: d.toISOString().slice(0, 10),
-      label: d.toLocaleDateString("en-US", { weekday: "short" }),
-      leads: counts.get(key(d)) ?? 0,
+    changes: {
+      leadsFound: currentLeads - previous.leads,
+      hotLeads: buckets.reduce((sum, bucket) => sum + bucket.hot, 0) - previous.hot,
+      emailsFound: buckets.reduce((sum, bucket) => sum + bucket.emails, 0) - previous.emails,
+      contacted: buckets.reduce((sum, bucket) => sum + bucket.contacted, 0) - previous.contacted,
+    },
+    trend: {
+      leads: buckets.map((bucket) => bucket.leads),
+      hot: buckets.map((bucket) => bucket.hot),
+      emails: buckets.map((bucket) => bucket.emails),
+      contacted: buckets.map((bucket) => bucket.contacted),
+    },
+    previousLeads: previous.leads,
+    perDay: days.map((date, index) => ({
+      date: date.toISOString().slice(0, 10),
+      label: range === 7 ? date.toLocaleDateString("en-US", { weekday: "short" }) : String(date.getDate()),
+      leads: buckets[index].leads,
     })),
-    perPlatform: platforms.map((p) => ({
-      platform: p.platform,
-      count: p.count,
-      percent: total ? Math.round((p.count / total) * 100) : 0,
+    perPlatform: platforms.map((platform) => ({
+      platform: platform.platform,
+      count: platform.count,
+      percent: total ? Math.round((platform.count / total) * 100) : 0,
     })),
-    recent,
+    recent: recent.map((lead) => ({ ...lead, createdAt: lead.createdAt.toISOString() })),
   };
 }
 
-function dashboardFromLeads(rows: Lead[], days: Date[], key: (d: Date) => string): DashboardData {
-  const perDay = new Map<string, number>();
-  const perPlatform = new Map<LeadPlatform, number>();
-  for (const l of rows) {
-    perDay.set(key(l.createdAt), (perDay.get(key(l.createdAt)) ?? 0) + 1);
-    perPlatform.set(l.platform, (perPlatform.get(l.platform) ?? 0) + 1);
-  }
-  const pick = (l: Lead): LeadPreview => ({
-    id: l.id,
-    platform: l.platform,
-    personName: l.personName,
-    username: l.username,
-    role: l.role,
-    company: l.company,
-    reason: l.reason,
-    score: l.score,
-    email: l.email,
-    postUrl: l.postUrl,
-  });
+export type LeadFilterOptions = {
+  query?: string;
+  platform?: string;
+  tier?: "hot" | "warm" | "cool";
+  stage?: string;
+  hasEmail?: boolean;
+  evergreen?: boolean;
+  /** Discovery age window. Freshness is about when we found the lead, not how evergreen the topic is. */
+  freshness?: "today" | "7d" | "30d";
+  page?: number;
+  pageSize?: number;
+};
+
+/** Compact numbers for the Leads overview strip. One aggregate query, all real. */
+export type LeadsOverview = {
+  total: number;
+  hot: number;
+  /** Has a verified email and has not been contacted yet. */
+  readyToContact: number;
+  drafts: number;
+  addedToday: number;
+};
+
+export async function getLeadsOverview(businessId: string): Promise<LeadsOverview> {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const [row] = await db
+    .select({
+      total: count(),
+      hot: sql<number>`count(*) filter (where ${leads.score} >= 80)`.mapWith(Number),
+      readyToContact: sql<number>`count(*) filter (where ${leads.email} is not null and ${leads.outreachStatus} in ('new', 'drafted'))`.mapWith(Number),
+      drafts: sql<number>`count(*) filter (where ${leads.drafts} is not null)`.mapWith(Number),
+      addedToday: sql<number>`count(*) filter (where ${gte(leads.createdAt, startOfToday)})`.mapWith(Number),
+    })
+    .from(leads)
+    .where(eq(leads.businessId, businessId));
   return {
-    hasRuns: true,
-    stats: {
-      leadsFound: rows.length,
-      hotLeads: rows.filter((l) => l.score >= 80).length,
-      emailsFound: rows.filter((l) => l.email).length,
-      contacted: rows.filter((l) => l.status === "contacted" || l.status === "replied").length,
-    },
-    perDay: days.map((d) => ({
-      date: d.toISOString().slice(0, 10),
-      label: d.toLocaleDateString("en-US", { weekday: "short" }),
-      leads: perDay.get(key(d)) ?? 0,
-    })),
-    perPlatform: [...perPlatform]
-      .sort((a, b) => b[1] - a[1])
-      .map(([platform, count]) => ({ platform, count, percent: Math.round((count / rows.length) * 100) })),
-    recent: [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 5).map(pick),
+    total: row?.total ?? 0,
+    hot: row?.hot ?? 0,
+    readyToContact: row?.readyToContact ?? 0,
+    drafts: row?.drafts ?? 0,
+    addedToday: row?.addedToday ?? 0,
   };
+}
+
+const VALID_STAGES = new Set(["new", "drafted", "contacted", "replied", "won", "not_a_fit"]);
+
+function buildLeadWhere(businessId: string, options: LeadFilterOptions): SQL {
+  const filters: SQL[] = [eq(leads.businessId, businessId)];
+  if (options.platform && (leadPlatform.enumValues as readonly string[]).includes(options.platform)) {
+    filters.push(eq(leads.platform, options.platform as LeadPlatform));
+  }
+  if (options.tier === "hot") filters.push(gte(leads.score, 80));
+  else if (options.tier === "warm") filters.push(and(gte(leads.score, 60), lt(leads.score, 80))!);
+  else if (options.tier === "cool") filters.push(lt(leads.score, 60));
+
+  if (options.stage && VALID_STAGES.has(options.stage)) {
+    filters.push(eq(leads.outreachStatus, options.stage));
+  }
+  if (options.hasEmail) filters.push(isNotNull(leads.email));
+  if (options.evergreen) filters.push(eq(leads.isEvergreen, true));
+  if (options.freshness) {
+    const since = new Date();
+    if (options.freshness === "today") since.setHours(0, 0, 0, 0);
+    else since.setDate(since.getDate() - (options.freshness === "7d" ? 7 : 30));
+    filters.push(gte(leads.createdAt, since));
+  }
+
+  const search = options.query?.trim().slice(0, 120);
+  if (search) {
+    const term = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+    filters.push(
+      or(
+        ilike(leads.personName, term),
+        ilike(leads.username, term),
+        ilike(leads.company, term),
+        ilike(leads.role, term),
+        ilike(leads.reason, term),
+        ilike(leads.postExcerpt, term),
+        ilike(leads.email, term)
+      )!
+    );
+  }
+  return and(...filters)!;
+}
+
+export async function listFilteredLeads(businessId: string, options: LeadFilterOptions = {}) {
+  const pageSize = Math.max(1, Math.min(100, options.pageSize ?? 30));
+  const page = Math.max(1, Math.min(1_000, options.page ?? 1));
+  const where = buildLeadWhere(businessId, options);
+  const [rows, totalRows] = await Promise.all([
+    db
+      .select()
+      .from(leads)
+      .where(where)
+      .orderBy(desc(leads.score), desc(leads.createdAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize),
+    db.select({ n: count() }).from(leads).where(where),
+  ]);
+  const total = totalRows[0]?.n ?? 0;
+  return {
+    rows,
+    total,
+    page,
+    maxPage: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+export async function exportLeadsForBusiness(businessId: string, options: Omit<LeadFilterOptions, "page" | "pageSize"> = {}) {
+  const where = buildLeadWhere(businessId, options);
+  return db
+    .select()
+    .from(leads)
+    .where(where)
+    .orderBy(desc(leads.score), desc(leads.createdAt))
+    .limit(2_000);
+}
+
+/** Export exactly the rows the user selected (ownership checked by business). */
+export async function exportLeadsByIds(businessId: string, ids: string[]) {
+  const valid = ids.filter((id) => uuidRe.test(id)).slice(0, 500);
+  if (!valid.length) return [];
+  return db
+    .select()
+    .from(leads)
+    .where(and(eq(leads.businessId, businessId), inArray(leads.id, valid)))
+    .orderBy(desc(leads.score), desc(leads.createdAt))
+    .limit(500);
 }
 
 export async function listLeads(businessId: string) {
-  const rows = await db.select().from(leads).where(eq(leads.businessId, businessId)).orderBy(desc(leads.score), desc(leads.createdAt)).limit(500);
-  return rows.length ? rows : mockLeadsFor(businessId);
+  return db.select().from(leads).where(eq(leads.businessId, businessId)).orderBy(desc(leads.score), desc(leads.createdAt)).limit(500);
 }
 
 export async function listLeadsForRun(userId: number, runId: string) {
+  const ownerId = await getWorkspaceOwnerId(userId);
   const rows = await db.select({ lead: leads }).from(leads)
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(and(eq(leads.runId, runId), eq(businesses.userId, userId)))
+    .where(and(eq(leads.runId, runId), eq(businesses.userId, ownerId)))
     .orderBy(desc(leads.score));
   return rows.map(({ lead }) => lead);
 }

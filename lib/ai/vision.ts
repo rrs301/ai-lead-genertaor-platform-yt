@@ -4,16 +4,17 @@ import type {
   ChatCompletionContentPart,
   ChatCompletionCreateParamsNonStreaming,
 } from "openai/resources/chat/completions";
-import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
+import { isK3, kimiChat, kimiConfig } from "@/lib/ai/kimi";
 import { extractJson } from "@/lib/ai/json";
+import { isAiBudgetExceeded, recordAiUsage, type RunCost } from "@/lib/ai/tools/shared";
 
 /**
- * Screenshot input for Kimi. If the configured model rejects images (or KIMI_VISION=false), we
+ * Screenshot input for the configured Requesty model. If the model rejects images (or REQUESTY_VISION=false), we
  * switch to text mode for the rest of this process: the agents then observe the page through
  * read_page() text instead of screenshots.
  */
 
-let visionDisabled = process.env.KIMI_VISION === "false";
+let visionDisabled = process.env.REQUESTY_VISION === "false";
 
 export function visionEnabled() {
   return !visionDisabled;
@@ -23,7 +24,7 @@ export function visionEnabled() {
 export function handleVisionError(err: unknown) {
   const e = err as { status?: number; message?: string };
   if (e?.status === 400 && /image|vision|multimodal|image_url|content type|unsupported/i.test(e.message ?? "")) {
-    console.warn("[kimi] model rejected image input — falling back to page text:", e.message);
+    console.warn("[requesty] model rejected image input — falling back to page text:", e.message);
     visionDisabled = true;
     return true;
   }
@@ -40,8 +41,9 @@ export async function kimiLookJson<S extends z.ZodType>(
   system: string,
   text: string,
   image: { image: string; mime: string } | null,
-  { signal }: { signal?: AbortSignal } = {}
+  { signal, cost }: { signal?: AbortSignal; cost?: RunCost } = {}
 ): Promise<z.infer<S> | null> {
+  if (isAiBudgetExceeded(cost)) return null;
   const { model, reasoningEffort } = kimiConfig();
   const withImage = !!image && visionEnabled();
   const params: ChatCompletionCreateParamsNonStreaming = {
@@ -54,11 +56,15 @@ export async function kimiLookJson<S extends z.ZodType>(
   };
   if (isK3(model)) params.reasoning_effort = reasoningEffort;
   try {
-    const res = await kimi().chat.completions.create(params, { signal });
+    const res = await kimiChat(params, { signal });
+    recordAiUsage(cost, model, res.usage);
     const parsed = schema.safeParse(extractJson(res.choices[0]?.message?.content ?? ""));
     return parsed.success ? parsed.data : null;
   } catch (err) {
-    if (withImage && handleVisionError(err)) return kimiLookJson(schema, system, text, null, { signal });
+    if (withImage && handleVisionError(err)) {
+      if (cost) cost.retryCount += 1;
+      return kimiLookJson(schema, system, text, null, { signal, cost });
+    }
     throw err;
   }
 }

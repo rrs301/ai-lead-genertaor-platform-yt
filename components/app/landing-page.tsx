@@ -1,449 +1,554 @@
+"use client";
+
+import { useState, type KeyboardEvent } from "react";
+import Image from "next/image";
+import { motion } from "motion/react";
 import Link from "next/link";
+import { siFacebook, siInstagram } from "simple-icons/icons";
+import styles from "@/components/app/landing/stitch-landing.module.css";
+import { Logo } from "@/components/app/brand";
+import { SOURCES } from "@/components/app/landing/landing-data";
+import { ScrollProgress, useSpotlight } from "@/components/app/landing/motion-system";
 import {
-  ArrowRight,
-  BrainCircuit,
-  CalendarClock,
-  Check,
-  ChevronDown,
-  Copy,
-  Mail,
-  MessageSquareText,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Target,
-} from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
-import { Logo, PlatformIcon, ScoreBadge } from "@/components/app/brand";
-import { cn } from "@/lib/utils";
-import type { Platform } from "@/lib/mock-data";
+  ANNUAL_DISCOUNT_PERCENT,
+  DEEP_SEARCH_ENABLED,
+  formatUsdCents,
+  PLAN_CATALOG,
+  PUBLIC_PLAN_SLUGS,
+  TOPUP_PACKS,
+  TOPUP_EXPIRY_MONTHS,
+  TRIAL_CONFIG,
+  type BillingInterval,
+  type PublicPlanSlug,
+} from "@/lib/plans-config";
 
-const SOURCES: Platform[] = ["reddit", "hackernews", "bluesky", "github", "web"];
+type LandingPageProps = { signedIn: boolean };
 
-const STEPS = [
+const sourceLogos: Record<(typeof SOURCES)[number]["platform"], string | null> = {
+  reddit: "/brands/reddit.svg",
+  hackernews: "/brands/hackernews.svg",
+  x: "/brands/x.svg",
+  linkedin: null,
+  bluesky: "/brands/bluesky.svg",
+  github: "/brands/github.svg",
+  instagram: "/brands/instagram.svg",
+  facebook: "/brands/facebook.svg",
+  web: null,
+};
+
+const sources = SOURCES.map(({ platform, label }) => ({
+  platform,
+  label: platform === "web" ? "The wider web" : label,
+  logo: sourceLogos[platform],
+}));
+
+const inlineSourceIcons = {
+  facebook: siFacebook,
+  instagram: siInstagram,
+} as const;
+
+const evidence = [
+  "Original quote, unedited",
+  "Link to the source conversation",
+  "A clear explanation of why it matched",
+  "Intent, fit, and recency signals",
+  "A draft you can change or discard",
+];
+
+const steps = [
+  { title: "Add your website", body: "Flowmuse reads your positioning to learn who buys from you and what they struggle with." },
+  { title: "Search public sources", body: "It writes buyer-style queries and scans nine public sources for conversations that match." },
+  { title: "Review the evidence", body: "Every lead arrives with its original quote, a link to the thread, and why it matched." },
+  { title: "Reply in your own voice", body: "Edit the draft and send it yourself. Nothing goes out until you press send." },
+];
+
+const categories = [
+  ["Founders", "Find people describing a problem your product can solve."],
+  ["SaaS teams", "See where buyers are comparing tools and alternatives."],
+  ["Agencies", "Research conversations relevant to each client."],
+  ["Growth teams", "Review fresh public signals in one workspace."],
+];
+
+const integrations = [
+  { name: "HubSpot", logo: "/brands/hubspot.svg" },
+  { name: "Google Sheets", logo: "/brands/googlesheets.svg" },
+  { name: "Notion", logo: "/brands/notion.svg" },
+  { name: "Slack", logo: "/brands/slack.svg" },
+  { name: "Gmail", logo: "/brands/gmail.svg" },
+];
+
+const faqs = [
   {
-    icon: Target,
-    title: "Describe your business",
-    body: "Drop in your website. Scout reads it and works out what you sell, who buys it and the pains you solve.",
+    question: "Does Flowmuse send messages for me?",
+    answer: "No. Flowmuse prepares a reply comment, a DM, and — when a public email exists — a cold email draft. You review, edit, and send everything yourself from the outreach inbox.",
   },
   {
-    icon: Search,
-    title: "Scout plans the hunt",
-    body: "It writes 8–12 buyer-style queries and searches Reddit, Hacker News, Bluesky, GitHub issues and the open web.",
+    question: "Where do the leads come from?",
+    answer: "From public conversations on supported sources such as Reddit, Hacker News, Bluesky, GitHub, X, LinkedIn, Instagram, Facebook, and the wider web. Flowmuse never reads private or gated content, and never sells a purchased contact list.",
   },
   {
-    icon: BrainCircuit,
-    title: "Every post is qualified",
-    body: "Each match is scored for buying intent and fit, so you see the hot ones first and skip the noise.",
+    question: "How is each lead scored?",
+    answer: "Every lead carries intent, fit, and recency signals, the original quote, and an explanation of why it matched — so you can judge the evidence before you reach out.",
   },
   {
-    icon: MessageSquareText,
-    title: "Reach out in one click",
-    body: "Scout drafts a reply, a DM and, when a public email exists, a cold email. Copy, tweak, send.",
+    question: "What does the free plan include?",
+    answer: `The free plan includes ${PLAN_CATALOG.free.monthlyCredits} search credits a month and up to ${PLAN_CATALOG.free.maxLeadsPerSearch} leads per search, with no card required. Paid plans add more credits, recurring schedules, and connected apps.${DEEP_SEARCH_ENABLED ? "" : " Deep search is coming soon."}`,
+  },
+  {
+    question: "Can I cancel anytime?",
+    answer: "Yes. Manage or cancel your subscription from the billing portal at any time. Your businesses, leads, and history remain available on the free plan after you cancel.",
   },
 ];
 
-const FEATURES = [
+const signalTabs = [
   {
-    icon: Sparkles,
-    title: "Intent scoring",
-    body: "Hot, warm and cool labels backed by a 0–100 fit score and the reasoning behind it.",
+    tab: "Asking for recommendations",
+    pill: "“What do you use for…”",
+    detail: "People looking for a tool or a better way to do the work.",
+    source: "Reddit",
+    age: "2 days ago",
+    quote: "Anyone using something lighter than Asana for client approvals?",
+    highlight: "lighter than Asana",
+    matches: ["Asks for a recommendation", "Names a workflow problem", "Compares with an incumbent"],
   },
   {
-    icon: Mail,
-    title: "Public emails only",
-    body: "Checks the post, the bio and the company's contact pages. Emails are found, never guessed.",
+    tab: "Comparing alternatives",
+    pill: "“X vs Y for a small team”",
+    detail: "People weighing familiar products against a different fit.",
+    source: "Hacker News",
+    age: "6 days ago",
+    quote: "Weighing two tools for a six-person team — which handles client approvals without the bloat?",
+    highlight: "client approvals without the bloat",
+    matches: ["Comparing alternatives", "Clear team-size fit", "Decision in progress"],
   },
   {
-    icon: CalendarClock,
-    title: "Scheduled searches",
-    body: "Run Scout daily, on weekdays or weekly and wake up to a fresh list of leads.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "No logins, no auto-posting",
-    body: "Scout never touches your social accounts. You stay in control of every message you send.",
-  },
-];
-
-const PLANS = [
-  {
-    name: "Free",
-    price: "$0",
-    blurb: "Try Scout on your business.",
-    perks: ["2 searches per day", "Up to 5 leads per search", "Quick and deep searches", "AI-drafted outreach"],
-    cta: "Start free",
-  },
-  {
-    name: "Pro",
-    price: "Pro",
-    blurb: "For founders who live on outbound.",
-    perks: ["10 searches per day", "Unlimited leads per search", "Up to 5 active schedules", "Everything in Free"],
-    cta: "Get started",
-    featured: true,
+    tab: "Describing a workflow problem",
+    pill: "“We keep losing track of…”",
+    detail: "People sharing the friction your product may address.",
+    source: "Bluesky",
+    age: "4 days ago",
+    quote: "We keep losing track of approvals across spreadsheets, threads, and email. It eats hours every week.",
+    highlight: "losing track of approvals across spreadsheets, threads, and email",
+    matches: ["Describes a workflow problem", "Quantifiable pain", "No incumbent named yet"],
   },
 ];
 
-const FAQ = [
-  {
-    q: "Where do the leads come from?",
-    a: "Public posts on Reddit, Hacker News, Bluesky, GitHub issues and the wider web where people describe a problem your product solves.",
-  },
-  {
-    q: "Will Scout post or message people for me?",
-    a: "No. Scout drafts the reply, DM and email. You copy the draft and send it yourself, from your own account.",
-  },
-  {
-    q: "How are contact emails found?",
-    a: "Only from public sources: the post itself, the author's bio, or the company's contact, about and team pages. Scout never guesses an address.",
-  },
-  {
-    q: "When does my daily quota reset?",
-    a: "At midnight UTC. Failed searches don't count against it.",
-  },
-];
-
-export function LandingPage({ signedIn }: { signedIn: boolean }) {
-  const primaryHref = signedIn ? "/dashboard" : "/sign-up";
-  const primaryLabel = signedIn ? "Open dashboard" : "Start finding leads";
+export function LandingPage({ signedIn }: LandingPageProps) {
+  const startHref = signedIn ? "/dashboard" : "/sign-up";
+  const startLabel = signedIn ? "Open dashboard" : "Start free";
+  const [cadence, setCadence] = useState<BillingInterval>("monthly");
+  const [activeSignal, setActiveSignal] = useState(0);
+  const activeSignalData = signalTabs[activeSignal];
 
   return (
-    <div className="relative min-h-screen overflow-x-clip">
-      {/* Backdrop */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[900px] bg-grid [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
-      <div aria-hidden className="pointer-events-none absolute left-1/2 top-[-200px] h-[600px] w-[900px] -translate-x-1/2 rounded-full bg-primary/10 blur-[120px]" />
-
-      {/* Nav */}
-      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/70 backdrop-blur-xl">
-        <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" aria-label="Scout home"><Logo /></Link>
-          <div className="hidden items-center gap-7 text-sm text-muted-foreground md:flex">
-            <a href="#how" className="hover:text-foreground">How it works</a>
-            <a href="#features" className="hover:text-foreground">Features</a>
-            <a href="#pricing" className="hover:text-foreground">Pricing</a>
-            <a href="#faq" className="hover:text-foreground">FAQ</a>
+    <div className={styles.site}>
+      <ScrollProgress />
+      <a className={styles.skipLink} href="#main">Skip to main content</a>
+      <header className={styles.header}>
+        <nav className={`${styles.container} ${styles.nav}`} aria-label="Main navigation">
+          <Link href="/" className={styles.wordmark} aria-label="Flowmuse home"><Logo /></Link>
+          <div className={styles.navLinks}>
+            <a href="#how">How it works</a><a href="#evidence">Evidence</a><a href="#sources">Sources</a><a href="#plans">Plans</a><a href="#faq">FAQ</a>
           </div>
-          <div className="flex items-center gap-2">
-            {!signedIn && (
-              <Link href="/sign-in" className={buttonVariants({ variant: "ghost", className: "hidden sm:inline-flex" })}>
-                Sign in
-              </Link>
-            )}
-            <Link href={primaryHref} className={buttonVariants({ className: "h-9 px-3.5" })}>
-              {signedIn ? "Dashboard" : "Get started"}
-            </Link>
+          <div className={styles.navActions}>
+            {!signedIn && <Link className={styles.ghostButton} href="/sign-in">Sign in</Link>}
+            <Link className={styles.button} href={startHref}>{startLabel}</Link>
           </div>
         </nav>
       </header>
 
-      <main className="relative">
-        {/* Hero */}
-        <section className="mx-auto grid max-w-6xl items-center gap-14 px-4 pb-20 pt-16 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-24">
-          <div className="animate-rise">
-            <span className="inline-flex items-center gap-2 rounded-full border bg-card/60 px-3 py-1 text-xs text-muted-foreground">
-              <span className="relative flex size-2">
-                <span className="absolute inset-0 rounded-full bg-primary animate-ping-slow" />
-                <span className="relative size-2 rounded-full bg-primary" />
-              </span>
-              Your AI agent for inbound-ready leads
-            </span>
-            <h1 className="mt-6 text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
-              Find people already{" "}
-              <span className="text-gradient">asking for what you sell.</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-lg text-muted-foreground">
-              Scout learns your business, scans the public web and social for buying intent, scores every lead
-              and drafts the outreach. You just hit send.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href={primaryHref} className={buttonVariants({ className: "h-11 px-5 text-base glow-primary" })}>
-                {primaryLabel} <ArrowRight className="size-4" />
-              </Link>
-              <a href="#how" className={buttonVariants({ variant: "outline", className: "h-11 px-5 text-base" })}>
-                See how it works
-              </a>
+      <main id="main">
+        <section className={styles.hero}>
+          <div className={styles.heroGrid} aria-hidden="true" />
+          <div className={`${styles.container} ${styles.heroContent}`}>
+            <p className={`${styles.heroKicker} ${styles.enterOne}`}>Buyer-intent research from public conversations</p>
+            <h1 className={styles.heroTitle}>Find the people already asking for what you sell.</h1>
+            <p className={`${styles.heroLead} ${styles.enterThree}`}>Flowmuse searches public discussions for buying signals. It keeps the original quote and source attached to every lead, and drafts a reply for you to review and send yourself.</p>
+            <div className={`${styles.heroActions} ${styles.enterFour}`}>
+              <Link className={styles.button} href={startHref}>{startLabel}</Link>
+              <a className={styles.secondaryButton} href="#how">See how it works</a>
             </div>
-            <div className="mt-10 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span>Searches</span>
-              <div className="flex gap-1.5">
-                {SOURCES.map((p) => <PlatformIcon key={p} platform={p} />)}
-              </div>
-              <span className="hidden sm:inline">· Free plan, no card required</span>
-            </div>
+            <p className={`${styles.heroNote} ${styles.enterFive}`}>No card required · Public sources only</p>
           </div>
-
-          <HeroPreview />
-        </section>
-
-        {/* Stats strip */}
-        <section className="border-y bg-card/30">
-          <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-4 py-8 sm:px-6 md:grid-cols-4">
-            {[
-              ["8–12", "buyer queries per search"],
-              ["5", "public sources scanned"],
-              ["0–100", "intent & fit score"],
-              ["3", "outreach drafts per lead"],
-            ].map(([n, l]) => (
-              <div key={l}>
-                <div className="text-2xl font-semibold tracking-tight sm:text-3xl">{n}</div>
-                <div className="mt-1 text-sm text-muted-foreground">{l}</div>
-              </div>
-            ))}
+          <div className={styles.container}>
+            <StoryFlow />
           </div>
         </section>
 
-        {/* How it works */}
-        <section id="how" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-24 sm:px-6">
-          <SectionHeading eyebrow="How it works" title="From your website to warm leads in minutes" />
-          <ol className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map(({ icon: Icon, title, body }, i) => (
-              <li key={title} className="relative rounded-2xl border bg-card/60 p-6">
-                <div className="flex items-center justify-between">
-                  <div className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
-                    <Icon className="size-5" />
-                  </div>
-                  <span className="font-mono text-xs text-muted-foreground">0{i + 1}</span>
-                </div>
-                <h3 className="mt-5 font-medium">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {/* Features */}
-        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-24 sm:px-6">
-          <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-center">
-            <div>
-              <SectionHeading align="left" eyebrow="Features" title="Outbound that doesn't feel like outbound" />
-              <p className="mt-4 text-muted-foreground">
-                Instead of cold lists, Scout finds conversations where someone is already describing the problem
-                you solve, then helps you join in with something useful to say.
-              </p>
-              <div className="mt-10 grid gap-6 sm:grid-cols-2">
-                {FEATURES.map(({ icon: Icon, title, body }) => (
-                  <div key={title}>
-                    <Icon className="size-5 text-primary" />
-                    <h3 className="mt-3 font-medium">{title}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{body}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <DraftPreview />
+        <section className={styles.statement} aria-label="You stay in control">
+          <div className={`${styles.container} ${styles.statementInner}`}>
+            <p className={styles.statementBig}>Nothing is sent without you.</p>
+            <p className={styles.statementSub}>Flowmuse finds the conversation and writes the draft, then stops. You edit it and send from your own account — every time.</p>
           </div>
         </section>
 
-        {/* Pricing */}
-        <section id="pricing" className="scroll-mt-20 border-t bg-card/20">
-          <div className="mx-auto max-w-6xl px-4 py-24 sm:px-6">
-            <SectionHeading eyebrow="Pricing" title="Start free. Upgrade when the leads roll in." />
-            <div className="mx-auto mt-14 grid max-w-3xl gap-5 md:grid-cols-2">
-              {PLANS.map((plan) => (
-                <div
-                  key={plan.name}
-                  className={cn(
-                    "relative flex flex-col rounded-2xl border bg-card p-7",
-                    plan.featured && "border-primary/40 glow-primary"
-                  )}
+        <section id="sources" className={styles.sourcesSection}>
+          <div className={`${styles.container} ${styles.sourcesInner}`}>
+            <h2 className={styles.sourcesTitle}>Where Flowmuse looks.</h2>
+            <div className={styles.sourceViewport} aria-label="Supported public sources">
+              <div className={styles.sourceTrack}>
+                <SourceLogoGroup />
+                <SourceLogoGroup duplicate />
+              </div>
+            </div>
+            <p className={styles.sourceNote}>Coverage differs by source and depends on what search surfaces. Flowmuse never reads private content.</p>
+          </div>
+        </section>
+
+        <section className={`${styles.container} ${styles.section}`}>
+          <div className={styles.sectionIntro}>
+            <h2 className={styles.heading}>Conversations that sound like buyers.</h2>
+            <p className={styles.sectionLead}>Flowmuse writes buyer-style queries, not keyword alerts, so it looks for the moments people describe a need before they have picked a tool.</p>
+          </div>
+          <div className={styles.signalShowcase}>
+            <div className={styles.signalTabsList} role="tablist" aria-label="Buyer intent signals">
+              {signalTabs.map((signal, index) => (
+                <button
+                  key={signal.tab}
+                  id={`signal-tab-${index}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSignal === index}
+                  aria-controls="signal-panel"
+                  tabIndex={activeSignal === index ? 0 : -1}
+                  className={`${styles.signalTab} ${activeSignal === index ? styles.signalTabActive : ""}`}
+                  onClick={() => setActiveSignal(index)}
+                  onKeyDown={(event) => handleTabKey(event, index)}
                 >
-                  {plan.featured && (
-                    <span className="absolute -top-3 left-7 rounded-full bg-primary px-2.5 py-0.5 text-xs font-medium text-primary-foreground">
-                      Most popular
-                    </span>
-                  )}
-                  <h3 className="text-lg font-medium">{plan.name}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{plan.blurb}</p>
-                  <div className="mt-6 text-4xl font-semibold tracking-tight">
-                    {plan.price}
-                    {plan.price === "$0" && <span className="ml-1 text-base font-normal text-muted-foreground">/ forever</span>}
-                  </div>
-                  <ul className="mt-6 flex-1 space-y-3 text-sm">
-                    {plan.perks.map((perk) => (
-                      <li key={perk} className="flex items-center gap-2.5">
-                        <Check className="size-4 text-primary" /> {perk}
-                      </li>
-                    ))}
-                  </ul>
-                  <Link
-                    href={primaryHref}
-                    className={buttonVariants({
-                      variant: plan.featured ? "default" : "outline",
-                      className: "mt-8 h-10 w-full",
-                    })}
-                  >
-                    {signedIn ? "Open dashboard" : plan.cta}
-                  </Link>
+                  <span className={styles.quotePill}>{signal.pill}</span>
+                  <span className={styles.signalTabTitle}>{signal.tab}</span>
+                  <span className={styles.signalTabDetail}>{signal.detail}</span>
+                </button>
+              ))}
+            </div>
+            <div
+              id="signal-panel"
+              className={`${styles.signalPanel} group relative`}
+              role="tabpanel"
+              aria-labelledby={`signal-tab-${activeSignal}`}
+              tabIndex={0}
+            >
+              <div className={styles.signalPanelMeta}><span className={styles.sourcePill}>{activeSignalData.source}</span><span>{activeSignalData.age}</span></div>
+              <p className={styles.signalQuoteBig}>
+                &ldquo;{splitOnHighlight(activeSignalData.quote, activeSignalData.highlight)}&rdquo;
+              </p>
+              <p className={styles.miniLabel}>Why it sounds like a buyer</p>
+              <div className={styles.matchPills}>
+                {activeSignalData.matches.map((match) => <span key={match}>{match}</span>)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="how" className={styles.howSection}>
+          <div className={`${styles.container} ${styles.section}`}>
+            <div className={styles.sectionIntro}><h2 className={styles.heading}>From your website to a reviewed reply.</h2></div>
+            <div className={styles.stepsGrid}>
+              {steps.map((step, index) => (
+                <div className={styles.step} key={step.title}>
+                  <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
+                  <h3>{step.title}</h3>
+                  <p className={styles.stepBody}>{step.body}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* FAQ */}
-        <section id="faq" className="mx-auto max-w-3xl scroll-mt-20 px-4 py-24 sm:px-6">
-          <SectionHeading eyebrow="FAQ" title="Questions, answered" />
-          <div className="mt-12 divide-y rounded-2xl border bg-card/60">
-            {FAQ.map(({ q, a }) => (
-              <details key={q} className="group px-6 py-5 [&_summary::-webkit-details-marker]:hidden">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium">
-                  {q}
-                  <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-                </summary>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{a}</p>
-              </details>
-            ))}
+        <section id="evidence" className={`${styles.container} ${styles.section} ${styles.evidenceSection}`}>
+          <div className={styles.sectionIntro}>
+            <h2 className={styles.heading}>Every lead shows its work.</h2>
+            <ul className={styles.evidenceList}>{evidence.map((item) => <li key={item}><span aria-hidden="true" />{item}</li>)}</ul>
+          </div>
+          <div className={styles.qualificationCard}>
+            <div className={styles.qualificationHead}><h3>Why this conversation matched</h3><span className={styles.sampleTag}>Sample data</span></div>
+            <Signal label="Intent" value="High" reason="Asks for a lighter approval tool." />
+            <Signal label="Fit" value="Strong" reason="Small team with a clear workflow need." />
+            <Signal label="Recency" value="2 days ago" reason="The conversation is recent." />
+            <p className={styles.qualificationNote}>Signals help you decide. They don’t guarantee a sale.</p>
           </div>
         </section>
 
-        {/* Final CTA */}
-        <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
-          <div className="relative overflow-hidden rounded-3xl border bg-card px-6 py-16 text-center sm:px-12">
-            <div aria-hidden className="pointer-events-none absolute inset-0 bg-grid opacity-60 [mask-image:radial-gradient(ellipse_at_center,black,transparent_70%)]" />
-            <div aria-hidden className="pointer-events-none absolute left-1/2 top-full size-[500px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[100px]" />
-            <h2 className="relative text-3xl font-semibold tracking-tight sm:text-4xl">
-              Your next customer is posting right now.
-            </h2>
-            <p className="relative mx-auto mt-4 max-w-lg text-muted-foreground">
-              Let Scout find them while you get on with building.
-            </p>
-            <Link href={primaryHref} className={buttonVariants({ className: "relative mt-8 h-11 px-6 text-base glow-primary" })}>
-              {primaryLabel} <ArrowRight className="size-4" />
-            </Link>
+        <section className={styles.contextSection}>
+          <div className={`${styles.container} ${styles.section}`}>
+            <div className={styles.sectionIntro}><h2 className={styles.heading}>Research, not a contact list.</h2></div>
+            <div className={styles.contextGrid}>
+              <div className={styles.contextCard}><h3>Flowmuse is</h3><ul><li>A way to find relevant public conversations</li><li>Evidence you can check before you reach out</li><li>Drafts that stay under your control</li></ul></div>
+              <div className={`${styles.contextCard} ${styles.contextCardNegative}`}><h3>Flowmuse isn’t</h3><ul><li>A purchased cold lead list</li><li>An autonomous outreach bot</li><li>A way to see private messages or gated content</li></ul></div>
+            </div>
           </div>
+        </section>
+
+        <section id="who" className={`${styles.container} ${styles.section} ${styles.workspaceSection}`}>
+          <div className={styles.sectionIntro}><h2 className={styles.heading}>Who it’s for.</h2></div>
+          <div className={styles.audienceList}>{categories.map(([name, description]) => <div className={styles.audienceRow} key={name}><h3>{name}</h3><p>{description}</p></div>)}</div>
+        </section>
+
+        <section id="integrations" className={`${styles.container} ${styles.section}`}>
+          <div className={styles.sectionIntro}>
+            <h2 className={styles.heading}>Qualified leads, where your team works.</h2>
+            <p className={styles.sectionLead}>Sync reviewed leads to your CRM, docs, chat, and inbox — with the source conversation and draft attached.</p>
+          </div>
+          <div className={styles.integrationGrid}>
+            {integrations.map((integration) => (
+              <span className={styles.integrationChip} key={integration.name}>
+                <span className={styles.sourceLogo} aria-hidden="true"><Image src={integration.logo} alt="" width={20} height={20} unoptimized /></span>
+                {integration.name}
+              </span>
+            ))}
+          </div>
+          <p className={styles.integrationNote}>Connected app availability varies by plan.</p>
+        </section>
+
+        <section id="plans" className={styles.plansSection}>
+          <div className={`${styles.container} ${styles.section}`}>
+            <div className={styles.plansHeading}>
+              <div className={styles.sectionIntro}><h2 className={styles.heading}>Start free. Compare plans when you need more.</h2></div>
+              <div className={styles.cadenceWrap}>
+                <div className={styles.cadenceSwitch} role="group" aria-label="Billing interval">
+                  {(["monthly", "yearly"] as const).map((interval) => <button key={interval} type="button" aria-pressed={cadence === interval} onClick={() => setCadence(interval)}>{interval === "monthly" ? "Monthly" : "Annual"}{interval === "yearly" && <span>Save {ANNUAL_DISCOUNT_PERCENT}%</span>}</button>)}
+                </div>
+                {cadence === "yearly" && <p className={styles.cadenceNote}>Annual billing is prepaid for 12 months. Search credits still reset monthly.</p>}
+              </div>
+            </div>
+            <div className={styles.plansGrid}>
+              {PUBLIC_PLAN_SLUGS.map((slug) => <PlanCard key={slug} slug={slug} cadence={cadence} signedIn={signedIn} />)}
+            </div>
+            <p className={styles.trialNote}>Eligible accounts can activate a {TRIAL_CONFIG.durationDays}-day Growth trial with {TRIAL_CONFIG.totalCredits} trial credits. No card is required, and the trial does not automatically convert to a paid plan. Extra credits are available as one-time top-up packs from {TOPUP_PACKS[0].credits} to {TOPUP_PACKS[TOPUP_PACKS.length - 1].credits} credits, valid for {TOPUP_EXPIRY_MONTHS} months.</p>
+          </div>
+        </section>
+
+        <section id="faq" className={styles.faqSection}>
+          <div className={`${styles.container} ${styles.section} ${styles.faqInner}`}>
+            <div className={styles.sectionIntro}>
+              <h2 className={styles.heading}>Questions, answered.</h2>
+              <p className={styles.sectionLead}>Everything about how Flowmuse finds leads — and what it deliberately never does.</p>
+            </div>
+            <div className={styles.faqList}>
+              {faqs.map((faq) => (
+                <details className={styles.faqItem} key={faq.question}>
+                  <summary>{faq.question}</summary>
+                  <p>{faq.answer}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className={`${styles.container} ${styles.finalCta}`}>
+          <div className={styles.ctaSweep} aria-hidden="true" />
+          <h2 className={styles.heading}>Start with your website. See what people are asking.</h2>
+          <p className={styles.ctaCopy}>Review the conversation and its context before you decide what to do next.</p>
+          <div className={styles.heroActions}><Link className={styles.button} href={startHref}>{startLabel}</Link><a className={styles.secondaryButton} href="#how">See how it works</a></div>
         </section>
       </main>
 
-      <footer className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:px-6">
-          <Logo className="scale-90" />
-          <p>Public data only. You send every message yourself.</p>
-          <p>© {new Date().getFullYear()} Scout</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
 
-function SectionHeading({ eyebrow, title, align = "center" }: { eyebrow: string; title: string; align?: "center" | "left" }) {
+/** Roving-focus arrow navigation for the signal tablist (ARIA tabs pattern). */
+function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+  const last = signalTabs.length - 1;
+  let next: number | null = null;
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") next = index === last ? 0 : index + 1;
+  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = index === 0 ? last : index - 1;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = last;
+  if (next === null) return;
+  event.preventDefault();
+  document.getElementById(`signal-tab-${next}`)?.focus();
+}
+
+/** Split a quote around its buying-signal phrase and wrap the phrase in a marker. */
+function splitOnHighlight(text: string, highlight: string) {
+  const index = text.indexOf(highlight);
+  if (index === -1) return text;
   return (
-    <div className={cn(align === "center" && "mx-auto max-w-2xl text-center")}>
-      <p className="text-sm font-medium text-primary">{eyebrow}</p>
-      <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
-    </div>
+    <>
+      {text.slice(0, index)}
+      <mark className={styles.marker}>{highlight}</mark>
+      {text.slice(index + highlight.length)}
+    </>
   );
 }
 
-const PREVIEW_LEADS: { platform: Platform; author: string; text: string; score: number }[] = [
-  { platform: "reddit", author: "r/SaaS · u/dana_builds", text: "Any tool that finds people actually asking for a CRM like ours? Cold lists are dead.", score: 92 },
-  { platform: "hackernews", author: "Ask HN · mkessler", text: "How are early-stage founders finding their first 50 customers in 2026?", score: 78 },
-  { platform: "bluesky", author: "@priya.dev", text: "Looking for a simpler alternative to our analytics stack, open to recs", score: 64 },
-];
+const DEFAULT_DRAFT =
+  "Totally get it — we hit the same wall with approvals scattered across spreadsheets and threads. If you want something lighter than Asana, [PRODUCT] keeps client sign-off in one place. Happy to share how it's set up.";
 
-function HeroPreview() {
+/**
+ * The hero story: a real public conversation, the signal Flowmuse reads in it,
+ * and the draft it prepares — three beats, in sequence. This is the page's
+ * explainer: it shows what the product does without a dashboard screenshot.
+ */
+function StoryFlow() {
+  const [draft, setDraft] = useState(DEFAULT_DRAFT);
+  const [editing, setEditing] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function copyDraft() {
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* clipboard unavailable — the draft stays selectable in the panel */
+    }
+  }
+
   return (
-    <div className="relative mx-auto w-full max-w-lg animate-rise [animation-delay:120ms]">
-      {/* Radar */}
-      <div aria-hidden className="absolute -right-10 -top-12 hidden size-44 sm:block">
-        <div className="absolute inset-0 rounded-full border border-primary/20" />
-        <div className="absolute inset-6 rounded-full border border-primary/15" />
-        <div className="absolute inset-12 rounded-full border border-primary/10" />
-        <div className="absolute inset-0 animate-radar rounded-full bg-[conic-gradient(from_0deg,transparent_75%,color-mix(in_oklch,var(--primary)_35%,transparent))]" />
-        <span className="absolute left-[30%] top-[28%] size-1.5 rounded-full bg-primary animate-ping-slow" />
-        <span className="absolute left-[66%] top-[58%] size-1.5 rounded-full bg-primary" />
-      </div>
-
-      <div className="relative rounded-2xl border bg-card/80 p-4 shadow-2xl shadow-black/40 backdrop-blur-xl">
-        <div className="flex items-center justify-between border-b pb-3">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <span className="relative flex size-2">
-              <span className="absolute inset-0 rounded-full bg-primary animate-ping-slow" />
-              <span className="relative size-2 rounded-full bg-primary" />
+    <section className={styles.story} aria-label="How a public conversation becomes a reviewed reply">
+      <article className={`${styles.beat} ${styles.beatOne}`}>
+        <p className={styles.beatLabel}><span aria-hidden="true">1</span>The conversation</p>
+        <div className={styles.post}>
+          <div className={styles.postStamp}>
+            <span className={styles.postSource}>
+              <Image src="/brands/reddit.svg" alt="" width={16} height={16} unoptimized />
+              r/SaaS
             </span>
-            Scout is hunting…
+            <span aria-hidden="true">·</span>
+            <span>2 days ago</span>
+            <span className={styles.publicTag}>Public post</span>
           </div>
-          <span className="font-mono text-xs text-muted-foreground">23 leads found</span>
+          <p className={styles.postTitle}>Client approvals are eating our week</p>
+          <p className={styles.postBody}>
+            We&apos;ve outgrown spreadsheets for client approvals. Anyone using{" "}
+            <mark className={`${styles.marker} ${styles.markerSweep}`}>something lighter than Asana</mark> that doesn&apos;t need a week of setup?
+          </p>
+          <p className={styles.postMeta}>41 upvotes · 128 comments</p>
         </div>
+      </article>
 
-        <div className="relative mt-3 h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full w-2/3 rounded-full bg-primary" />
-          <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+      <span className={styles.flowLink} aria-hidden="true" />
+
+      <article className={`${styles.beat} ${styles.beatTwo}`}>
+        <p className={styles.beatLabel}><span aria-hidden="true">2</span>What Flowmuse saw</p>
+        <div className={styles.read}>
+          <p className={styles.readEcho}>&ldquo;…something lighter than Asana…&rdquo;</p>
+          <ul className={styles.readList}>
+            <li>Asks for a recommendation</li>
+            <li>Names a workflow problem</li>
+            <li>Compares with an incumbent</li>
+          </ul>
+          <div className={styles.scores}>
+            <span>Intent <b>High</b></span>
+            <span>Fit <b>Strong</b></span>
+            <span>Recency <b>2 days</b></span>
+          </div>
         </div>
+      </article>
 
-        <ul className="mt-4 space-y-2.5">
-          {PREVIEW_LEADS.map((lead, i) => (
-            <li
-              key={lead.author}
-              className="animate-rise rounded-xl border bg-background/60 p-3"
-              style={{ animationDelay: `${300 + i * 150}ms` }}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <PlatformIcon platform={lead.platform} />
-                  <span className="truncate text-xs text-muted-foreground">{lead.author}</span>
-                </div>
-                <ScoreBadge score={lead.score} />
-              </div>
-              <p className="mt-2 text-sm leading-snug">{lead.text}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <span className={styles.flowLink} aria-hidden="true" />
 
-      <div className="absolute -bottom-6 -left-6 hidden animate-float items-center gap-2.5 rounded-xl border bg-popover px-3.5 py-2.5 text-sm shadow-xl sm:flex">
-        <Mail className="size-4 text-primary" />
-        <span>Public email found</span>
-      </div>
-    </div>
+      <article className={`${styles.beat} ${styles.beatThree}`}>
+        <p className={styles.beatLabel}><span aria-hidden="true">3</span>The draft</p>
+        <div className={styles.draft}>
+          <div className={styles.draftHead}>
+            <span className={styles.draftTitle}>Reply draft</span>
+            <span className={styles.draftTag}>Not sent · review first</span>
+          </div>
+          {editing ? (
+            <textarea className={styles.draftEditor} value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Edit the sample reply draft" />
+          ) : (
+            <p className={styles.draftBody}>{draft}</p>
+          )}
+          <div className={styles.draftActions}>
+            <button type="button" onClick={() => setEditing((value) => !value)}>{editing ? "Done" : "Edit"}</button>
+            <button type="button" onClick={copyDraft} aria-live="polite">{copied ? "Copied" : "Copy"}</button>
+          </div>
+        </div>
+      </article>
+    </section>
   );
 }
 
-function DraftPreview() {
+function Signal({ label, value, reason }: { label: string; value: string; reason: string }) {
+  return <div className={styles.signalRow}><div><span className={styles.signalLabel}>{label}</span><p>{reason}</p></div><span className={styles.signalValue}>{value}</span></div>;
+}
+
+function PlanCard({ slug, cadence, signedIn }: { slug: PublicPlanSlug; cadence: BillingInterval; signedIn: boolean }) {
+  const spotlight = useSpotlight();
+  const plan = PLAN_CATALOG[slug];
+  const isFree = slug === "free";
+  const featured = plan.featured;
+  const monthlyCents = plan.monthlyPriceCents;
+  const annualTotalCents = plan.annualTotalCents;
+  const shownCents = isFree ? 0 : cadence === "monthly" ? monthlyCents : Math.round(annualTotalCents / 12);
+  const priceLabel = formatUsdCents(shownCents);
+  const checkoutHref = signedIn ? isFree ? "/dashboard" : "/billing" : isFree ? "/sign-up" : `/sign-up?plan=${slug}&cadence=${cadence}`;
+  const actionLabel = signedIn ? isFree ? "Open dashboard" : `Select ${plan.name}` : isFree ? "Start free" : featured ? "Start 7-day trial or subscribe" : `Choose ${plan.name}`;
+  const featureLines = [
+    `${plan.monthlyCredits} search credits per month`,
+    `Up to ${plan.maxLeadsPerSearch} leads per search`,
+    `${plan.maxBusinesses} ${plan.maxBusinesses === 1 ? "business" : "businesses"} · ${plan.maxSeats} ${plan.maxSeats === 1 ? "user seat" : "user seats"}`,
+    DEEP_SEARCH_ENABLED && plan.features.deepSearch ? "Quick and deep search" : "Quick search",
+    ...(!DEEP_SEARCH_ENABLED && plan.features.deepSearch ? ["Deep search — coming soon"] : []),
+    plan.maxActiveSchedules === 0 ? "No scheduled searches" : plan.maxActiveSchedules === 1 ? "1 weekly schedule" : `Up to ${plan.maxActiveSchedules} active schedules`,
+    plan.features.crmSync ? "CRM sync and connected apps" : plan.features.basicIntegrations ? plan.connectedAppsLimit === null ? "Alerts and connected apps" : `Alerts and up to ${plan.connectedAppsLimit} connected apps` : "Lead management and outreach drafts",
+    plan.features.whiteLabelExports ? "White-label exports and priority processing" : null,
+  ].filter((feature): feature is string => Boolean(feature));
+
   return (
-    <div className="relative rounded-2xl border bg-card p-5 shadow-2xl shadow-black/30">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <PlatformIcon platform="reddit" size="lg" />
-          <div>
-            <div className="text-sm font-medium">u/dana_builds</div>
-            <div className="text-xs text-muted-foreground">r/SaaS · 2h ago</div>
-          </div>
-        </div>
-        <ScoreBadge score={92} />
+    <article className={`${styles.planCard} ${featured ? styles.featuredPlan : ""} group relative overflow-hidden`} onMouseMove={spotlight.onMouseMove}>
+      <motion.div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" style={{ background: spotlight.background }} />
+      <div className={styles.planTitleRow}><p className={styles.planName}>{plan.name}</p>{featured && <span className={styles.popularTag}>Most popular</span>}</div>
+      <p className={styles.planTagline}>{plan.tagline}</p>
+      <div className={styles.planPriceBlock}>
+        <p className={styles.planPrice}>{priceLabel}<span>/month</span></p>
+        <p className={styles.planPriceNote}>{isFree ? "No card required" : cadence === "yearly" ? `Billed annually at ${formatUsdCents(annualTotalCents)}/yr (prepaid)` : "Billed monthly · Cancel anytime"}</p>
       </div>
+      <ul className={styles.planFeatures}>{featureLines.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+      <Link className={featured ? styles.button : styles.secondaryButton} href={checkoutHref}>{actionLabel}</Link>
+    </article>
+  );
+}
 
-      <blockquote className="mt-4 rounded-xl border-l-2 border-primary/60 bg-muted/50 p-3 text-sm text-muted-foreground">
-        &ldquo;Any tool that finds people actually asking for a CRM like ours? Cold lists are dead and our reply rate
-        is under 1%.&rdquo;
-      </blockquote>
+function SiteFooter() {
+  return <footer className={styles.footer}>
+    <div className={`${styles.container} ${styles.footerLinks}`}>
+      <FooterColumn title="Product" links={[["How it works", "/how-it-works"], ["Evidence", "#evidence"], ["Integrations", "#integrations"], ["Plans", "/pricing"], ["FAQ", "#faq"]]} />
+      <FooterColumn title="Who it’s for" links={[["Founders", "#who"], ["SaaS teams", "#who"], ["Agencies", "#who"], ["Growth teams", "#who"]]} />
+      <FooterColumn title="Sources" links={[["Reddit", "/reddit-lead-generation"], ["Hacker News", "#sources"], ["Bluesky", "#sources"], ["GitHub", "#sources"]]} />
+      <FooterColumn title="Company" links={[["About", "/about"], ["Contact", "/contact"], ["Privacy Policy", "/privacy"], ["Terms of service", "/terms"]]} />
+      <FooterColumn title="Follow" links={[["Product updates", "/blog"]]} />
+    </div>
+    <div className={`${styles.container} ${styles.legalRow}`}><Link href="/privacy">Privacy Policy</Link><Link href="/terms">Terms of service</Link><Link href="/privacy#cookies">Cookie Policy</Link><span>© 2026 Flowmuse · Public sources only. Results vary by source coverage.</span></div>
+    <div className={styles.footerWord} aria-hidden="true">Flowmuse</div>
+  </footer>;
+}
 
-      <div className="mt-4 rounded-xl bg-primary/5 p-3 text-xs ring-1 ring-primary/15">
-        <span className="font-medium text-primary">Why it&apos;s hot: </span>
-        <span className="text-muted-foreground">explicitly seeking a tool, describes the exact pain, B2B SaaS founder.</span>
-      </div>
+function FooterColumn({ title, links }: { title: string; links: [string, string][] }) {
+  return <div className={styles.footerColumn}><h2>{title}</h2><ul>{links.map(([label, href]) => <li key={label}><Link href={href}>{label}</Link></li>)}</ul></div>;
+}
 
-      <div className="mt-5 flex gap-1 rounded-lg bg-muted p-1 text-xs">
-        {["Reply", "DM", "Email"].map((tab, i) => (
-          <span
-            key={tab}
-            className={cn(
-              "flex-1 rounded-md py-1.5 text-center",
-              i === 0 ? "bg-background font-medium shadow-sm" : "text-muted-foreground"
+function SourceLogoGroup({ duplicate = false }: { duplicate?: boolean }) {
+  return (
+    <div className={styles.sourceGroup} aria-hidden={duplicate || undefined}>
+      {sources.map((source) => (
+        <span className={styles.sourceChip} key={source.label}>
+          <span className={styles.sourceLogo} aria-hidden="true">
+            {source.platform === "web" ? (
+              <span className={styles.webMark} aria-hidden="true" />
+            ) : source.platform in inlineSourceIcons ? (
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill={`#${inlineSourceIcons[source.platform as keyof typeof inlineSourceIcons].hex}`}
+                focusable="false"
+              >
+                <path d={inlineSourceIcons[source.platform as keyof typeof inlineSourceIcons].path} />
+              </svg>
+            ) : source.logo ? (
+              <Image src={source.logo} alt="" width={20} height={20} unoptimized />
+            ) : (
+              <span className={styles.linkedinMark}>in</span>
             )}
-          >
-            {tab}
           </span>
-        ))}
-      </div>
-      <div className="mt-3 rounded-xl border bg-background/60 p-4 text-sm leading-relaxed">
-        Been there. What moved the needle for us was replying to people who were already describing the problem,
-        not blasting lists. Happy to share the exact queries we use if useful.
-      </div>
-      <div className="mt-3 flex justify-end">
-        <span className={buttonVariants({ size: "sm", variant: "secondary" })}>
-          <Copy /> Copy draft
+          {source.label}
         </span>
-      </div>
+      ))}
     </div>
   );
 }

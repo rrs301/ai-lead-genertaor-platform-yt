@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { computers, db, socialConnections, type SocialPlatform, type SocialStatus } from "@/db";
 import type { PlanTransaction } from "@/lib/plans";
 import * as client from "@/lib/computer/client";
@@ -73,13 +73,30 @@ export async function setConnection(
   userId: number,
   platform: SocialPlatform,
   status: SocialStatus,
-  extra: { accountHandle?: string | null; verified?: boolean } = {}
+  extra: { accountHandle?: string | null; verified?: boolean; onlyFromStatuses?: SocialStatus[] } = {}
 ) {
   const set = {
     status,
     ...(extra.accountHandle !== undefined ? { accountHandle: extra.accountHandle } : {}),
     ...(extra.verified ? { lastVerifiedAt: sql`now()` } : {}),
   };
+  if (extra.onlyFromStatuses?.length) {
+    // Conditional transition: never overwrite a status outside the allowed
+    // set (e.g. an explicit disconnect) when marking connected from a resume.
+    const [updated] = await db
+      .update(socialConnections)
+      .set(set)
+      .where(and(
+        eq(socialConnections.userId, userId),
+        eq(socialConnections.platform, platform),
+        inArray(socialConnections.status, extra.onlyFromStatuses)
+      ))
+      .returning({ id: socialConnections.id });
+    if (updated) return;
+    const [existing] = await db.select({ id: socialConnections.id }).from(socialConnections)
+      .where(and(eq(socialConnections.userId, userId), eq(socialConnections.platform, platform))).limit(1);
+    if (existing) return;
+  }
   await db
     .insert(socialConnections)
     .values({ userId, platform, status, accountHandle: extra.accountHandle ?? null, lastVerifiedAt: extra.verified ? new Date() : null })

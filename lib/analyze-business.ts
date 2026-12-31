@@ -1,6 +1,7 @@
 import type { BusinessProfile } from "@/lib/business-schema";
+import type { TargetingPreferences } from "@/lib/targeting";
 
-export type BusinessInput = { name: string; website: string; description: string };
+export type BusinessInput = { name: string; website: string; description: string; targetingPreferences: TargetingPreferences };
 
 /** The analyzed business as shown in the review step (and stored in the `businesses` table). */
 export type BusinessDetails = BusinessInput &
@@ -44,7 +45,12 @@ export async function analyzeBusiness(
 
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => null);
-    throw new Error(data?.error || `Analysis failed (${res.status})`);
+    if (data?.error) throw new Error(data.error);
+    throw new Error(
+      res.status >= 500
+        ? "The analysis service failed to start. Please try again in a moment."
+        : `Analysis failed (${res.status})`
+    );
   }
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

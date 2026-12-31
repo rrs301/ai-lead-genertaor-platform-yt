@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_TARGETING_PREFERENCES, targetingPreferencesSchema } from "@/lib/targeting";
 
 /* Shared by the API route (server) and the dialog (client). No secrets here. */
 
@@ -36,6 +37,7 @@ export const businessInputSchema = z.object({
       return url;
     }),
   description: z.string().trim().max(2000).default(""),
+  targetingPreferences: targetingPreferencesSchema.default(DEFAULT_TARGETING_PREFERENCES),
 });
 
 const str = z.string().trim();

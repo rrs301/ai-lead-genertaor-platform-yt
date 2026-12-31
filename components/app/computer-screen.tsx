@@ -85,6 +85,8 @@ export function ComputerScreen({
           <iframe
             src={url}
             title="Live cloud computer"
+            sandbox="allow-scripts allow-same-origin allow-forms"
+            referrerPolicy="no-referrer"
             tabIndex={-1}
             className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"
             style={{ width: SCREEN_W, height: SCREEN_H, transform: `scale(${scale})` }}
@@ -103,6 +105,8 @@ export function ComputerScreen({
           key={url}
           src={url}
           title="Live cloud computer"
+          sandbox="allow-scripts allow-same-origin allow-forms"
+          referrerPolicy="no-referrer"
           className="absolute inset-0 size-full border-0"
           allow="clipboard-read; clipboard-write"
           onError={onReload}

@@ -1,0 +1,257 @@
+name: CI/CD
+
+# Solo pipeline:
+#   PR to main        -> check + test + build        (required to merge)
+#   push to main      -> check + test + build + smoke (polls prod /api/health
+#                        until the new commit answers) + auto-rollback on
+#                        smoke failure (needs VERCEL_TOKEN secret, see runbook)
+# Vercel deploys preview on every branch push and production on merge to main.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Superseded PR runs can cancel; main-push runs (deploy + smoke) never cancel.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/flowmuse
+      APP_URL: https://flowmuse.example.com
+      # JOBS_API_URL/JOBS_API_KEY deliberately unset: cloudhikeConfig() must stay
+      # null so schedule sync skips (a fake public JOBS url makes it try to fetch
+      # jobs.example.com and fail). jobs-config tests set their own env vars.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      # Started manually instead of `services:` because Docker Hub anonymous
+      # pulls get 429 rate-limited on shared runner IPs; the runner's built-in
+      # retry only waits seconds. Falls back to AWS ECR Public's mirror of
+      # Docker Official Images, which has separate limits.
+      - name: Start Postgres (pull with backoff + registry fallback)
+        run: |
+          pull_postgres() {
+            docker pull postgres:16 && return 0
+            echo "::warning::docker.io pull failed; trying ECR Public mirror"
+            docker pull public.ecr.aws/docker/library/postgres:16 \
+              && docker tag public.ecr.aws/docker/library/postgres:16 postgres:16 \
+              && return 0
+            return 1
+          }
+          for i in $(seq 1 10); do
+            if pull_postgres; then break; fi
+            echo "::warning::postgres:16 pull attempt $i failed; retrying in 15s"
+            sleep 15
+          done
+          docker image inspect postgres:16 > /dev/null
+          docker run -d --name postgres-test \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=flowmuse \
+            -p 5432:5432 postgres:16
+          for i in $(seq 1 30); do
+            if docker exec postgres-test pg_isready -U postgres > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec postgres-test pg_isready -U postgres
+      - name: Apply migrations
+        run: npm run db:migrate
+      - name: Billing, workspace and job tests
+        run: npm test
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+        env:
+          # Real secrets only on trusted push-to-main / manual runs. Pull-request
+          # runs execute PR-controlled build code, so they must never see
+          # production secrets in the environment (dummy placeholders instead).
+          NODE_ENV: production
+          DATABASE_URL: ${{ github.event_name != 'pull_request' && secrets.DATABASE_URL || 'postgres://build:build@localhost:5432/build' }}
+          DIRECT_URL: ${{ github.event_name != 'pull_request' && secrets.DIRECT_URL || 'postgres://build:build@localhost:5432/build' }}
+          NEON_AUTH_BASE_URL: ${{ github.event_name != 'pull_request' && secrets.NEON_AUTH_BASE_URL || 'https://example.com/auth' }}
+          NEON_AUTH_COOKIE_SECRET: ${{ github.event_name != 'pull_request' && secrets.NEON_AUTH_COOKIE_SECRET || 'build-secret-placeholder-32-chars-min' }}
+          REQUESTY_API_KEY: ${{ github.event_name != 'pull_request' && secrets.REQUESTY_API_KEY || 'build-placeholder' }}
+          RESEND_API_KEY: ${{ github.event_name != 'pull_request' && secrets.RESEND_API_KEY || 're_build_placeholder' }}
+          RESEND_FROM_EMAIL: ${{ github.event_name != 'pull_request' && secrets.RESEND_FROM_EMAIL || 'Flowmuse <build@example.com>' }}
+          NEXT_PUBLIC_APP_URL: ${{ github.event_name != 'pull_request' && secrets.NEXT_PUBLIC_APP_URL || 'https://flowmuse.app' }}
+          NEXT_PUBLIC_SITE_URL: ${{ github.event_name != 'pull_request' && secrets.NEXT_PUBLIC_SITE_URL || 'https://flowmuse.app' }}
+          APP_URL: ${{ github.event_name != 'pull_request' && secrets.APP_URL || 'https://flowmuse.app' }}
+
+  smoke:
+    name: smoke
+    # Only after a merge to main triggers the production deploy.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROD_URL: https://flowmuse.app
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - name: Wait for the new production deployment to answer
+        run: |
+          for i in $(seq 1 30); do
+            body=$(curl -fsS --max-time 15 "$PROD_URL/api/health" 2>/dev/null || true)
+            ver=$(printf '%s' "$body" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("version") or "")' 2>/dev/null || true)
+            if [ "$ver" = "$EXPECTED_SHA" ]; then
+              printf '%s' "$body" > /tmp/health.json
+              echo "Production is serving $EXPECTED_SHA"
+              exit 0
+            fi
+            echo "attempt $i: serving=${ver:-unknown} expected=$EXPECTED_SHA"
+            sleep 20
+          done
+          echo "::error::Production did not reach the expected commit within ~10 minutes."
+          exit 1
+      - name: Assert critical health checks
+        run: |
+          python3 - <<'PY'
+          import json
+          h = json.load(open("/tmp/health.json"))
+          print(json.dumps(h, indent=2))
+          checks = h.get("checks", {})
+          hard = ["database", "jobs", "ai", "paymentsProducts"]
+          soft = ["payments", "auth", "email", "monitoring", "creditPacks"]
+          # paymentsProducts became a hard assert once BACHS_WEBHOOK_SECRET and
+          # every product ID were set in production (SOLO-RUNBOOK known item).
+          for name in hard:
+            assert checks.get(name, {}).get("ok") is True, f"critical check failed: {name} -> {checks.get(name)}"
+          for name in soft:
+            if checks.get(name, {}).get("ok") is not True:
+              print(f"::warning::{name} not ok: {checks.get(name, {}).get('reason')}")
+          assert h.get("ok") is True, "overall health ok != true"
+          print("Smoke test PASSED")
+          PY
+      - name: Verify search/AI discoverability endpoints
+        run: |
+          for path in robots.txt sitemap.xml llms.txt; do
+            curl -fsS --max-time 20 "$PROD_URL/$path" -o "/tmp/$path" || { echo "::error::$path not reachable"; exit 1; }
+          done
+          grep -q "Sitemap: https://flowmuse.app/sitemap.xml" /tmp/robots.txt || { echo "::error::robots.txt missing canonical sitemap"; exit 1; }
+          grep -q "<loc>https://flowmuse.app/pricing</loc>" /tmp/sitemap.xml || { echo "::error::sitemap missing /pricing"; exit 1; }
+          grep -qi "flowmuse" /tmp/llms.txt || { echo "::error::llms.txt looks wrong"; exit 1; }
+          echo "Discoverability endpoints OK (robots.txt, sitemap.xml, llms.txt)"
+      - name: Submit URLs to IndexNow (Bing/Yandex fast indexing)
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request
+          key = "4347d5c8db2c930e210e3d3d64fd0af1"
+          sitemap = urllib.request.urlopen("https://flowmuse.app/sitemap.xml", timeout=20).read().decode()
+          urls = re.findall(r"<loc>([^<]+)</loc>", sitemap)
+          payload = json.dumps({
+              "host": "flowmuse.app",
+              "key": key,
+              "keyLocation": f"https://flowmuse.app/{key}.txt",
+              "urlList": urls,
+          }).encode()
+          req = urllib.request.Request("https://api.indexnow.org/indexnow", data=payload, headers={"Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              print(f"IndexNow accepted {len(urls)} URLs -> HTTP {r.status}")
+          PY
+
+  rollback:
+    name: rollback
+    if: always() && needs.smoke.result == 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      EXPECTED_SHA: ${{ github.sha }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_PROJECT_ID: prj_kMIYv8ahEnieWsbFCUIuRVYqAKTH
+      VERCEL_TEAM_ID: team_NWuXhdH47ncofSuxRHF6eE5m
+    steps:
+      - name: Open an issue so the failure is never silent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Production smoke test failed for $EXPECTED_SHA — check deploy" \
+            --body "The post-merge smoke job failed for commit $EXPECTED_SHA (run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Investigate /api/health on production, then fix forward or roll back manually. Auto-rollback (if VERCEL_TOKEN is configured) runs in the same workflow run." \
+          || echo "issue creation failed (non-fatal)"
+      - name: Promote the previous production deployment
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::warning::VERCEL_TOKEN secret is not set — skipping auto-rollback. See docs/SOLO-RUNBOOK.md to enable it."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token = os.environ["VERCEL_TOKEN"]
+          project = os.environ["VERCEL_PROJECT_ID"]
+          team = os.environ["VERCEL_TEAM_ID"]
+          expected = os.environ["EXPECTED_SHA"]
+          def call(method, url, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              headers = {"Authorization": f"Bearer {token}"}
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, method=method, headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode() or "{}")
+          listing = call("GET", f"https://api.vercel.com/v6/deployments?projectId={project}&teamId={team}&target=production&state=READY&limit=20")
+          candidates = [d for d in listing.get("deployments", []) if (d.get("meta") or {}).get("githubCommitSha") != expected]
+          if not candidates:
+              raise SystemExit("No previous READY production deployment found to roll back to.")
+          target = candidates[0]
+          print(f"Rolling back to deployment {target.get('uid')} ({target.get('url')}) commit {(target.get('meta') or {}).get('githubCommitSha')}")
+          result = call("POST", f"https://api.vercel.com/v10/projects/{project}/promote/{target['uid']}?teamId={team}", body={})
+          print("Promoted:", json.dumps(result)[:300])
+          PY

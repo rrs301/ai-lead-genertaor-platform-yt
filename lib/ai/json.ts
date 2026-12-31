@@ -1,10 +1,8 @@
 import "server-only";
 import type { z } from "zod";
-import type {
-  ChatCompletionCreateParamsNonStreaming,
-  ChatCompletionMessageParam,
-} from "openai/resources/chat/completions";
-import { isK3, kimi, kimiConfig } from "@/lib/ai/kimi";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import { aiChat, type AiTask } from "@/lib/ai/model-routing";
+import { isAiBudgetExceeded, type RunCost } from "@/lib/ai/tools/shared";
 
 /** Pulls the JSON object out of a model reply (tolerates code fences / stray prose). */
 export function extractJson(content: string): unknown {
@@ -23,26 +21,29 @@ function issues(err: z.ZodError) {
 }
 
 /**
- * One Kimi call that must return JSON matching `schema`. Invalid JSON is retried once with the
+ * One AI call that must return JSON matching `schema`. Invalid JSON is retried once with the
  * validation error; a second failure returns null (the caller skips that item).
  * API errors (auth, rate limit, abort) are thrown.
+ * `task` selects the configured model route (see model-routing.ts); unset keeps the default route.
  */
 export async function kimiJson<S extends z.ZodType>(
   schema: S,
   system: string,
   user: string,
-  { signal, maxTokens = 8_000 }: { signal?: AbortSignal; maxTokens?: number } = {}
+  { signal, maxTokens = 8_000, cost, task }: { signal?: AbortSignal; maxTokens?: number; cost?: RunCost; task?: AiTask } = {}
 ): Promise<z.infer<S> | null> {
-  const { model, reasoningEffort } = kimiConfig();
   const messages: ChatCompletionMessageParam[] = [
     { role: "system", content: system },
     { role: "user", content: user },
   ];
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const params: ChatCompletionCreateParamsNonStreaming = { model, messages, max_tokens: maxTokens };
-    if (isK3(model)) params.reasoning_effort = reasoningEffort;
-    const res = await kimi().chat.completions.create(params, { signal });
+    if (isAiBudgetExceeded(cost)) {
+      console.warn("[kimiJson] execution AI budget reached, stopping further calls");
+      return null;
+    }
+    const res = await aiChat(task, { messages, max_tokens: maxTokens }, { signal, cost });
+    if (attempt > 0 && cost) cost.retryCount += 1;
     const message = res.choices[0]?.message;
     const content = message?.content ?? "";
 

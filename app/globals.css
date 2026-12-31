@@ -6,6 +6,7 @@
 
 @theme inline {
     --font-heading: var(--font-geist);
+    --font-display: var(--font-display);
     --font-sans: var(--font-geist);
     --font-mono: var(--font-geist-mono);
     --color-sidebar-ring: var(--sidebar-ring);
@@ -39,6 +40,19 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    --color-brand: var(--brand);
+    --color-brand-bright: var(--brand-bright);
+    --color-brand-deep: var(--brand-deep);
+    --color-brand-ink: var(--brand-ink);
+    --color-ink-tertiary: var(--ink-tertiary);
+    --color-surface-raised: var(--surface-raised);
+    --color-border-strong: var(--border-strong);
+    --color-score-hot: var(--score-hot);
+    --color-score-warm: var(--score-warm);
+    --color-score-cool: var(--score-cool);
+    --color-pastel-lime: var(--pastel-lime);
+    --color-pastel-cream: var(--pastel-cream);
+    --color-pastel-sage: var(--pastel-sage);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -49,72 +63,88 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    color-scheme: dark;
+    --background: #000000;
+    --foreground: #ffffff;
+    --card: #0a0a0a;
+    --card-foreground: #ffffff;
+    --popover: #0a0a0a;
+    --popover-foreground: #ffffff;
+    --primary: #A3E635;
+    --primary-foreground: #000000;
+    --secondary: #171717;
+    --secondary-foreground: #ffffff;
+    --muted: #141414;
+    --muted-foreground: #a3a3a3;
+    --accent: #171717;
+    --accent-foreground: #ffffff;
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: rgba(255, 255, 255, 0.12);
+    --input: rgba(255, 255, 255, 0.16);
+    --ring: #A3E635;
+    --chart-1: #A3E635;
+    --chart-2: #ffffff;
+    --chart-3: #a3a3a3;
+    --chart-4: #737373;
+    --chart-5: #d4d4d4;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar: #050505;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #A3E635;
+    --sidebar-primary-foreground: #000000;
+    --sidebar-accent: #141414;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgba(255, 255, 255, 0.1);
+    --sidebar-ring: #A3E635;
+    --brand: var(--primary);
+    --brand-bright: #A3E635;
+    --brand-deep: #65A30D;
+    --brand-ink: #A3E635;
+    --ink-tertiary: #8a8a8a;
+    --surface-raised: #141414;
+    --border-strong: rgba(255, 255, 255, 0.2);
+    --score-hot: #A3E635;
+    --score-warm: #ffffff;
+    --score-cool: #a3a3a3;
+    --pastel-lime: #141414;
+    --pastel-cream: #141414;
+    --pastel-sage: #121212;
 }
 
-.dark {
-    --background: oklch(0.135 0.006 265);
-    --foreground: oklch(0.97 0.003 265);
-    --card: oklch(0.175 0.007 265);
-    --card-foreground: oklch(0.97 0.003 265);
-    --popover: oklch(0.19 0.007 265);
-    --popover-foreground: oklch(0.97 0.003 265);
-    --primary: oklch(0.9 0.19 125);
-    --primary-foreground: oklch(0.2 0.04 125);
-    --secondary: oklch(0.23 0.008 265);
-    --secondary-foreground: oklch(0.97 0.003 265);
-    --muted: oklch(0.22 0.008 265);
-    --muted-foreground: oklch(0.68 0.012 265);
-    --accent: oklch(0.24 0.01 265);
-    --accent-foreground: oklch(0.97 0.003 265);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 8%);
-    --input: oklch(1 0 0 / 12%);
-    --ring: oklch(0.9 0.19 125 / 60%);
-    --chart-1: oklch(0.9 0.19 125);
-    --chart-2: oklch(0.75 0.14 200);
-    --chart-3: oklch(0.7 0.17 300);
-    --chart-4: oklch(0.78 0.15 60);
-    --chart-5: oklch(0.65 0.2 15);
-    --sidebar: oklch(0.155 0.006 265);
-    --sidebar-foreground: oklch(0.97 0.003 265);
-    --sidebar-primary: oklch(0.9 0.19 125);
-    --sidebar-primary-foreground: oklch(0.2 0.04 125);
-    --sidebar-accent: oklch(0.23 0.008 265);
-    --sidebar-accent-foreground: oklch(0.97 0.003 265);
-    --sidebar-border: oklch(1 0 0 / 7%);
-    --sidebar-ring: oklch(0.9 0.19 125 / 60%);
+/* Dark brand fields for the marketing surface. Backgrounds stay neutral —
+   lime is reserved for accents (buttons, text, dots, outlines), never
+   mixed into page or section backgrounds. */
+.aurora-hero {
+  background-image:
+    radial-gradient(40% 42% at 86% -2%, rgba(120, 158, 255, 0.11) 0%, rgba(120, 158, 255, 0) 66%),
+    radial-gradient(58% 34% at 50% -8%, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, #000000 0%, #050505 100%);
+}
+
+/* One continuous dark field behind the closing CTA and footer. */
+.aurora-footer {
+  background-image:
+    radial-gradient(46% 44% at 96% 0%, rgba(120, 158, 255, 0.1) 0%, rgba(120, 158, 255, 0) 64%),
+    radial-gradient(52% 36% at 44% 100%, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 66%),
+    linear-gradient(180deg, #050505 0%, #060606 100%);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* A soft neutral wash behind a page header (no lime mixed into backgrounds). */
+.brand-glow {
+  background-image: radial-gradient(
+    64% 135% at 14% 0%,
+    rgba(255, 255, 255, 0.06),
+    transparent 74%
+  );
 }
 
 @layer base {
@@ -123,39 +153,138 @@
     }
   body {
     @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     }
   html {
     @apply font-sans;
+    scroll-behavior: smooth;
     }
 }
 
-/* ---------- Scout UI extras ---------- */
-@utility bg-grid {
-  background-image:
-    linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-
-@utility glow-primary {
-  box-shadow: 0 0 0 1px oklch(0.9 0.19 125 / 25%), 0 10px 40px -10px oklch(0.9 0.19 125 / 45%);
-}
-
-@utility text-gradient {
-  background-image: linear-gradient(90deg, var(--foreground), oklch(0.9 0.19 125));
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  color: transparent;
-}
-
-@keyframes radar-sweep { to { transform: rotate(360deg); } }
-@keyframes ping-slow { 0% { transform: scale(0.8); opacity: .8 } 100% { transform: scale(2.2); opacity: 0 } }
+/* ---------- Flowmuse UI extras ---------- */
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
-@keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }
-@keyframes shimmer { 100% { transform: translateX(100%); } }
-
-@utility animate-radar { animation: radar-sweep 2.4s linear infinite; }
-@utility animate-ping-slow { animation: ping-slow 2s ease-out infinite; }
 @utility animate-rise { animation: rise-in .45s ease-out both; }
-@utility animate-float { animation: float 6s ease-in-out infinite; }
-@utility animate-shimmer { animation: shimmer 1.6s infinite; }
+
+@keyframes content-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes hero-scale-enter {
+  from { opacity: 0; transform: translateY(16px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.content-enter { animation: content-enter 560ms cubic-bezier(.16,1,.3,1) both; }
+.hero-scale-enter { animation: hero-scale-enter 680ms cubic-bezier(.16,1,.3,1) both; }
+.content-enter-delay-1 { animation-delay: 90ms; }
+.content-enter-delay-2 { animation-delay: 180ms; }
+.content-enter-delay-3 { animation-delay: 270ms; }
+.content-enter-delay-4 { animation-delay: 360ms; }
+.content-enter-delay-5 { animation-delay: 460ms; }
+.content-enter-delay-6 { animation-delay: 560ms; }
+.content-enter-delay-7 { animation-delay: 680ms; }
+
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+.editorial-grid-bg {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--border) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--border) 45%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.glass-panel {
+  background: color-mix(in srgb, var(--card) 74%, transparent);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.55),
+    0 20px 50px -28px rgba(15, 23, 42, 0.16);
+}
+
+.dark .glass-panel {
+  background: rgba(16, 17, 20, 0.66);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
+    0 24px 60px -28px rgba(0, 0, 0, 0.78);
+}
+
+.glass-card {
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 6px 24px -14px rgba(15, 23, 42, 0.1);
+}
+
+.dark .glass-card {
+  background: rgba(255, 255, 255, 0.032);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 8px 28px -16px rgba(0, 0, 0, 0.65);
+}
+
+.brand-aura {
+  background-image:
+    radial-gradient(48% 60% at 72% 24%, rgba(255, 255, 255, 0.05), transparent 72%),
+    radial-gradient(36% 48% at 18% 12%, rgba(255, 255, 255, 0.03), transparent 75%);
+}
+
+.dark .brand-aura {
+  background-image:
+    radial-gradient(50% 62% at 74% 26%, rgba(255, 255, 255, 0.045), transparent 72%),
+    radial-gradient(38% 50% at 18% 10%, rgba(255, 255, 255, 0.03), transparent 76%);
+}
+
+.brand-aura-center {
+  background-image: radial-gradient(62% 88% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 72%);
+}
+/* ---------- Auth experience ---------- */
+@keyframes auth-card-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.auth-card-rise { animation: auth-card-in 700ms cubic-bezier(.16, 1, .3, 1) both; }
+
+@keyframes auth-card-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.auth-card-bob { animation: auth-card-float 9s ease-in-out infinite; }
+
+@keyframes auth-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+.auth-particle {
+  animation-name: auth-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes auth-flow-drift {
+  from { transform: translateX(-12px); }
+  to { transform: translateX(12px); }
+}
+.auth-flow-drift { animation: auth-flow-drift 18s ease-in-out infinite alternate; }
+
+@keyframes auth-promo-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.auth-promo-enter { animation: auth-promo-in 520ms cubic-bezier(.16, 1, .3, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

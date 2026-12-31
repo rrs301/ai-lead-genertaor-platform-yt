@@ -38,8 +38,12 @@ export class ComputerError extends Error {
   }
 }
 
+export function isCloudComputerEnabled() {
+  return process.env.ENABLE_CLOUD_COMPUTER === "true";
+}
+
 export function computersConfigured() {
-  return !!(process.env.COMPUTERS_API_URL && process.env.COMPUTERS_API_KEY);
+  return isCloudComputerEnabled() && !!(process.env.COMPUTERS_API_URL && process.env.COMPUTERS_API_KEY);
 }
 
 function config() {
@@ -146,6 +150,14 @@ export async function getPreviewUrl(id: string, viewOnly: boolean, { fresh = fal
   if (!fresh && hit && hit.expires > Date.now()) return hit.url;
   const { url } = await api<{ url: string }>(`/computers/${enc(id)}/preview`, { viewOnly }, 30_000);
   if (!url) throw new ComputerError("No preview url", 502, userMessageFor(502, ""));
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      throw new Error("preview url not https");
+    }
+  } catch {
+    throw new ComputerError("Invalid preview url", 502, userMessageFor(502, ""));
+  }
   previewCache.set(key, { url, expires: Date.now() + PREVIEW_TTL_MS });
   return url;
 }
@@ -176,7 +188,7 @@ export async function exec(id: string, command: string, timeout = 20) {
 /* ---------- Browser helpers ---------- */
 
 const CDP_PORT = 9222;
-const SCRIPT = "$HOME/.scout/page-v3.py";
+const SCRIPT = "$HOME/.flowmuse/page-v3.py";
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /**
@@ -279,14 +291,14 @@ print(json.dumps(d))
  * DevTools port on the first start) and that the read_page helper is installed.
  */
 export async function ensureBrowser(id: string, startUrl = "about:blank") {
-  const install = `mkdir -p "$HOME/.scout" && [ -f "${SCRIPT}" ] || cat > "${SCRIPT}" <<'SCOUT_EOF'\n${PAGE_SCRIPT}SCOUT_EOF`;
+  const install = `mkdir -p $HOME/.flowmuse && [ -f "${SCRIPT}" ] || cat > "${SCRIPT}" <<'FLOWMUSE_EOF'\n${PAGE_SCRIPT}FLOWMUSE_EOF`;
   // Match process names exactly (pgrep -f would also match this shell's own command line).
-  const check = `(pgrep -x chrome || pgrep -x chromium || pgrep -x chromium-browser) >/dev/null && echo SCOUT_BROWSER_OPEN || echo SCOUT_BROWSER_CLOSED`;
+  const check = `(pgrep -x chrome || pgrep -x chromium || pgrep -x chromium-browser) >/dev/null && echo FLOWMUSE_BROWSER_OPEN || echo FLOWMUSE_BROWSER_CLOSED`;
   const { output } = await exec(id, `${install}\n${check}`);
-  if (output.includes("SCOUT_BROWSER_OPEN")) return false;
+  if (output.includes("FLOWMUSE_BROWSER_OPEN")) return false;
   await exec(
     id,
-    `nohup google-chrome --no-first-run --no-default-browser-check --start-maximized --remote-debugging-port=${CDP_PORT} --user-data-dir="$HOME/.config/scout-chrome" ${q(startUrl)} >/dev/null 2>&1 &`
+    `nohup google-chrome --no-first-run --no-default-browser-check --start-maximized --remote-debugging-port=${CDP_PORT} --user-data-dir="$HOME/.config/flowmuse-chrome" ${q(startUrl)} >/dev/null 2>&1 &`
   );
   await sleep(4_000);
   return true;
@@ -389,7 +401,7 @@ const CENTER_JS = `const centre=(el)=>{el.scrollIntoView({block:'center',behavio
 
 function expandExpr() {
   return `(()=>{const ALLOW=new RegExp(${JSON.stringify(EXPAND_ALLOW)},'i'),DENY=new RegExp(${JSON.stringify(CLICK_DENY)},'i');${CENTER_JS}
-for(const el of document.querySelectorAll('button,[role=button],a,span')){const owner=el.closest('button,[role=button],a')||el;if(owner.dataset.scoutClicked)continue;if(el.closest(${JSON.stringify(CLICK_SKIP)}))continue;const t=(el.innerText||el.getAttribute('aria-label')||'').trim().replace(/\\s+/g,' ');if(!t||t.length>40||!ALLOW.test(t)||DENY.test(t))continue;const href=owner.getAttribute&&owner.getAttribute('href')||'';if(/(messages?|compose|settings|login|signup|i\\/flow)/i.test(href))continue;const c=centre(owner);if(!c)continue;owner.dataset.scoutClicked='1';return JSON.stringify({...c,label:t})}return null})()`;
+for(const el of document.querySelectorAll('button,[role=button],a,span')){const owner=el.closest('button,[role=button],a')||el;if(owner.dataset.flowmuseClicked)continue;if(el.closest(${JSON.stringify(CLICK_SKIP)}))continue;const t=(el.innerText||el.getAttribute('aria-label')||'').trim().replace(/\\s+/g,' ');if(!t||t.length>40||!ALLOW.test(t)||DENY.test(t))continue;const href=owner.getAttribute&&owner.getAttribute('href')||'';if(/(messages?|compose|settings|login|signup|i\\/flow)/i.test(href))continue;const c=centre(owner);if(!c)continue;owner.dataset.flowmuseClicked='1';return JSON.stringify({...c,label:t})}return null})()`;
 }
 
 function clickTextExpr(snippet: string) {

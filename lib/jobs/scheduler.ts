@@ -6,10 +6,14 @@ import { z } from "zod";
 import { businesses, db, leadScheduleDeliveries, leadSchedules, users, type LeadSchedule } from "@/db";
 import { computersConfigured } from "@/lib/computer/client";
 import { connectedPlatforms, getComputerRow } from "@/lib/computer/store";
+import { syncCreditBalanceInTx } from "@/lib/credits";
+import { resolveUserEntitlements, type PlanTransaction } from "@/lib/entitlements";
 import { cloudhikeConfig, startLeadRun } from "@/lib/jobs/runner";
 import { createLeadRun, getActiveRun } from "@/lib/leads";
-import { canUseSchedules, getPlan, lockLeadQuota, PLANS, type Plan, type PlanTransaction } from "@/lib/plans";
+import { canUseSchedules, lockLeadQuota, PLANS, type Plan } from "@/lib/plans";
+import { DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 import { scheduleSchema, type ScheduleInput } from "@/lib/schedule-schema";
+import { createScheduleAlert } from "@/lib/notifications";
 
 export class ScheduleError extends Error {}
 
@@ -17,6 +21,8 @@ type Undo = (tx: PlanTransaction) => Promise<unknown>;
 
 const duplicateMessage = "This business already has a schedule at that time and frequency.";
 const deepFallbackNotice = "No cloud computer with connected socials is available. Showing quick-search web results.";
+const deepComingSoonNotice = "Deep search is coming soon. This schedule ran as a Quick search instead.";
+const deepScheduleComingSoonMessage = "Deep search schedules are coming soon. Create this schedule with Quick search for now.";
 
 function scheduleFields(input: ScheduleInput) {
   const [hour, minute] = input.timeOfDay.split(":").map(Number);
@@ -113,23 +119,31 @@ async function scheduleChange<T>(userId: number, change: (tx: PlanTransaction, u
   }
 }
 
-async function ownerPlan(tx: PlanTransaction, userId: number) {
-  const [user] = await tx.select({ plan: users.plan }).from(users).where(eq(users.id, userId));
-  if (!user) throw new ScheduleError("Account not found.");
-  return getPlan(user);
+async function ownerEntitlements(tx: PlanTransaction, userId: number) {
+  return resolveUserEntitlements(userId, tx);
 }
 
-async function requirePro(tx: PlanTransaction, userId: number) {
-  const plan = await ownerPlan(tx, userId);
-  if (!canUseSchedules(plan)) throw new ScheduleError("Scheduled searches require Pro.");
-  return plan;
+async function requireSchedulesEnabled(tx: PlanTransaction, userId: number, frequency?: ScheduleInput["frequency"]) {
+  const ent = await ownerEntitlements(tx, userId);
+  if (ent.suspended) throw new ScheduleError("Your account is suspended.");
+  if (ent.paidFeaturesRestricted) {
+    throw new ScheduleError("Your subscription payment is past due. Update your payment method in Billing to use schedules.");
+  }
+  if (!ent.limits.features.recurringSchedules || !canUseSchedules(ent.effectivePlan)) {
+    throw new ScheduleError("Recurring schedules require Starter, Growth, or Agency.");
+  }
+  if (frequency && !ent.limits.allowedScheduleFrequencies.includes(frequency)) {
+    throw new ScheduleError(
+      `${PLANS[ent.effectivePlan].name} supports ${ent.limits.allowedScheduleFrequencies.join(", ")} schedules only. Upgrade to Growth for daily or weekday schedules.`
+    );
+  }
+  return ent;
 }
 
-async function requireActiveSlot(tx: PlanTransaction, userId: number, plan: Plan) {
+async function requireActiveSlot(tx: PlanTransaction, userId: number, limit: number) {
   const [{ active }] = await tx.select({ active: count() }).from(leadSchedules)
     .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)));
-  const limit = PLANS[plan].activeSchedules;
-  if (active >= limit) throw new ScheduleError(`You can have up to ${limit} enabled schedules. Pause one to continue.`);
+  if (active >= limit) throw new ScheduleError(`You can have up to ${limit} enabled schedule${limit === 1 ? "" : "s"} on your current plan. Pause one or upgrade to continue.`);
 }
 
 async function ownedSchedule(tx: PlanTransaction, userId: number, id: string) {
@@ -165,10 +179,11 @@ async function syncSchedule(tx: PlanTransaction, undos: Undo[], schedule: LeadSc
 }
 
 export async function createSchedule(userId: number, input: ScheduleInput) {
+  if (input.mode === "deep" && !DEEP_SEARCH_ENABLED) throw new ScheduleError(deepScheduleComingSoonMessage);
   const target = scheduleFields(scheduleSchema.parse(input));
   return scheduleChange(userId, async (tx, undos) => {
-    const plan = await requirePro(tx, userId);
-    await requireActiveSlot(tx, userId, plan);
+    const ent = await requireSchedulesEnabled(tx, userId, target.frequency);
+    await requireActiveSlot(tx, userId, ent.limits.maxActiveSchedules);
     await validateTarget(tx, userId, target);
     const [schedule] = await tx.insert(leadSchedules).values({
       ...target, userId, nextRunAt: nextRun({ ...target, enabled: true }),
@@ -178,9 +193,10 @@ export async function createSchedule(userId: number, input: ScheduleInput) {
 }
 
 export async function updateSchedule(userId: number, id: string, input: ScheduleInput) {
+  if (input.mode === "deep" && !DEEP_SEARCH_ENABLED) throw new ScheduleError(deepScheduleComingSoonMessage);
   const target = scheduleFields(scheduleSchema.parse(input));
   return scheduleChange(userId, async (tx, undos) => {
-    await requirePro(tx, userId);
+    await requireSchedulesEnabled(tx, userId, target.frequency);
     const owned = await ownedSchedule(tx, userId, id);
     if (!owned) throw new ScheduleError("Schedule not found.");
     const { schedule } = owned;
@@ -211,13 +227,13 @@ async function setEnabled(tx: PlanTransaction, undos: Undo[], schedule: LeadSche
 
 export async function toggleSchedule(userId: number, id: string, enabled: boolean) {
   return scheduleChange(userId, async (tx, undos) => {
-    const plan = await requirePro(tx, userId);
     const owned = await ownedSchedule(tx, userId, id);
     if (!owned) throw new ScheduleError("Schedule not found.");
+    const ent = await requireSchedulesEnabled(tx, userId, enabled ? owned.schedule.frequency : undefined);
     if (owned.schedule.enabled === enabled) return;
     if (enabled) {
       if (owned.businessStatus !== "ready") throw new ScheduleError("This business is unavailable.");
-      await requireActiveSlot(tx, userId, plan);
+      await requireActiveSlot(tx, userId, ent.limits.maxActiveSchedules);
     }
     await setEnabled(tx, undos, owned.schedule, enabled);
   });
@@ -244,7 +260,6 @@ async function removeSchedule(tx: PlanTransaction, undos: Undo[], schedule: Lead
 
 export async function deleteSchedule(userId: number, id: string) {
   return scheduleChange(userId, async (tx, undos) => {
-    await requirePro(tx, userId);
     const owned = await ownedSchedule(tx, userId, id);
     if (!owned) throw new ScheduleError("Schedule not found.");
     await removeSchedule(tx, undos, owned.schedule);
@@ -256,6 +271,8 @@ export async function discardOwnedBusiness(userId: number, businessId: string) {
     const [owned] = await tx.select({ id: businesses.id }).from(businesses)
       .where(and(eq(businesses.id, businessId), eq(businesses.userId, userId)));
     if (!owned) return;
+    const active = await getActiveRun(businessId, tx);
+    if (active) throw new ScheduleError("Stop the active lead search before deleting this business.");
     const schedules = await tx.select().from(leadSchedules)
       .where(and(eq(leadSchedules.businessId, businessId), eq(leadSchedules.userId, userId)));
     for (const schedule of schedules) await removeSchedule(tx, undos, schedule);
@@ -264,17 +281,28 @@ export async function discardOwnedBusiness(userId: number, businessId: string) {
 }
 
 export async function setUserPlan(userId: number, plan: Plan) {
-  // TODO: Call this from a verified Stripe subscription webhook when payments are wired up.
   return scheduleChange(userId, async (tx, undos) => {
-    if (await ownerPlan(tx, userId) === plan) return;
-    await tx.update(users).set({ plan, planUpdatedAt: new Date() }).where(eq(users.id, userId));
-    if (canUseSchedules(plan)) return;
-    const enabled = await tx.select().from(leadSchedules)
-      .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)));
-    const outcomes = await Promise.allSettled(enabled.map((schedule) => setEnabled(tx, undos, schedule, false)));
-    const failure = outcomes.find((outcome) => outcome.status === "rejected");
-    if (failure) throw failure.reason;
+    await applyPlanInTransaction(tx, undos, userId, plan);
   });
+}
+
+async function applyPlanInTransaction(tx: PlanTransaction, undos: Undo[], userId: number, plan: Plan) {
+  const ent = await ownerEntitlements(tx, userId);
+  if (ent.rawPlan === plan) return;
+  await tx.update(users).set({
+    plan,
+    subscriptionState: plan === "free" ? "free" : "active",
+    planUpdatedAt: new Date(),
+  }).where(eq(users.id, userId));
+  await syncCreditBalanceInTx(tx, userId, new Date());
+  const maxSchedules = PLANS[plan].maxActiveSchedules;
+  const enabled = await tx.select().from(leadSchedules)
+    .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)));
+  const toPause = enabled.slice(maxSchedules);
+  if (!toPause.length) return;
+  const outcomes = await Promise.allSettled(toPause.map((schedule) => setEnabled(tx, undos, schedule, false)));
+  const failure = outcomes.find((outcome) => outcome.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
 export function planToggleAllowed() {
@@ -315,10 +343,16 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
   )[0]?.userId;
   if (!userId) return { status: "ignored" } as const;
 
+  let remoteToPurge: string | null = null;
   const outcome = await scheduleChange(userId, async (tx, undos) => {
     const owned = await ownedSchedule(tx, userId, id);
-    if (manuallyRequested) await requirePro(tx, userId);
-    if (!owned || (!owned.schedule.enabled && !manuallyRequested)) return { status: "ignored" } as const;
+    if (manuallyRequested) await requireSchedulesEnabled(tx, userId, owned?.schedule.frequency);
+    if (!owned || (!owned.schedule.enabled && !manuallyRequested)) {
+      // Locally revoked but possibly still registered remotely: purge the
+      // CloudHike copy best-effort after the transaction (below).
+      if (owned?.schedule.cloudhikeScheduleId) remoteToPurge = owned.schedule.cloudhikeScheduleId;
+      return { status: "ignored" } as const;
+    }
     const { schedule, businessStatus } = owned;
     const now = new Date();
     if (!manuallyRequested && !(await recordDelivery(tx, id, request.deliveryId, now))) return { status: "ignored" } as const;
@@ -331,9 +365,28 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
       return { status, message, runId };
     }
 
-    if (!canUseSchedules(await ownerPlan(tx, userId))) {
-      // Stage the status before pausing so nextRunAt stays null.
-      const result = await record("failed", "This schedule was paused because the account no longer has Pro.");
+    const ent = await ownerEntitlements(tx, userId);
+    if (!ent.limits.features.recurringSchedules || ent.paidFeaturesRestricted || ent.suspended) {
+      const reason = ent.paidFeaturesRestricted
+        ? "This schedule was paused because the subscription payment is past due."
+        : "This schedule was paused because recurring schedules are not active on your current plan.";
+      const result = await record("failed", reason);
+      await setEnabled(tx, undos, schedule, false);
+      return result;
+    }
+    if (!ent.limits.allowedScheduleFrequencies.includes(schedule.frequency)) {
+      const result = await record("failed", `Paused: ${PLANS[ent.effectivePlan].name} allows ${ent.limits.allowedScheduleFrequencies.join(", ")} schedules only.`);
+      await setEnabled(tx, undos, schedule, false);
+      return result;
+    }
+    // Defence in depth against excess enabled schedules after a downgrade
+    // (e.g. prepaid branch): only the oldest maxActiveSchedules may fire.
+    const enabledSchedules = await tx.select({ id: leadSchedules.id }).from(leadSchedules)
+      .where(and(eq(leadSchedules.userId, userId), eq(leadSchedules.enabled, true)))
+      .orderBy(leadSchedules.createdAt);
+    const enabledIndex = enabledSchedules.findIndex((s) => s.id === id);
+    if (enabledIndex >= ent.limits.maxActiveSchedules) {
+      const result = await record("failed", `Paused: ${PLANS[ent.effectivePlan].name} allows up to ${ent.limits.maxActiveSchedules} active schedule${ent.limits.maxActiveSchedules === 1 ? "" : "s"}.`);
       await setEnabled(tx, undos, schedule, false);
       return result;
     }
@@ -341,19 +394,26 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
     const active = await getActiveRun(schedule.businessId, tx);
     if (active) return record("skipped_active", "A search is already running for this business.", active.id);
 
+    const deepPaused = schedule.mode === "deep" && !DEEP_SEARCH_ENABLED;
     const useQuickFallback = schedule.mode === "deep" && (
-      !computersConfigured() || !(await getComputerRow(userId, tx)) || !(await connectedPlatforms(userId, tx)).length
+      deepPaused || !computersConfigured() || !(await getComputerRow(userId, tx)) || !(await connectedPlatforms(userId, tx)).length
     );
+    const fallbackNotice = deepPaused ? deepComingSoonNotice : deepFallbackNotice;
     const result = await createLeadRun({
       userId, businessId: schedule.businessId, trigger: "schedule", scheduleId: id,
       mode: useQuickFallback ? "quick" : schedule.mode,
-      notice: useQuickFallback ? deepFallbackNotice : undefined,
+      notice: useQuickFallback ? fallbackNotice : undefined,
     }, tx);
-    if (result.kind === "quota") return record("skipped_quota", "Daily limit reached. Scheduled search skipped.");
+    if (result.kind === "quota") return record("skipped_quota", result.message ?? "Search credits exhausted. Scheduled search skipped.");
+    if (result.kind === "forbidden") return record("failed", result.reason ?? "This schedule cannot run on the current plan.");
     if (result.kind === "active") return record("skipped_active", "A search is already running for this business.", result.runId);
     if (result.kind !== "created") return record("failed", "This schedule is unavailable.");
-    return record("started", useQuickFallback ? deepFallbackNotice : null, result.runId);
+    return record("started", useQuickFallback ? fallbackNotice : null, result.runId);
   });
+
+  if (remoteToPurge) {
+    await cloudSchedule("DELETE", remoteToPurge).catch(() => {});
+  }
 
   if (outcome.status === "started" && outcome.runId) {
     try {
@@ -363,8 +423,12 @@ export async function runScheduledSearch(id: string, request: RunRequest) {
       const message = "The lead agent could not start.";
       await db.update(leadSchedules).set({ lastStatus: "failed", lastMessage: message })
         .where(and(eq(leadSchedules.id, id), eq(leadSchedules.lastRunId, outcome.runId), eq(leadSchedules.lastStatus, "started")));
+      await createScheduleAlert(userId, id, message).catch((e) => console.error("[notifications] Could not create schedule alert:", e));
       return { ...outcome, status: "failed" as const, message };
     }
+  }
+  if (outcome.status !== "started" && outcome.status !== "ignored" && outcome.message) {
+    await createScheduleAlert(userId, id, outcome.message).catch((e) => console.error("[notifications] Could not create schedule alert:", e));
   }
   return outcome;
 }

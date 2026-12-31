@@ -1,6 +1,7 @@
 import "server-only";
 import * as cheerio from "cheerio";
-import { CrawlError, MAX_TEXT_CHARS, assertPublicUrl, fetchHtml } from "@/lib/ai/crawler";
+import { CrawlError, MAX_TEXT_CHARS, assertPublicUrl, fetchHtml, fetchPinned, resolvePublicUrl } from "@/lib/ai/crawler";
+import { isTransient, withResilience } from "@/lib/resilience";
 import {
   BROWSER_UA,
   REQUEST_TIMEOUT_MS,
@@ -78,10 +79,16 @@ function extract(html: string, url: string): PageContent {
     .map((sel) => $(sel).first())
     .find((el) => el.length && el.text().trim().length > MIN_TEXT) ?? $("body");
 
-  root.find("br").replaceWith("\n");
-  root.find("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, section").each((_, el) => {
-    $(el).append("\n");
-  });
+  // Per-element Cheerio mutations reparse + indexOf-scan per element (O(N^2)
+  // on many-sibling pages). Bound the work: past the cap, plain text wins.
+  const brCount = root.find("br").length;
+  const blockCount = root.find("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, section").length;
+  if (brCount + blockCount <= 2_000) {
+    root.find("br").replaceWith("\n");
+    root.find("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, section").each((_, el) => {
+      $(el).append("\n");
+    });
+  }
   const text = root
     .text()
     .replace(/[ \t\f\v ]+/g, " ")
@@ -103,12 +110,33 @@ function extract(html: string, url: string): PageContent {
 async function jinaReader(url: string, signal?: AbortSignal) {
   await assertPublicUrl(url);
   await throttle("r.jina.ai", 3_000, signal);
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const res = await fetch(`https://r.jina.ai/${url}`, {
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { "user-agent": BROWSER_UA, accept: "text/plain", "x-return-format": "text" },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.text()).trim();
+  // Pinned connection to r.jina.ai, redirects never followed (a redirect could
+  // otherwise leave the validated host), body capped before it is buffered.
+  const target = await resolvePublicUrl(`https://r.jina.ai/${url}`);
+  // One retry for socket blips; backoff stays ≥ the 3s per-host spacing. Status
+  // errors and timeouts surface immediately — this is already the fallback path.
+  const res = await withResilience(
+    "r.jina.ai",
+    async (attemptSignal) => {
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      return fetchPinned(target, {
+        signal: attemptSignal ? AbortSignal.any([attemptSignal, timeout]) : timeout,
+        headers: { "user-agent": BROWSER_UA, accept: "text/plain", "x-return-format": "text" },
+        maxBytes: 1_000_000,
+      });
+    },
+    {
+      retries: 1,
+      baseDelayMs: 6_000,
+      signal,
+      // 18s ceiling: a full first attempt (10s) + the mandated 6s spacing +
+      // the start of a second attempt. The reader is a fallback — never linger.
+      totalBudgetMs: REQUEST_TIMEOUT_MS + 8_000,
+      isRetryable: (err) => isTransient(err) && (err as { name?: string }).name !== "TimeoutError",
+      label: "jinaReader",
+    }
+  );
+  if (res.status >= 300 && res.status < 400) throw new Error("Reader fallback attempted a redirect; refusing to follow it.");
+  if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
+  return res.text.trim();
 }

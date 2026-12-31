@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     {
       configured,
       computer: row ? { state: row.state } : null,
-      connections: connections.map((c) => ({
+      connections: connections.map((c: (typeof connections)[number]) => ({
         platform: c.platform,
         status: c.status,
         accountHandle: c.accountHandle,

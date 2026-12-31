@@ -1,13 +1,12 @@
 import "server-only";
 import type {
-  ChatCompletionCreateParamsNonStreaming,
   ChatCompletionFunctionTool,
   ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { businessProfileSchema, type BusinessProfile } from "@/lib/business-schema";
 import { analyzeSteps, type BusinessInput } from "@/lib/analyze-business";
 import type { CrawledPage } from "@/db/schema";
-import { callOfficialTool, isK3, kimi, kimiConfig, loadOfficialTools } from "@/lib/ai/kimi";
+import { aiChat, resolveAiRoute, type AiChatParams } from "@/lib/ai/model-routing";
 import { fetchPage, isOnSite, type FetchedPage } from "@/lib/ai/crawler";
 
 const MAX_STEPS = 8;
@@ -54,14 +53,13 @@ const OWN_TOOLS: ChatCompletionFunctionTool[] = [
   },
 ];
 
-const SYSTEM_PROMPT = `You are Scout, a research agent that profiles a business from its website so a lead-generation system can later find buyers on X, LinkedIn and Reddit.
+const SYSTEM_PROMPT = `You are Flowmuse, a research agent that profiles a business from its website so a lead-generation system can later find buyers on X, LinkedIn and Reddit.
 
 How to work:
 - You start with the homepage. Pick the pages that matter most — typically pricing, features/product, about, customers/case studies, and a blog index — and read them with fetch_page. Use list_links only when you need more navigation options.
 - You may read at most ${MAX_PAGES} pages in total (the homepage counts). Prefer fewer, higher-value pages. Fetch several pages in parallel in one turn when you can.
 - Only fetch URLs on the business's own domain.
-- If a page fails or the site has very little readable text (JavaScript-only site), use the official "fetch" tool if available, otherwise rely on the user's description. Never invent facts that contradict the site; it is fine to infer audience, pain points and keywords.
-- If a web search tool is available, you may use it once to find real competitors.
+- If a page fails or the site has very little readable text (JavaScript-only site), rely on the user's description. Never invent facts that contradict the site; it is fine to infer audience, pain points and keywords.
 
 Writing rules (very important — these fields feed lead search):
 - "keywords": 10–25 buying-intent phrases written exactly the way real people post online when they need this product, e.g. "any good alternative to Hubspot?", "how do I find leads on reddit", "looking for a tool to automate cold email". Lowercase, conversational, no marketing slogans, no hashtags.
@@ -126,7 +124,7 @@ export async function runBusinessAgent(
   input: BusinessInput,
   { signal, onProgress }: { signal?: AbortSignal; onProgress?: (p: AgentProgress) => void }
 ): Promise<AgentResult> {
-  const { model, reasoningEffort } = kimiConfig();
+  resolveAiRoute("business-understanding"); // fail fast on missing AI config, before crawling
   const siteHost = new URL(input.website).hostname;
   const pages = new Map<string, FetchedPage>();
   const crawled: CrawledPage[] = [];
@@ -192,25 +190,22 @@ export async function runBusinessAgent(
   ].join("\n");
 
   /* 2. Agent loop */
-  const official = await loadOfficialTools(OWN_TOOLS.map((t) => t.function.name));
-  const tools = [...OWN_TOOLS, ...official.tools];
+  const tools = OWN_TOOLS;
   const messages: ChatCompletionMessageParam[] = [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: userPrompt },
   ];
 
   const complete = async (toolChoice: "auto" | "none") => {
-    const params: ChatCompletionCreateParamsNonStreaming = {
-      model,
+    const params: AiChatParams = {
       messages,
       tools,
       tool_choice: toolChoice,
       max_tokens: 16_000,
     };
-    if (isK3(model)) params.reasoning_effort = reasoningEffort;
-    const res = await kimi().chat.completions.create(params, { signal });
+    const res = await aiChat("business-understanding", params, { signal });
     const message = res.choices[0]?.message;
-    if (!message) throw new Error("Kimi returned an empty response");
+    if (!message) throw new Error("The AI gateway returned an empty response");
     return message;
   };
 
@@ -246,23 +241,6 @@ export async function runBusinessAgent(
           } else if (name === "list_links") {
             const page = await readPage(String(args.url));
             content = JSON.stringify(page.links);
-          } else if (official.routes.has(name)) {
-            const uri = official.routes.get(name)!;
-            const isFetch = /\/fetch:/.test(uri);
-            if (isFetch) {
-              if (pagesRead >= MAX_PAGES) throw new Error(`Page budget of ${MAX_PAGES} reached — write the final JSON now.`);
-              if (args.url && !isOnSite(args.url, siteHost)) throw new Error(`Only pages on ${siteHost} can be fetched.`);
-              pagesRead++;
-              step(2, `Reading ${args.url ?? "page"} (rendered)`, args.url);
-            } else {
-              step(4, "Checking competitors");
-            }
-            content = (await callOfficialTool(uri, name, call.function.arguments, signal)).slice(0, 20_000);
-            if (isFetch) {
-              const url = args.url ?? input.website;
-              crawled.push({ url, title: "", text: content.slice(0, 15_000) });
-              onProgress?.({ type: "page_crawled", url, title: "", chars: content.length, ok: true });
-            }
           } else {
             throw new Error(`Unknown tool ${name}`);
           }

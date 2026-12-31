@@ -1,139 +1,183 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowRight, Radar, Sparkles } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { Spinner } from "@/components/ui/spinner";
-import { PageHeader, PageShell, Section } from "@/components/app/page-placeholder";
-import { PlatformIcon, ScoreBadge, platformMeta } from "@/components/app/brand";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Radar, Sparkles } from "lucide-react";
+import { PageShell } from "@/components/app/page-placeholder";
+import { Panel, LeadSources, LeadsOverTime, RecentLeads } from "@/components/app/dashboard-panels";
+import { StatGrid } from "@/components/app/dashboard-cards";
+import { NotificationBell } from "@/components/app/notification-bell";
+import { platformMeta } from "@/components/app/brand";
 import { GenerateLeadsMenu } from "@/components/app/generate-leads-menu";
 import { useLeadRun, type RunMode } from "@/components/app/lead-run-provider";
-import type { DashboardData } from "@/lib/leads";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+import type { DashboardData, DashboardRange } from "@/lib/leads";
 
-const chartConfig = { leads: { label: "Leads", color: "var(--primary)" } } satisfies ChartConfig;
+const subscribe = () => () => {};
+const mounted = () => true;
+const notMounted = () => false;
 
-export function LeadDashboard({ business, initial }: { business: { id: string; name: string }; initial: DashboardData }) {
+const greetingFor = (hour: number) =>
+  hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+
+const listWithAnd = (items: string[]) =>
+  items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+export function LeadDashboard({
+  business,
+  initial,
+  firstName,
+}: {
+  business: { id: string; name: string };
+  initial: DashboardData;
+  firstName: string;
+}) {
   const { active, starting, startError, startRun, dataVersion } = useLeadRun();
   const [data, setData] = useState(initial);
+  const [range, setRange] = useState<DashboardRange>(initial.range);
+  const [loading, setLoading] = useState(false);
+  const hydrated = useSyncExternalStore(subscribe, mounted, notMounted);
 
-  // Refetch whenever the run reports new leads or finishes.
+  // Refetch whenever the agent reports new leads or finishes.
   useEffect(() => {
     if (!dataVersion) return;
     const ctrl = new AbortController();
-    fetch(`/api/dashboard?businessId=${business.id}`, { cache: "no-store", signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: DashboardData | null) => d && setData(d))
+    fetch(`/api/dashboard?businessId=${business.id}&range=${range}`, { cache: "no-store", signal: ctrl.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((next: DashboardData | null) => next && setData(next))
       .catch(() => {});
     return () => ctrl.abort();
-  }, [dataVersion, business.id]);
+  }, [dataVersion, business.id, range]);
+
+  const changeRange = async (next: DashboardRange) => {
+    if (next === range) return;
+    setRange(next);
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/dashboard?businessId=${business.id}&range=${next}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load that range.");
+      setData((await response.json()) as DashboardData);
+    } catch {
+      setRange(data.range);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const hasLeads = data.stats.leadsFound > 0;
   const busy = active || starting;
+  const newInRange = data.perDay.reduce((sum, day) => sum + day.leads, 0);
+  const sources = data.perPlatform
+    .slice(0, 3)
+    .map((platform) => platformMeta[platform.platform]?.label ?? platform.platform);
+  const monitoring = sources.length
+    ? `Monitoring ${listWithAnd(sources)} for ${business.name}`
+    : `Monitoring the public web for ${business.name}`;
 
   return (
     <PageShell>
-      <PageHeader title="Dashboard" description={`Overview of what your agent has found for ${business.name}.`}>
-        {hasLeads && (
-          <GenerateLeadsMenu onStart={startRun} disabled={busy}>
-            {busy ? <Spinner /> : <Sparkles />}
-            {starting ? "Starting agent…" : active ? "Agent running…" : "Generate more leads"}
-          </GenerateLeadsMenu>
-        )}
-      </PageHeader>
+      <header className="relative isolate">
+        <div aria-hidden className="brand-glow pointer-events-none absolute -top-10 -right-10 -left-10 h-72" />
+        <div className="relative flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-medium text-muted-foreground">
+              {hydrated ? `${greetingFor(new Date().getHours())}, ${firstName}` : `Welcome back, ${firstName}`}
+            </p>
+            <h1 className="mt-1.5 text-[30px] leading-[1.12] font-semibold tracking-[-0.025em] text-balance sm:text-[34px]">
+              {hasLeads ? (
+                <>
+                  Your agent found{" "}
+                  <span className="text-brand-bright">
+                    {newInRange.toLocaleString()} new
+                  </span>{" "}
+                  {newInRange === 1 ? "lead" : "leads"} {range === 7 ? "this week" : "in 30 days"}
+                </>
+              ) : (
+                <>Your agent is ready to hunt</>
+              )}
+            </h1>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/85 px-3 py-1 text-[12.5px] text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+                <span className="relative flex size-2">
+                  {busy && (
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-bright opacity-75" />
+                  )}
+                  <span className="relative inline-flex size-2 rounded-full bg-brand-bright" />
+                </span>
+                {monitoring}
+              </span>
+            </div>
+          </div>
 
-      {startError && hasLeads && <p className="text-sm text-destructive">{startError}</p>}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              role="group"
+              aria-label="Date range"
+              className="flex h-10 items-center gap-1 rounded-[10px] border border-border bg-card p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+            >
+              {([7, 30] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => void changeRange(value)}
+                  aria-pressed={range === value}
+                  className={cn(
+                    "h-8 rounded-[7px] px-3.5 text-[13px] font-medium transition-all duration-150",
+                    range === value
+                      ? "bg-surface-raised text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_2px_rgba(0,0,0,0.2)] ring-1 ring-border-strong"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Last {value} days
+                </button>
+              ))}
+            </div>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatTile label="Leads found" value={hasLeads ? data.stats.leadsFound : null} />
-        <StatTile label="Hot leads" value={hasLeads ? data.stats.hotLeads : null} />
-        <StatTile label="Emails found" value={hasLeads ? data.stats.emailsFound : null} />
-        <StatTile label="Contacted" value={hasLeads ? data.stats.contacted : null} />
-      </div>
+            <NotificationBell />
+
+            {hasLeads && (
+              <GenerateLeadsMenu onStart={startRun} disabled={busy}>
+                {busy ? <Spinner /> : <Sparkles className="size-4" />}
+                {starting ? "Starting agent…" : active ? "Agent running…" : "Generate more leads"}
+              </GenerateLeadsMenu>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {startError && hasLeads && (
+        <p role="alert" className="text-[13px] text-destructive">
+          {startError}
+        </p>
+      )}
+
+      <StatGrid data={data} />
 
       {hasLeads ? (
         <>
-          <div className="grid gap-4 lg:grid-cols-3">
-            <Section title="Leads this week" className="lg:col-span-2">
-              <div className="p-4">
-                <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full">
-                  <BarChart data={data.perDay} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                    <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={28} />
-                    <ChartTooltip cursor={{ fillOpacity: 0.4 }} content={<ChartTooltipContent />} />
-                    <Bar dataKey="leads" fill="var(--color-leads)" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                  </BarChart>
-                </ChartContainer>
-              </div>
-            </Section>
-
-            <Section title="Lead sources">
-              <ul className="space-y-4 p-4">
-                {data.perPlatform.map((p) => (
-                  <li key={p.platform} className="flex items-center gap-3">
-                    <PlatformIcon platform={p.platform} />
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex justify-between gap-2 text-xs">
-                        <span className="truncate">{platformMeta[p.platform]?.label ?? p.platform}</span>
-                        <span className="text-muted-foreground tabular-nums">
-                          {p.count} · {p.percent}%
-                        </span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
-                        <div className="h-full rounded-full bg-primary/80" style={{ width: `${Math.max(2, p.percent)}%` }} />
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Section>
+          <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
+            <LeadsOverTime
+              perDay={data.perDay}
+              range={data.range}
+              previousLeads={data.previousLeads}
+              loading={loading}
+            />
+            <LeadSources perPlatform={data.perPlatform} />
           </div>
 
-          <section className="rounded-xl border bg-card">
-            <div className="flex items-center justify-between border-b px-4 py-3">
-              <h2 className="text-sm font-medium">Recent leads</h2>
-              <Link href="/leads" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-                View all <ArrowRight className="size-3.5" />
-              </Link>
-            </div>
-            <ul className="divide-y divide-border/60">
-              {data.recent.map((l) => (
-                <li key={l.id}>
-                  <Link href="/leads" className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-secondary/40">
-                    <PlatformIcon platform={l.platform} />
-                    <div className="w-44 min-w-0 shrink-0">
-                      <p className="truncate text-sm font-medium">{l.personName || l.username || "Anonymous"}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {[l.role, l.company].filter(Boolean).join(" · ") || platformMeta[l.platform]?.label}
-                      </p>
-                    </div>
-                    <p className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground sm:block">{l.reason}</p>
-                    <span className="ml-auto shrink-0">
-                      <ScoreBadge score={l.score} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {data.recent.length > 0 && <RecentLeads leads={data.recent} />}
         </>
       ) : (
-        <FirstRunCard businessName={business.name} hasRuns={data.hasRuns} busy={busy} starting={starting} error={startError} onStart={startRun} />
+        <FirstRunCard
+          businessName={business.name}
+          hasRuns={data.hasRuns}
+          busy={busy}
+          starting={starting}
+          error={startError}
+          onStart={startRun}
+        />
       )}
     </PageShell>
-  );
-}
-
-function StatTile({ label, value }: { label: string; value: number | null }) {
-  return (
-    <div className="rounded-xl border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={value == null ? "mt-2 text-2xl font-semibold text-muted-foreground" : "mt-2 text-2xl font-semibold tabular-nums"}>
-        {value == null ? "—" : value.toLocaleString()}
-      </p>
-    </div>
   );
 }
 
@@ -153,36 +197,39 @@ function FirstRunCard({
   onStart: (mode: RunMode) => void;
 }) {
   const hunting = busy && !starting;
+
   return (
-    <div className="grid min-h-[22rem] place-items-center rounded-xl border bg-card p-8">
+    <Panel className="grid min-h-[22rem] place-items-center p-8">
       <div className="flex max-w-md flex-col items-center text-center">
         {hunting ? (
           <>
-            <span className="relative mb-4 grid size-12 place-items-center">
-              <span className="absolute inset-0 animate-ping-slow rounded-full bg-primary/30" />
-              <Radar className="relative size-6 animate-pulse text-primary" />
+            <span className="mb-4 grid size-12 place-items-center rounded-full bg-brand/10 ring-1 ring-brand/20">
+              <Spinner className="size-5 text-brand" />
             </span>
-            <h2 className="text-lg font-semibold">Your agent is hunting for leads…</h2>
-            <p className="mt-1 text-sm text-muted-foreground">You can keep using the app. Progress shows in the corner.</p>
+            <h2 className="text-[18px] font-semibold tracking-[-0.01em]">Your agent is hunting for leads…</h2>
+            <p className="mt-1.5 text-[14px] text-muted-foreground">
+              You can keep using the app. Progress shows in the corner.
+            </p>
           </>
         ) : (
           <>
-            <span className="mb-4 grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-              <Radar className="size-6" />
+            <span className="mb-4 grid size-12 place-items-center rounded-full bg-brand/10 text-brand ring-1 ring-brand/20">
+              <Radar className="size-6" strokeWidth={1.6} />
             </span>
-            <h2 className="text-lg font-semibold">{hasRuns ? "Run lead generation again" : "Run your first lead generation"}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h2 className="text-[18px] font-semibold tracking-[-0.01em]">
+              {hasRuns ? "Run lead generation again" : "Run your first lead generation"}
+            </h2>
+            <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
               Your agent will search Reddit, Hacker News, Bluesky and the web for people who need {businessName}.
             </p>
             <GenerateLeadsMenu onStart={onStart} disabled={busy} size="lg" className="mt-5">
               {starting ? <Spinner /> : <Sparkles />}
               {starting ? "Starting agent…" : "Generate leads"}
             </GenerateLeadsMenu>
-            {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
-            <p className="mt-3 text-xs text-muted-foreground">Powered by Kimi K3.1 Pro</p>
+            {error && <p className="mt-3 text-[13.5px] text-destructive">{error}</p>}
           </>
         )}
       </div>
-    </div>
+    </Panel>
   );
 }

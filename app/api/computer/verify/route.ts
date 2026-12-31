@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { getDbUser } from "@/lib/businesses";
-import { readPage, screenshot } from "@/lib/computer/client";
+import { computersConfigured, readPage, screenshot } from "@/lib/computer/client";
+import { resolveUserEntitlements } from "@/lib/entitlements";
+import { DEEP_SEARCH_ENABLED } from "@/lib/plans-config";
 import { computerErrorResponse, getRunningComputer, setConnection } from "@/lib/computer/store";
 import { kimiLookJson } from "@/lib/ai/vision";
 import { SOCIAL_CONFIG, isSocialPlatform } from "@/lib/social-platforms";
@@ -10,17 +12,21 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 90;
 
 const schema = z.object({
-  loggedIn: z.unknown().optional().transform((v) => v === true || v === "true"),
+  loggedIn: z.unknown().optional().transform((v: unknown) => v === true || v === "true"),
   handle: z
   .unknown()
   .optional()
-    .transform((v) => (typeof v === "string" && v.trim() && !/^(null|unknown|n\/a)$/i.test(v.trim()) ? v.trim().slice(0, 80) : null)),
+    .transform((v: unknown) => (typeof v === "string" && v.trim() && !/^(null|unknown|n\/a)$/i.test(v.trim()) ? v.trim().slice(0, 80) : null)),
 });
 
 /** POST { platform } → looks at the screen and asks Kimi whether the user is signed in. */
 export async function POST(request: Request) {
   const user = await getDbUser();
   if (!user) return Response.json({ error: "Please sign in again." }, { status: 401 });
+  const ent = await resolveUserEntitlements(user.id);
+  if (!DEEP_SEARCH_ENABLED || !computersConfigured() || !ent.limits.features.deepSearch || ent.suspended || ent.paidFeaturesRestricted) {
+    return Response.json({ error: "Deep search is not available on your plan." }, { status: 403 });
+  }
   const { platform } = ((await request.json().catch(() => null)) ?? {}) as { platform?: unknown };
   if (!isSocialPlatform(platform)) return Response.json({ error: "Unknown platform." }, { status: 400 });
 
@@ -50,7 +56,17 @@ Reply with ONLY JSON: {"loggedIn": boolean, "handle": string | null}`,
       { signal: AbortSignal.timeout(60_000) }
     );
 
-    if (result?.loggedIn) {
+    const pageHost = (() => {
+      try {
+        return page?.url ? new URL(page.url).hostname.toLowerCase() : null;
+      } catch {
+        return null;
+      }
+    })();
+    const hostMatches = Boolean(
+      pageHost && SOCIAL_CONFIG[platform].hosts.some((h) => pageHost === h || pageHost.endsWith(`.${h}`))
+    );
+    if (result?.loggedIn && hostMatches) {
       await setConnection(user.id, platform, "connected", { accountHandle: result.handle, verified: true });
       return Response.json({ status: "connected", accountHandle: result.handle });
     }

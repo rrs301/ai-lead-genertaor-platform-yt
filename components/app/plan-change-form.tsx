@@ -3,16 +3,23 @@
 import { useActionState } from "react";
 import { changePlanAction } from "@/app/actions/plan";
 import { Button } from "@/components/ui/button";
-import type { Plan } from "@/lib/plans";
+import { PLAN_CATALOG, type PublicPlanSlug } from "@/lib/plans-config";
 
-export function PlanChangeForm({ plan }: { plan: Plan }) {
+export function PlanChangeForm({ plan }: { plan: PublicPlanSlug }) {
   const [error, action, pending] = useActionState(changePlanAction, null);
+  const label = PLAN_CATALOG[plan].name;
 
   return (
     <form action={action} className="space-y-2">
       <input type="hidden" name="plan" value={plan} />
-      <Button type="submit" variant={plan === "pro" ? "default" : "outline"} disabled={pending}>
-        {pending ? "Updating…" : plan === "pro" ? "Upgrade to Pro" : "Switch to Free"}
+      <Button
+        type="submit"
+        size="sm"
+        variant={plan === "growth" ? "default" : "outline"}
+        className="w-full"
+        disabled={pending}
+      >
+        {pending ? "Updating…" : `Dev switch to ${label}`}
       </Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </form>
